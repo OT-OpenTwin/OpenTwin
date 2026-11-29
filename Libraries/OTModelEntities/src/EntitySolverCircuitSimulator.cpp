@@ -104,6 +104,7 @@ bool EntitySolverCircuitSimulator::SetVisibleTRANSimulationParameters(bool visib
 	refresh |= setPropertyVisible("Start Time", visible);
 	refresh |= setPropertyVisible("Max Step Size", visible);
 	refresh |= setPropertyVisible("Use Initial Conditions", visible);
+	refresh |= setPropertyVisible("Output Timesteps", visible);
 	refresh |= setPropertyVisible("Advanced Options", visible);
 
 	refresh |= setPropertyVisible("Integration Method", showAdvanced);
@@ -164,6 +165,8 @@ void EntitySolverCircuitSimulator::createTranProperties()
 		->setToolTip("Optional maximum internal time step (tmax), e.g. 10us. Leave empty for ngspice automatic default.");
 	EntityPropertiesBoolean::createProperty("TRAN-Settings", "Use Initial Conditions", false, "default", getProperties())
 		->setToolTip("Skip initial DC operating point calculation and use initial conditions (uic).");
+	EntityPropertiesBoolean::createProperty("TRAN-Settings", "Output Timesteps", false, "default", getProperties())
+		->setToolTip("Output the transient timestep size (dt) as an additional 1D result plot (TRAN-Timestep).");
 	EntityPropertiesBoolean::createProperty("TRAN-Settings", "Advanced Options", false, "default", getProperties())
 		->setToolTip("Enable and show advanced transient timestep and integration options (.options). When disabled, ngspice default solver options are used.");
 

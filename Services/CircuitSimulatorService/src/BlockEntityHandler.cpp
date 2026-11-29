@@ -178,7 +178,7 @@ ot::GraphicsPickerCollectionPackage BlockEntityHandler::buildUpBlockPicker() {
 	return graphicsPicker;
 }
 
-void BlockEntityHandler::createResultCurves(std::string solverName, std::string simulationType, std::string circuitName)
+void BlockEntityHandler::createResultCurves(std::string solverName, std::string simulationType, std::string circuitName, bool outputTimesteps)
 {
 	OT_LOG_D("=== createResultCurves START === solverName=" + solverName + ", simulationType=" + simulationType);
 
@@ -259,7 +259,6 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 	for (const double& value : xValues) {
 		baseParameter.values.push_back(ot::Variable(value));
 	}
-	xValues.clear();
 
 	if (baseParameter.values.empty()) {
 		OT_LOG_E("Failed to populate parameter values for curves");
@@ -278,10 +277,16 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 	const std::string plotFolderPath = solverName + "/" + "Results";
 	const std::string plotNameVoltage = "/" + normalizedSimType + "-Voltage";
 	const std::string plotNameCurrent = "/" + normalizedSimType + "-Current";
+	const std::string plotNameTimestep = "/" + normalizedSimType + "-Timestep";
 	const std::string fullPlotNameVoltage = plotFolderPath + plotNameVoltage;
 	const std::string fullPlotNameCurrent = plotFolderPath + plotNameCurrent;
+	const std::string fullPlotNameTimestep = plotFolderPath + plotNameTimestep;
 
-	ot::ModelServiceAPI::deleteEntitiesFromModel({ seriesEntityPath, fullPlotNameVoltage, fullPlotNameCurrent }, false);
+	std::list<std::string> entitiesToDelete = { seriesEntityPath, fullPlotNameVoltage, fullPlotNameCurrent };
+	if (normalizedSimType == "TRAN") {
+		entitiesToDelete.push_back(fullPlotNameTimestep);
+	}
+	ot::ModelServiceAPI::deleteEntitiesFromModel(entitiesToDelete, false);
 
 	ResultCollectionExtender extender(Application::instance());
 
@@ -295,7 +300,9 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 	
 	// Collect all dataset descriptions
 	std::list<DatasetDescription> allCurveDescriptions;
+	std::vector<std::string> curveTargetPlots;
 	size_t voltageCurveCount = 0;
+	size_t currentCurveCount = 0;
 	auto isCurrentVector = [](const std::string& _vecName) {
 		const std::string lower = ElementNamingRegistry::toLowercase(_vecName);
 		return lower.find("#branch") != std::string::npos ||
@@ -342,6 +349,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 		dataset.setQuantityDescription(quantityPtr);
 
 		allCurveDescriptions.push_back(std::move(dataset));
+		curveTargetPlots.push_back(fullPlotNameVoltage);
 	}
 	
 	// Process Current Curves
@@ -372,6 +380,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 
 		quantity->setName(curveName);
 		quantity->defineQuantityAsSingle(ot::TypeNames::getDoubleTypeName(), "A");
+		++currentCurveCount;
 
 		// Set the quantity label for Y-axis display (curve name with unit)
 		quantity->getMetadataQuantity().quantityLabel = curveName + " [I]";
@@ -380,7 +389,32 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 		dataset.setQuantityDescription(quantityPtr);
 
 		allCurveDescriptions.push_back(std::move(dataset));
+		curveTargetPlots.push_back(fullPlotNameCurrent);
 	}
+
+	// Process Timestep Curve (optional, TRAN only)
+	bool hasTimestep = false;
+	if (normalizedSimType == "TRAN" && outputTimesteps && xValues.size() >= 2) {
+		std::unique_ptr<QuantityDescriptionCurve> quantity(new QuantityDescriptionCurve());
+		quantity->addDatapoint(ot::Variable(xValues[1] - xValues[0]));
+		for (size_t i = 1; i < xValues.size(); ++i) {
+			quantity->addDatapoint(ot::Variable(xValues[i] - xValues[i - 1]));
+		}
+
+		DatasetDescription dataset;
+		dataset.addParameterDescription(sharedParameterDescr);
+
+		const std::string curveName = "Timestep";
+		quantity->setName(curveName);
+		quantity->defineQuantityAsSingle(ot::TypeNames::getDoubleTypeName(), "s");
+		quantity->getMetadataQuantity().quantityLabel = curveName + " [s]";
+
+		dataset.setQuantityDescription(quantity.release());
+		allCurveDescriptions.push_back(std::move(dataset));
+		curveTargetPlots.push_back(fullPlotNameTimestep);
+		hasTimestep = true;
+	}
+	xValues.clear();
 
 	if (allCurveDescriptions.empty()) {
 		OT_LOG_E("No curves generated.");
@@ -402,7 +436,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 	const MetadataSeries* series = extender.findMetadataSeries(seriesMetadataIndex);
 
 	const bool hasVoltages = (voltageCurveCount > 0);
-	const bool hasCurrents = (allCurveDescriptions.size() > voltageCurveCount);
+	const bool hasCurrents = (currentCurveCount > 0);
 
 	auto modelComponent = Application::instance()->getModelComponent();
 
@@ -436,6 +470,21 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 		modelComponent->addNewTopologyEntity(newPlotCurrents.getEntityID(), newPlotCurrents.getEntityStorageVersion(), false);
 	}
 
+	if (hasTimestep) {
+		EntityResult1DPlot newPlotTimestep(modelComponent->createEntityUID(), nullptr, nullptr, nullptr);
+		newPlotTimestep.setName(fullPlotNameTimestep);
+		newPlotTimestep.createProperties();
+
+		ot::Plot1DCfg plotCfg;
+		plotCfg.setTitle("Timestep");
+		plotCfg.setXAxisParameter(sharedParameterDescr->getMetadataParameter().parameterLabel);
+		plotCfg.setYAxisLabel("Timestep [s]");
+		plotCfg.setYAxisLabelAutoDetermine(false);
+		newPlotTimestep.setStaticCurveQueryOptions(plotCfg);
+		newPlotTimestep.storeToDataBase();
+		modelComponent->addNewTopologyEntity(newPlotTimestep.getEntityID(), newPlotTimestep.getEntityStorageVersion(), false);
+	}
+
 	// Create and push curves
 	size_t curveIdx = 0;
 	for (DatasetDescription& dataDescription : allCurveDescriptions)
@@ -443,12 +492,12 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 		extender.processDataPoints(&dataDescription, seriesMetadataIndex);
 
 		std::string fullName = dataDescription.getQuantityDescription()->getName();
-		bool isVoltageCurve = (curveIdx++ < voltageCurveCount);
+		const std::string& targetPlot = curveTargetPlots[curveIdx++];
 
 		ot::Plot1DCurveCfg curveConfig;
 		curveConfig.setTitle(fullName);
 		curveConfig.setLinePenPainter(rainbowPainterIt.getNextPainter().release());
-		curveConfig.setEntityName((isVoltageCurve ? fullPlotNameVoltage : fullPlotNameCurrent) + "/" + fullName);
+		curveConfig.setEntityName(targetPlot + "/" + fullName);
 
 		CurveFactory::addToConfig(*series, dataDescription.getQuantityDescription()->getMetadataQuantity(), curveConfig, Application::instance(), &extender);
 

@@ -69,17 +69,18 @@ void SimulationResults::addResults(const QJsonValue& _result) {
     }
     
     m_blockEntityHandler.setModelComponent(this->getInstance()->_modelComponent);
-    m_blockEntityHandler.createResultCurves(solverName, simulationType, circuitName);
+    m_blockEntityHandler.createResultCurves(solverName, simulationType, circuitName, m_outputTimesteps);
     this->resultMap.clear();
 }
 
-void SimulationResults::setSolverInformation(std::string _solverName, std::string _simulationType, std::string _circuitName) {
+void SimulationResults::setSolverInformation(std::string _solverName, std::string _simulationType, std::string _circuitName, bool _outputTimesteps) {
     std::lock_guard<std::mutex> lock(m_mutex);
 
 
     this->solverName = _solverName;
     this->simulationType = _simulationType;
     this->circuitName = _circuitName;
+    this->m_outputTimesteps = _outputTimesteps;
     
 }
 

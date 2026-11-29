@@ -46,7 +46,7 @@ public:
     std::map<std::string, std::vector<double>>& getResultMap() {   return resultMap; }
 
     void addResults(const QJsonValue& _result);
-    void setSolverInformation(std::string solverName, std::string simulationType, std::string circuitName);
+    void setSolverInformation(std::string solverName, std::string simulationType, std::string circuitName, bool outputTimesteps = false);
 
     //Message handling
     void displayMessage(std::string _message);
@@ -84,6 +84,7 @@ private:
     std::string solverName;
     std::string simulationType;
     std::string circuitName;
+    bool m_outputTimesteps = false;
     std::mutex m_mutex;
     std::string logData;
     std::string m_netlistData;

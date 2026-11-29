@@ -44,7 +44,7 @@ public:
 	std::shared_ptr<EntityFileText> getCircuitModel(const std::string& _folderName, std::string _modelName);
 
 	// Function for resultCurves of Simulation
-	void createResultCurves(std::string solverName,std::string simulationType,std::string circuitName);
+	void createResultCurves(std::string solverName, std::string simulationType, std::string circuitName, bool outputTimesteps = false);
 
 	// Setter
 	void setPackageName(const std::string& name) { m_packageName = name; };

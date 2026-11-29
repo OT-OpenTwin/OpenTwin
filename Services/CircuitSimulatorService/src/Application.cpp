@@ -373,8 +373,14 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::string& mo
 		return;
 	}
 
+	bool outputTimesteps = false;
+	if (auto* outputTimestepsProp = dynamic_cast<EntityPropertiesBoolean*>(solverEntity->getProperties().getProperty("Output Timesteps")))
+	{
+		outputTimesteps = outputTimestepsProp->getValue();
+	}
+
 	// Setting the members of SimulationResults
-	SimulationResults::getInstance()->setSolverInformation(solverName, simulationTypeProperty->getValue(), circuitName->getValueName());
+	SimulationResults::getInstance()->setSolverInformation(solverName, simulationTypeProperty->getValue(), circuitName->getValueName(), outputTimesteps);
 
 	// Set circuit
 	m_blockEntityHandler.setPackageName(name);
