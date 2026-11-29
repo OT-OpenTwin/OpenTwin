@@ -56,6 +56,13 @@ int NGSpice::MySendCharFunction(char* output, int ident, void* userData) {
 		
 		const std::string sterrPrefix = "stderr";
 		callback.erase(0, sterrPrefix.size());
+
+		// Ignore the benign standalone-DLL startup warning when no external spinit file is deployed
+		if (callback.find("can't find the initialization file spinit") != std::string::npos) {
+			OT_LOG_D(std::string(output));
+			return 0;
+		}
+
 		SimulationResults::getInstance()->triggerCallback("Error", callback);
 	}
 	
@@ -107,8 +114,19 @@ int NGSpice::MyControlledExit(int exitstatus, bool immediate, bool quitexit, int
 
 int NGSpice::MySendDataFunction(pvecvaluesall vectorsAll, int numStructs, int idNumNGSpiceSharedLib, void* userData) {
 
+	auto& resultMap = SimulationResults::getInstance()->getResultMap();
+
 	for (int i = 0; i < vectorsAll->veccount; ++i) {
 		std::string name = vectorsAll->vecsa[i]->name;
+		auto it = resultMap.find(name);
+		if (it == resultMap.end()) {
+			continue;
+		}
+
+		// Guard against duplicate callbacks for the same vector index (e.g. skipped internal steps with .options interp)
+		if (vectorsAll->vecindex >= 0 && static_cast<size_t>(vectorsAll->vecindex) < it->second.size()) {
+			continue;
+		}
 
 		double value = 0;
 		if (vectorsAll->vecsa[i]->is_complex) {
@@ -118,7 +136,7 @@ int NGSpice::MySendDataFunction(pvecvaluesall vectorsAll, int numStructs, int id
 			value = vectorsAll->vecsa[i]->creal;
 		}
 
-		SimulationResults::getInstance()->getResultMap().at(name).push_back(value);
+		it->second.push_back(value);
 	}
 
 	return 0;

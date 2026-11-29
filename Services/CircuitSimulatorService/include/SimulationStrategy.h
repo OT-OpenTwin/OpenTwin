@@ -42,6 +42,9 @@ public:
 	virtual std::string getVoltageSourceNetlistType(VoltageSource* _voltageSource) const = 0;
 
 	virtual std::string generateSimulationLine(EntityBase* _solverEntity, const ElementNamingRegistry& _elementNamingRegistry) const = 0;
+
+	// @brief Optional .options line for solver/timestep control. Returns empty string if no custom options are needed.
+	virtual std::string generateOptionsLine(EntityBase* _solverEntity) const { return ""; }
 };
 
 class DCSimulationStrategy : public SimulationStrategy
@@ -70,6 +73,7 @@ public:
 	TRANSimulationStrategy() = default;
 	std::string getVoltageSourceNetlistType(VoltageSource* _voltageSource) const override;
 	std::string generateSimulationLine(EntityBase* _solverEntity, const ElementNamingRegistry& _elementNamingRegistry) const override;
+	std::string generateOptionsLine(EntityBase* _solverEntity) const override;
 };
 
 std::unique_ptr<SimulationStrategy> createSimulationStrategy(const std::string& _simulationType);

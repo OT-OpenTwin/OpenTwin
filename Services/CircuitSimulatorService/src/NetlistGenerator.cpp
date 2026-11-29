@@ -135,13 +135,18 @@ std::list<std::string> NetlistGenerator::generate(EntityBase* _solverEntity, Cir
         netlist.push_back("circbyline " + meter.customName + " " + nodeString + "0");
         shuntNames.push_back(meter.customName);
     }
-    // 5. Simulation lines
+    // 5. Simulation lines (optional solver/timestep .options followed by analysis card)
     std::string simLine = strategy->generateSimulationLine(_solverEntity, m_elementNamingRegistry);
     if (simLine == "failed")
     {
         OT_LOG_E("Failed creating simulation line");
         netlist.clear();
         return netlist;
+    }
+    std::string optionsLine = strategy->generateOptionsLine(_solverEntity);
+    if (!optionsLine.empty())
+    {
+        netlist.push_back("circbyline " + optionsLine);
     }
     netlist.push_back("circbyline " + simLine);
     // 6. Voltage Meter Probes 

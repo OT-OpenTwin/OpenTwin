@@ -44,6 +44,7 @@ protected:
 	virtual int getSchemaVersion(void) override { return 1; };
 
 private:
+	bool setPropertyVisible(const std::string& _propertyName, bool _visible);
 	bool SetVisibleDCSimulationParameters(bool visible);
 	bool SetVisibleTRANSimulationParameters(bool visible);
 	bool SetVisibleACSimulationParameters(bool visible);
