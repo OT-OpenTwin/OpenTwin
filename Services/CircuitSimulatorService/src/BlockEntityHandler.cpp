@@ -257,7 +257,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 									normalizedSimType == "TRAN" ? "time" : "frequency");
 	baseParameter.parameterLabel = baseParameter.parameterName; 
 	baseParameter.unit = normalizedSimType == "DC" ? "V" : 
-						  normalizedSimType == "TRAN" ? "ms" : "hz";
+						  normalizedSimType == "TRAN" ? "s" : "hz";
 	for (const double& value : xValues) {
 		baseParameter.values.push_back(ot::Variable(value));
 	}
