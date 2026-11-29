@@ -191,8 +191,6 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 
 	OT_LOG_D("ResultVectors size: " + std::to_string(resultVectors.size()));
 
-	ResultCollectionExtender extender(Application::instance());
-
 	// Normalize simulation type to uppercase for comparison
 	std::transform(simulationType.begin(), simulationType.end(), simulationType.begin(), ::tolower);
 
@@ -276,13 +274,16 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 		return;
 	}
 
+	const std::string seriesEntityPath = ot::FolderNames::DatasetFolder + "/" + solverNameShort;
 	const std::string plotFolderPath = solverName + "/" + "Results";
 	const std::string plotNameVoltage = "/" + normalizedSimType + "-Voltage";
 	const std::string plotNameCurrent = "/" + normalizedSimType + "-Current";
 	const std::string fullPlotNameVoltage = plotFolderPath + plotNameVoltage;
 	const std::string fullPlotNameCurrent = plotFolderPath + plotNameCurrent;
 
-	ot::ModelServiceAPI::deleteEntitiesFromModel({ fullPlotNameVoltage, fullPlotNameCurrent }, false);
+	ot::ModelServiceAPI::deleteEntitiesFromModel({ seriesEntityPath, fullPlotNameVoltage, fullPlotNameCurrent }, false);
+
+	ResultCollectionExtender extender(Application::instance());
 
 	ot::PainterRainbowIterator rainbowPainterIt;
 	auto& nameMap = Application::instance()->getNGSpice().getElementNamingRegistry().getNetlistToCustomMap();
@@ -394,7 +395,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 	//);
 	extender.setSaveModel(false);
 
-	std::string seriesName = ot::FolderNames::DatasetFolder + "/" + solverNameShort;
+	std::string seriesName = createNewUniqueTopologyName(ot::FolderNames::DatasetFolder, solverNameShort);
 	uint64_t seriesMetadataIndex = extender.buildSeriesMetadata(allCurveDescriptions, seriesName);
 	extender.storeCampaignChanges();
 
