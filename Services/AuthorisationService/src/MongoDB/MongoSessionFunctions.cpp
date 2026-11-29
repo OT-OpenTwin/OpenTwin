@@ -25,6 +25,7 @@
 
 // OpenTwin header
 #include "OTCore/JSON/JSON.h"
+#include "OTCore/Logging/Logger.h"
 #include "OTServiceFoundation/Encryption.h"
 
 // std header
@@ -51,7 +52,7 @@ std::string MongoSessionFunctions::createSession(const std::string& _username, c
 	return sessionName;
 }
 
-std::string MongoSessionFunctions::generateUniqueSessionName(std::string username, mongocxx::client& adminClient)
+std::string MongoSessionFunctions::generateUniqueSessionName(const std::string& _username, mongocxx::client& _adminClient)
 {
 	std::string newSessionName;
 
@@ -65,12 +66,12 @@ std::string MongoSessionFunctions::generateUniqueSessionName(std::string usernam
 
 		std::ostringstream sessionNameStream;
 
-		sessionNameStream << username << "-" << 1900 + currentDate.tm_year << currentDate.tm_mon + 1 << currentDate.tm_mday << "-"
+		sessionNameStream << _username << "-" << 1900 + currentDate.tm_year << currentDate.tm_mon + 1 << currentDate.tm_mday << "-"
 			<< currentDate.tm_hour << currentDate.tm_min << currentDate.tm_sec << "-" << random;
 
 		newSessionName = sessionNameStream.str();
 
-		mongocxx::database secondaryDb = adminClient.database(MongoConstants::USER_DB);
+		mongocxx::database secondaryDb = _adminClient.database(MongoConstants::USER_DB);
 		mongocxx::collection sessionsCollection = secondaryDb.collection(MongoConstants::SESSIONS_COLLECTION);
 
 		value find_session_query = document{}
@@ -88,12 +89,12 @@ std::string MongoSessionFunctions::generateUniqueSessionName(std::string usernam
 	return newSessionName;
 }
 
-std::string MongoSessionFunctions::refreshSession(std::string sessionName, mongocxx::client& adminClient)
+std::string MongoSessionFunctions::refreshSession(const std::string& _sessionName, mongocxx::client& _adminClient)
 {
 	std::time_t currentTime = std::time(nullptr);
 
 	value sessionFilter = document{}
-		<< "session_name" << sessionName
+		<< "session_name" << _sessionName
 		<< finalize;
 
 	value sessionUpdate = document{}
@@ -103,13 +104,13 @@ std::string MongoSessionFunctions::refreshSession(std::string sessionName, mongo
 		<< close_document
 		<< finalize;
 
-	auto sessionsCollection = adminClient.database(MongoConstants::USER_DB).collection(MongoConstants::SESSIONS_COLLECTION);
+	auto sessionsCollection = _adminClient.database(MongoConstants::USER_DB).collection(MongoConstants::SESSIONS_COLLECTION);
 	auto result = sessionsCollection.update_one(sessionFilter.view(), sessionUpdate.view());
 
 	return "";
 }
 
-void MongoSessionFunctions::removeOldSessions(mongocxx::client& adminClient)
+void MongoSessionFunctions::removeOldSessionsInDatabase(mongocxx::client& _adminClient)
 {
 	// Remove the session if it has not been touched (refreshed) for 24 hours.
 	auto gracePeriod = std::chrono::hours(24);
@@ -120,7 +121,7 @@ void MongoSessionFunctions::removeOldSessions(mongocxx::client& adminClient)
 		<< "time_stamp" << bsoncxx::builder::stream::open_document << "$lt" << validSessionTime
 		<< bsoncxx::builder::stream::close_document << bsoncxx::builder::stream::finalize;
 
-	auto sessionsCollection = adminClient.database(MongoConstants::USER_DB).collection(MongoConstants::SESSIONS_COLLECTION);
+	auto sessionsCollection = _adminClient.database(MongoConstants::USER_DB).collection(MongoConstants::SESSIONS_COLLECTION);
 	auto result = sessionsCollection.find(queryDoc.view());
 
 	size_t sessionCount = 0;
@@ -133,7 +134,7 @@ void MongoSessionFunctions::removeOldSessions(mongocxx::client& adminClient)
 		{
 			std::string sessionName = item["session_name"].get_utf8().value.data();
 
-			MongoUserFunctions::removeTmpUser(sessionName, adminClient);
+			MongoUserFunctions::removeTmpUser(sessionName, _adminClient);
 			array_builder.append(sessionName);
 
 			sessionCount++;
@@ -152,6 +153,29 @@ void MongoSessionFunctions::removeOldSessions(mongocxx::client& adminClient)
 			<< bsoncxx::builder::stream::finalize;
 
 		sessionsCollection.delete_many(deleteDoc.view());
+	}
+}
+
+void MongoSessionFunctions::removeSession(const std::string& _sessionName, mongocxx::client& _adminClient)
+{
+	// Drop the user
+	MongoUserFunctions::removeTmpUser(_sessionName, _adminClient);
+
+	// Remove the session
+	auto deleteDoc = bsoncxx::builder::stream::document{}
+		<< "session_name" << _sessionName
+		<< bsoncxx::builder::stream::finalize;
+
+	auto sessionsCollection = _adminClient.database(MongoConstants::USER_DB).collection(MongoConstants::SESSIONS_COLLECTION);
+	auto deleteResult = sessionsCollection.delete_one(deleteDoc.view());
+
+	if (!deleteResult.has_value())
+	{
+		OT_LOG_W("Removing session \"" + _sessionName + "\" returned no result");
+	}
+	else if (deleteResult->deleted_count() > 1)
+	{
+		OT_LOG_WS("Multiple sessions (" << deleteResult->deleted_count() << ") with name \"" + _sessionName + "\" were removed");
 	}
 }
 

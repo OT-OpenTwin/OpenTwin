@@ -148,7 +148,7 @@ private:
 	//api @security TLS
 	//api @param OT_PARAM_DB_USERNAME String User name
 	//api @return An empty String.
-	std::string handleRefreshSession(const ot::ConstJsonObject& _actionDocument);
+	ot::ReturnMessage handleRefreshSession(const ot::ConstJsonObject& _actionDocument);
 
 	//api @action OT_ACTION_CMD_SetGlobalLogFlags
 	//api @brief Sets the global logging mode. 
@@ -248,7 +248,6 @@ private:
 
 	inline bool isAdminUser(const std::string& _username) const;
 	const std::string& getAdminUserName() const { return m_adminUserName; };
-	bool removeOldSessionsWorker();
 	void setDatabaseVersion(int version);
 	int getDatabaseVersion();
 

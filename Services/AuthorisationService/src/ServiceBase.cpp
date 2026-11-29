@@ -66,9 +66,14 @@ int ServiceBase::initialize(const char* _ownIP, const char* _databaseIP, const c
 
 	initializeDatabase();
 
-	// Remove outdated sessions and start time
-	std::thread workerThread(&ServiceBase::removeOldSessionsWorker, this);
-	workerThread.detach();
+	// Initialize authentication context, when initializing the user sessions we need to take
+	// into account that the authentication servic could already run
+	// and therefore the service will "crash" after this method when the webserver is started
+
+	if (!m_authContext.initialize())
+	{
+		exit(ot::AppExitCode::GeneralError);
+	}
 
 	return ot::AppExitCode::Success;
 }
@@ -141,7 +146,6 @@ std::string ServiceBase::dispatchAction(const std::string& _action, const ot::Js
 	else if (_action == OT_ACTION_SSO_Token_Refresh) { return handleSSOTokenRefresh(_actionDocument.GetObject()); }
 	else if (_action == OT_ACTION_SSO_Token_Validate) { return handleSSOTokenValidate(_actionDocument.GetObject()); }
 	else if (_action == OT_ACTION_REGISTER) { return handleRegister(_actionDocument.GetObject()); }
-	else if (_action == OT_ACTION_REFRESH_SESSION) { return handleRefreshSession(_actionDocument.GetObject()); }
 	else if (_action == OT_ACTION_CMD_SetGlobalLogFlags) { return handleSetGlobalLoggingMode(_actionDocument.GetObject()); }
 	else if (_action == OT_ACTION_CMD_AuthorizeGateway) { return handleAuthorizeGateway(_actionDocument.GetObject()).toJson(); }
 
@@ -177,6 +181,7 @@ std::string ServiceBase::dispatchAction(const std::string& _action, const ot::Js
 	else if (_action == OT_ACTION_CMD_GetSystemInformation) { return handleGetSystemInformation(_actionDocument.GetObject(), loggedInUser, loggedInUserPassword); } // OT Service foundation and central services. But they have own handlers that do not require euthentication
 	else if (_action == OT_ACTION_CMD_GenerateAccessToken) { return handleGenerateAccessToken(_actionDocument.GetObject(), loggedInUser).toJson(); }
 	else if (_action == OT_ACTION_CMD_GenerateTickets) { return handleGenerateTickets(_actionDocument.GetObject(), loggedInUser).toJson(); }
+	else if (_action == OT_ACTION_REFRESH_SESSION) { return handleRefreshSession(_actionDocument.GetObject()).toJson(); }
 
 	//------------ Group FUNCTIONS ------------
 	else if (_action == OT_ACTION_CREATE_GROUP) { return handleCreateGroup(_actionDocument.GetObject(), loggedInUser); } // Only UI
@@ -512,10 +517,19 @@ std::string ServiceBase::handleRegister(const ot::ConstJsonObject& _actionDocume
 	return json.toJson();
 }
 
-std::string ServiceBase::handleRefreshSession(const ot::ConstJsonObject& _actionDocument) {
-	std::string session = ot::json::getString(_actionDocument, OT_PARAM_DB_USERNAME);
+ot::ReturnMessage ServiceBase::handleRefreshSession(const ot::ConstJsonObject& _actionDocument) {
+	std::string session = ot::json::getString(_actionDocument, OT_ACTION_PARAM_SessionName);
 
-	return MongoSessionFunctions::refreshSession(session, m_adminClient);
+	auto& manager = m_authContext.getUserSessionManager();
+
+	if (!manager.refreshSession(session))
+	{
+		return ot::ReturnMessage::failed("Failed to refresh session");
+	}
+	else
+	{
+		return ot::ReturnMessage::Ok;
+	}
 }
 
 std::string ServiceBase::handleSetGlobalLoggingMode(const ot::ConstJsonObject& _actionDocument) {
@@ -1434,15 +1448,6 @@ inline bool ServiceBase::isAdminUser(const User& _loggedInUser) const {
 inline bool ServiceBase::isAdminUser(const std::string& _username) const
 {
 	return (_username == getAdminUserName());
-}
-
-bool ServiceBase::removeOldSessionsWorker() {
-	while (1) {
-		MongoSessionFunctions::removeOldSessions(m_adminClient);
-
-		using namespace std::chrono_literals;
-		std::this_thread::sleep_for(3600s);  // Wait for one hour
-	}
 }
 
 void ServiceBase::setDatabaseVersion(int version)

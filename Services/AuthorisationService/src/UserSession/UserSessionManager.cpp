@@ -11,12 +11,49 @@
 #include "OTCrypto/CryptoDefaults.h"
 
 UserSessionManager::UserSessionManager()
+	: m_initialized(false), m_stopCleanupThread(true)
 {
 
 }
 
+bool UserSessionManager::initialize()
+{
+	if (m_initialized)
+	{
+		OT_LOG_E("User session manager is already initialized.");
+		return false;
+	}
+
+	if (m_cleanupThread)
+	{
+		OT_LOG_E("Invalid user sesion manager state. Not initializd but cleanup thread already running");
+		return false;
+	}
+
+	auto& adminClient = ServiceBase::instance().getAdminClient();
+
+	// First remove all outdated sessions from the database
+	MongoSessionFunctions::removeOldSessionsInDatabase(adminClient);
+
+	// Load existing user sessions from the database
+
+
+	m_initialized = true;
+
+	// Run cleanup thread
+	m_stopCleanupThread = false;
+	m_cleanupThread.reset(new std::thread(&UserSessionManager::cleanupWorker, this));
+
+	return true;
+}
+
 UserSessionManager::UserSessionInfo UserSessionManager::createUserSession(const std::string& _loggedInUsername)
 {
+	if (!m_initialized)
+	{
+		throw ot::Exception::NotInitialized("UserSessionManager is not initialized yet");
+	}
+
 	ServiceBase& serviceBase = ServiceBase::instance();
 
 	// Generate user session token
@@ -59,6 +96,11 @@ UserSessionManager::UserSessionInfo UserSessionManager::createUserSession(const 
 
 bool UserSessionManager::isSessionValid(const ot::UserSessionToken& _token)
 {
+	if (!m_initialized)
+	{
+		throw ot::Exception::NotInitialized("UserSessionManager is not initialized yet");
+	}
+
 	std::lock_guard<std::mutex> lock(m_mutex);
 
 	auto sessionIt = m_sessions.find(_token.getSessionName());
@@ -80,6 +122,72 @@ bool UserSessionManager::isSessionValid(const ot::UserSessionToken& _token)
 	return session.getToken() == _token.getToken()
 		&& session.getLoggedInUserName() == _token.getUserName()
 		&& session.getName() == _token.getSessionName();
+}
+
+void UserSessionManager::stopWorker(bool _joinWorker)
+{
+	m_stopCleanupThread = true;
+	if (_joinWorker && m_cleanupThread && m_cleanupThread->joinable())
+	{
+		m_cleanupThread->join();
+	}
+}
+
+bool UserSessionManager::refreshSession(const std::string& _username, const std::string& _sessionName)
+{
+	if (!m_initialized)
+	{
+		throw ot::Exception::NotInitialized("UserSessionManager is not initialized yet");
+	}
+
+	std::lock_guard<std::mutex> lock(m_mutex);
+
+	// Find session
+	auto sessionIt = m_sessions.find(_sessionName);
+	if (sessionIt == m_sessions.end())
+	{
+		return false;
+	}
+
+	auto& session = sessionIt->second;
+	
+	// Ensure session 
+
+	// Update expiration time
+	session.updateExpirationTime(m_sessionValidityInSeconds);
+
+	// Update session in database
+	MongoSessionFunctions::refreshSession(_sessionName, ServiceBase::instance().getAdminClient());
+
+	return true;
+}
+
+bool UserSessionManager::removeSession(const std::string& _sessionName)
+{
+	if (!m_initialized)
+	{
+		throw ot::Exception::NotInitialized("UserSessionManager is not initialized yet");
+	}
+
+	std::lock_guard<std::mutex> lock(m_mutex);
+
+	// Find session
+	auto sessionIt = m_sessions.find(_sessionName);
+	if (sessionIt == m_sessions.end())
+	{
+		return false;
+	}
+
+	const auto& session = sessionIt->second;
+
+	// Remove session from memory
+	forgetUserSession(session.getLoggedInUserName(), _sessionName);
+	m_sessions.erase(sessionIt);
+
+	// Remove session from database
+	MongoSessionFunctions::removeSession(_sessionName, ServiceBase::instance().getAdminClient());
+
+	return true;
 }
 
 // ###########################################################################################################################################################################################################################################################################################################################
@@ -117,22 +225,54 @@ std::list<std::string>& UserSessionManager::findOrCreateSessionListForUser(const
 
 void UserSessionManager::cleanupWorker()
 {
+	uint32_t errorCounter = 0;
+	const uint32_t errorLimit = 50;
+	
 	while (nextCleanupWorkerCycle())
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
-		for (auto it = m_sessions.begin(); it != m_sessions.end(); )
+		try
 		{
-			if (it->second.isExpired())
+			std::lock_guard<std::mutex> lock(m_mutex);
+			for (auto it = m_sessions.begin(); it != m_sessions.end(); )
 			{
-				// Remove expired session
-				forgetUserSession(it->second.getLoggedInUserName(), it->first);
-				it = m_sessions.erase(it);
+				if (it->second.isExpired())
+				{
+					std::string sessionName = it->second.getName();
+
+					// Remove expired session from user sessions map
+					forgetUserSession(it->second.getLoggedInUserName(), it->first);
+
+					// Remove session from database
+					MongoSessionFunctions::removeSession(sessionName, ServiceBase::instance().getAdminClient());
+
+					// Remove the session from the database since we already know that the session is expired
+					// The expiration time should still be used for the query
+
+					it = m_sessions.erase(it);
+				}
+				else
+				{
+					// Move to the next session
+					it++;
+				}
 			}
-			else
+
+			errorCounter = 0;
+		}
+		catch (const std::exception& _e)
+		{
+			errorCounter++;
+			OT_LOG_ES("[FATAL] Unhandled exception during user session cleanup (" << errorCounter << "/" << errorLimit << ")");
+			if (errorCounter >= errorLimit)
 			{
-				// Move to the next session
-				it++;
+				OT_LOG_E("[FATAL] Maximum number of consecutive errors during session cleanup reaeched. Concidered fatal, exiting...");
+				exit(ot::AppExitCode::ComponentError);
 			}
+		}
+		catch (...)
+		{
+			OT_LOG_E("[FATAL] Unknown error during session cleanup. Exiting...");
+			exit(ot::AppExitCode::UnknownError);
 		}
 	}
 }
