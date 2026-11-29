@@ -53,10 +53,11 @@ class MongoSessionFunctions
 {
 	OT_DECL_STATICONLY(MongoSessionFunctions)
 public:
-	static std::string createSession(const std::string& _username, const std::string& _sessionToken, mongocxx::client& adminClient);
-	static std::string refreshSession(std::string sessionName, mongocxx::client& adminClient);
-	static void removeOldSessions(mongocxx::client& adminClient);
+	static std::string createSession(const std::string& _username, const std::string& _sessionToken, mongocxx::client& _adminClient);
+	static std::string refreshSession(const std::string& _sessionName, mongocxx::client& _adminClient);
+	static void removeOldSessionsInDatabase(mongocxx::client& _adminClient);
+	static void removeSession(const std::string& _sessionName, mongocxx::client& _adminClient);
 
-	static std::string generateUniqueSessionName(std::string username, mongocxx::client& adminClient);
+	static std::string generateUniqueSessionName(const std::string& _username, mongocxx::client& _adminClient);
 
 };

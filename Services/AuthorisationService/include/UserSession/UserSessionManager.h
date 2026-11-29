@@ -27,11 +27,21 @@ public:
 		std::string sessionUserName;
 		std::string sessionUserPWD;
 	};
+
+	bool initialize();
+
 	UserSessionInfo createUserSession(const std::string& _loggedInUserName);
 
 	bool isSessionValid(const ot::UserSessionToken& _token);
 
+	void stopWorker(bool _joinWorker);
+
+	bool refreshSession(const std::string& _username, const std::string& _sessionName);
+
+	bool removeSession(const std::string& _sessionName);
+
 private:
+	bool m_initialized;
 	std::mutex m_mutex;
 	std::atomic_bool m_stopCleanupThread;
 	std::unique_ptr<std::thread> m_cleanupThread;
@@ -48,6 +58,8 @@ private:
 
 	// Private: Session management
 
+	//! @brief Removes the session from the user sessions map.
+	//! The session will remain existing in the sessions map if exists.
 	void forgetUserSession(const std::string& _userName, const std::string& _sessionName);
 	std::list<std::string>& findOrCreateSessionListForUser(const std::string& _userName);
 

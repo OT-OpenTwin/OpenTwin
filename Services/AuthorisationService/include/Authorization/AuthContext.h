@@ -16,6 +16,8 @@ public:
 	explicit AuthContext();
 	~AuthContext() = default;
 	
+	bool initialize();
+
 	AccessTokenManager& getAccessTokenManager() { return m_accessTokenManager; };
 	const AccessTokenManager& getAccessTokenManager() const { return m_accessTokenManager; };
 	
