@@ -29,14 +29,47 @@ CLEAN_DIRS = [".vs", "build", "x64", "packages", "test"]
 
 TEST_DLL_PATHS = {"debug": ("OT_ALL_DLLD", "ZLIB_DLLPATHD"), "release": ("OT_ALL_DLLR",)}
 
+def _strip_preset_env(text: str) -> str:
+    lines: list[str] = []
+    skipping = False
+    for line in text.splitlines(keepends=True):
+        if line.strip() == "Preset environment variables:":
+            skipping = True
+            continue
+        if skipping:
+            if line.startswith(" ") or not line.strip():
+                continue
+            skipping = False
 
-def _build_config(cmake: Path, env: Mapping[str, str], target: str, config: str,
-                  rebuild: bool, parallel: Sequence[str], out: TextIO) -> int:
+        lines.append(line)
+    return "".join(lines)
+
+
+def _build_config(
+        cmake: Path,
+        env: Mapping[str, str],
+        target: str,
+        config: str,
+        rebuild: bool,
+        parallel: Sequence[str],
+        out: TextIO
+        ) -> int:
     def run(*args: str) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.run([str(cmake), *args], cwd=target, env=env,
-                              stdout=out, stderr=subprocess.STDOUT)
+        return subprocess.run([str(cmake), *args], cwd=target, env=env, stdout=out, stderr=subprocess.STDOUT)
 
-    run("--preset", f"{SYSTEM}-{config}")
+    configure = subprocess.run(
+            [str(cmake), "--preset", f"{SYSTEM}-{config}"],
+            cwd=target,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace"
+        )
+
+    out.write(_strip_preset_env(configure.stdout))
+    out.flush()
+
     if rebuild:
         run("--build", "--preset", f"build-{SYSTEM}-{config}", "--target", "clean")
     return run("--build", "--preset", f"build-{SYSTEM}-{config}", *parallel).returncode
