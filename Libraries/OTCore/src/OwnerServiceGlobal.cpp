@@ -17,7 +17,6 @@
 // limitations under the License.
 // @otlicense-end
 
-#pragma once
 #include "OTCore/OwnerServiceGlobal.h"
 
 ot::OwnerServiceGlobal& ot::OwnerServiceGlobal::instance(void) {

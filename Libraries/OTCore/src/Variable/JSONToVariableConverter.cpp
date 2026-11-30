@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: JSONToVariableConverter.cpp
 // 
 // License:
@@ -62,8 +62,8 @@ ot::Variable ot::JSONToVariableConverter::operator()(const JsonValue& value)
 	}
 	else if (value.IsArray())
 	{
-		double realPart;
-		double imagPart;
+		double realPart = 0.0;
+		double imagPart = 0.0;
 		if (value.Size() != 2)
 		{
 			throw ot::GeneralException("Not supported type for rapidjson::Value to variable_t conversion. Array does not have the required size for complex number conversion.");
@@ -92,6 +92,7 @@ ot::Variable ot::JSONToVariableConverter::operator()(const JsonValue& value)
 		{
 			// Not supported
 			assert(false);
+            throw ot::GeneralException("Not supported array element type");
 		}
 		return ot::Variable(std::complex<double>(realPart, imagPart));
 	}

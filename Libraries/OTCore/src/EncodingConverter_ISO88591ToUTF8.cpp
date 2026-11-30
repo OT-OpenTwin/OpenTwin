@@ -33,7 +33,7 @@ std::string ot::EncodingConverter_ISO88591ToUTF8::operator()(const std::string& 
 	//Value ranges from:  https://www.utf8-zeichentabelle.de/ and https://de.wikipedia.org/wiki/Steuerzeichen
 	std::vector<char> utfCharList;
 	utfCharList.reserve(std::llround(fileContent.size() * 1.5)); // In the worst case, each ANSI character requires two byte in UTF-8. Very unlikely, thus the reserved memory is the middle between best-case and worst-case
-	for (const unsigned char& ch : fileContent)
+	for (const unsigned char ch : fileContent)
 	{
 		if (ch < 0x80) {
 			utfCharList.push_back(ch);

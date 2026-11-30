@@ -17,7 +17,6 @@
 // limitations under the License.
 // @otlicense-end
 
-#pragma once
 #include "FixtureVariable.h"
 
 INSTANTIATE_TEST_CASE_P(TestAllVariableTypes, FixtureVariable, ::testing::Values(

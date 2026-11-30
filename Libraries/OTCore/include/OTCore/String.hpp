@@ -144,7 +144,7 @@ inline std::string ot::String::numberToString(T _number, DisplayNumberFormat _fo
 template <class T> inline std::string ot::String::numberToHexString(T _number, char _fill, int _length) {
 	std::stringstream ss;
 	ss << std::hex << std::setw(_length) << std::setfill(_fill) << _number;
-	return std::move(ss.str());
+	return ss.str();
 }
 
 inline std::string ot::String::ptrToHexString(const void* const _ptr) {

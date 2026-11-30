@@ -73,8 +73,6 @@ ot::TextEncoding::EncodingStandard ot::EncodingGuesser::operator()(const std::ve
 
 bool ot::EncodingGuesser::CheckIfISO(byte* fileContent, int64_t numberOfBytes)
 {
-	bool rv = true;
-	bool ASCII7only = true;
 	byte* currentByte = fileContent;
 	byte* lastByte = currentByte + numberOfBytes;
 

@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: JSONHelper.cpp
 // 
 // License:
@@ -1683,7 +1683,6 @@ bool ot::json::isOfType(const JsonValue& _value, const std::string& _typeName)
 
 std::string ot::json::getTypeName(const JsonValue& _value)
 {
-	auto type = _value.GetType();
 	if(_value.IsBool())
 	{
 		return ot::TypeNames::getBoolTypeName();

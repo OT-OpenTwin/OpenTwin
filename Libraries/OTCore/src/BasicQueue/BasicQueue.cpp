@@ -17,8 +17,6 @@
 // limitations under the License.
 // @otlicense-end
 
-#pragma once
-
 // OpenTwin header
 #include "OTSystem/Exception.h"
 #include "OTCore/Logging/Logger.h"
