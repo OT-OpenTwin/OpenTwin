@@ -1,9 +1,17 @@
-﻿#pragma once
 // @otlicense
+
+#pragma once
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4251)
+#endif
+
 #include <string>
 #include <list>
 #include <optional>
 #include "OTCore/CoreAPIExport.h"
+
 namespace ot
 {
 	enum class ZoneTag
@@ -42,3 +50,6 @@ namespace ot
 	};
 }
 
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif

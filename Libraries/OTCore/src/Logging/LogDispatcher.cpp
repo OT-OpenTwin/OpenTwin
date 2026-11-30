@@ -20,14 +20,11 @@
 // Open Twin header
 #include "OTSystem/OperatingSystem.h"
 #include "OTCore/String.h"
-#include "OTCore/ServiceBase.h"
 #include "OTCore/Logging/Logger.h"
 #include "OTCore/Logging/LogNotifierStdCout.h"
 #include "OTCore/Logging/LogNotifierFileWriter.h"
 
 // std header
-#include <thread>
-#include <iostream>
 #include <exception>
 #include <algorithm>
 

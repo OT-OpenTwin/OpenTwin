@@ -1,4 +1,6 @@
-﻿#include "OTCore/Units/UnitRegistry.h"
+// @otlicense
+
+#include "OTCore/Units/UnitRegistry.h"
 #include <cassert>
 #include <algorithm>
 using namespace ot;

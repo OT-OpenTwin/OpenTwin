@@ -1,11 +1,19 @@
+// @otlicense
+
 #pragma once
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4251)
+#endif
+
 #include <string>
 #include <optional>
 #include <map>
 #include <vector>
+
 #include "OTCore/Units/Descriptors.h"
-#include "OTCore/Units/ResolvedComponent.h"
 #include "OTCore/CoreAPIExport.h"
+
 namespace ot
 {
     class OT_CORE_API_EXPORT UnitRegistry
@@ -23,3 +31,6 @@ namespace ot
     };
 }
 
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
