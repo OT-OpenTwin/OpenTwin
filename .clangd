@@ -1,0 +1,19 @@
+CompileFlags:
+  Add:
+    - -Wall
+    - -Wshadow
+    - -Wreturn-type
+    - -Wno-unknown-pragmas
+    - -Wno-deprecated-declarations
+    - -Wno-reorder
+
+Diagnostics:
+  UnusedIncludes: Strict
+  Includes:
+    IgnoreHeader:
+      - "ThirdParty/.*"
+
+InlayHints:
+  Enabled: true
+  ParameterNames: true
+  DeducedTypes: true

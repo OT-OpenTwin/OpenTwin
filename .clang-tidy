@@ -1,5 +1,3 @@
-# Editor diagnostics, mirrors the MSVC and GCC warning flags of OTProject.cmake
-# objc-assert-equals never fires in C++, clang-tidy only needs one check to run
 Checks: '-*,objc-assert-equals,clang-diagnostic-*'
 HeaderFilterRegex: '.*'
 ExcludeHeaderFilterRegex: '.*[\/](ThirdParty|build)[\/].*'
@@ -12,5 +10,5 @@ ExtraArgs:
   - -Wreturn-type
   # C4101 for catch parameters
   - -Wunused-exception-parameter
-  # MSVC's offsetof is not constexpr for clang (Qt qplugin.h)
+  # MSVCs offsetof is not constexpr for clang (Qt qplugin.h)
   - -D_CRT_USE_BUILTIN_OFFSETOF
