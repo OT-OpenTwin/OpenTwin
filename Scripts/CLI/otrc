@@ -1,0 +1,49 @@
+# License:
+# Copyright 2026 by OpenTwin
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+if [ -z "${OPENTWIN_DEV_ROOT:-}" ]; then
+    printf '%s\n' "otrc: OPENTWIN_DEV_ROOT is not set" >&2
+    return 1 2>/dev/null || exit 1
+fi
+
+if [ -d "$OPENTWIN_DEV_ROOT/Scripts/CLI" ]; then
+    case ":$PATH:" in
+        *":$OPENTWIN_DEV_ROOT/Scripts/CLI:"*) ;;
+        *) export PATH="$PATH:$OPENTWIN_DEV_ROOT/Scripts/CLI" ;;
+    esac
+fi
+
+if [ -n "${BASH_VERSION:-}" ]; then
+    _ot_complete() {
+        [ -n "${OPENTWIN_DEV_ROOT:-}" ] || return 0
+        mapfile -t COMPREPLY < <("$OPENTWIN_DEV_ROOT/Scripts/CLI/ot" --complete "$COMP_CWORD" "${COMP_WORDS[@]:1}" 2>/dev/null)
+    }
+    complete -F _ot_complete ot
+elif [ -n "${ZSH_VERSION:-}" ]; then
+    _ot_complete() {
+        [[ -n ${OPENTWIN_DEV_ROOT:-} ]] || return 1
+        local out
+        out=$("$OPENTWIN_DEV_ROOT/Scripts/CLI/ot" \
+            --complete $(( CURRENT - 1 )) "${(@)words[2,-1]}" 2>/dev/null) || return 1
+        [[ -n $out ]] || return 1
+        compadd -M 'm:{a-zA-Z}={A-Za-z}' -- "${(@f)out}"
+    }
+
+    if (( $+functions[compdef] )); then
+        compdef _ot_complete ot
+    else
+        printf '%s\n' "otrc: zsh completion is not initialized (source otrc after compinit); 'ot' works without tab completion" >&2
+    fi
+fi
