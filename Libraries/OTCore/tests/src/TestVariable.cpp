@@ -17,7 +17,6 @@
 // limitations under the License.
 // @otlicense-end
 
-#include <iostream>
 #include "gtest/gtest.h"
 #include "OTCore/Variable/Variable.h"
 #include "OTCore/Variable/VariableToJSONConverter.h"
@@ -39,7 +38,7 @@ TEST(VariableTest, CopyAssignOperator)
 
 TEST(VariableTest, VariableToJSON)
 {
-	ot::JsonDocument (doc);
+	ot::JsonDocument doc;
 	ot::Variable var = 5;
 	ot::VariableToJSONConverter converter;
 	rapidjson::Value result = converter(var,doc.GetAllocator());
@@ -49,7 +48,7 @@ TEST(VariableTest, VariableToJSON)
 
 TEST(VariableTest, VariableInt64ToJSON)
 {
-	ot::JsonDocument(doc);
+	ot::JsonDocument doc;
 	int64_t temp = 13;
 	ot::Variable var(temp);
 	ot::VariableToJSONConverter converter;
@@ -60,7 +59,7 @@ TEST(VariableTest, VariableInt64ToJSON)
 
 TEST(VariableTest, VariableInt32ToJSON)
 {
-	ot::JsonDocument(doc);
+	ot::JsonDocument doc;
 	int32_t temp = 13;
 	ot::Variable var(temp);
 	ot::VariableToJSONConverter converter;
@@ -70,7 +69,7 @@ TEST(VariableTest, VariableInt32ToJSON)
 }
 TEST(VariableTest, VariableIntDoubleToJSON)
 {
-	ot::JsonDocument(doc);
+	ot::JsonDocument doc;
 	double temp = 13.;
 	ot::Variable var(temp);
 	ot::VariableToJSONConverter converter;
@@ -81,7 +80,7 @@ TEST(VariableTest, VariableIntDoubleToJSON)
 
 TEST(VariableTest, VariableIntFloatToJSON)
 {
-	ot::JsonDocument(doc);
+	ot::JsonDocument doc;
 	float temp = 13.f;
 	ot::Variable var(temp);
 	ot::VariableToJSONConverter converter;
@@ -92,7 +91,7 @@ TEST(VariableTest, VariableIntFloatToJSON)
 
 TEST(VariableTest, VariableComplexToJSON)
 {
-	ot::JsonDocument(doc);
+	ot::JsonDocument doc;
 	std::complex<double> value(3.5, -0.2);
 	ot::Variable var(value);
 

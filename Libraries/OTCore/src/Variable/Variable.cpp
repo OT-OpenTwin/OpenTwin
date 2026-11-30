@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: Variable.cpp
 // 
 // License:
@@ -334,12 +334,12 @@ std::complex<double> ot::Variable::toComplex() const
 bool ot::Variable::operator==(const Variable& other) const
 {
 	const bool equal =
-		other.isBool() && this->isBool() && (other.getBool() == this->getBool()) ||
-		other.isConstCharPtr() && this->isConstCharPtr() && (std::string(other.getConstCharPtr()) == std::string(this->getConstCharPtr())) ||
-		other.isDouble() && this->isDouble() && (DoubleCompare(other.getDouble(), this->getDouble())) ||
-		other.isFloat() && this->isFloat() && (FloatCompare(other.getFloat(), this->getFloat())) ||
-		other.isInt32() && this->isInt32() && (other.getInt32() == this->getInt32()) ||
-		other.isInt64() && this->isInt64() && (other.getInt64() == this->getInt64());
+		(other.isBool() && this->isBool() && (other.getBool() == this->getBool())) ||
+		(other.isConstCharPtr() && this->isConstCharPtr() && (std::string(other.getConstCharPtr()) == std::string(this->getConstCharPtr()))) ||
+		(other.isDouble() && this->isDouble() && (DoubleCompare(other.getDouble(), this->getDouble()))) ||
+		(other.isFloat() && this->isFloat() && (FloatCompare(other.getFloat(), this->getFloat()))) ||
+		(other.isInt32() && this->isInt32() && (other.getInt32() == this->getInt32())) ||
+		(other.isInt64() && this->isInt64() && (other.getInt64() == this->getInt64()));
 	return equal;
 	
 }
@@ -351,12 +351,12 @@ bool ot::Variable::operator!=(const Variable& other) const {
 bool ot::Variable::operator>(const Variable& other) const
 {
 	const bool larger =
-		other.isBool() && this->isBool() && (this->getBool()> other.getBool()) ||
-		other.isConstCharPtr() && this->isConstCharPtr() && (*this->getConstCharPtr()> *other.getConstCharPtr()) ||
-		other.isDouble() && this->isDouble() && (this->getDouble()> other.getDouble()) ||
-		other.isFloat() && this->isFloat() && (this->getFloat()> other.getFloat()) ||
-		other.isInt32() && this->isInt32() && (this->getInt32() > other.getInt32()) ||
-		other.isInt64() && this->isInt64() && (this->getInt64() > other.getInt64() );
+		(other.isBool() && this->isBool() && (this->getBool()> other.getBool())) ||
+		(other.isConstCharPtr() && this->isConstCharPtr() && (*this->getConstCharPtr()> *other.getConstCharPtr())) ||
+		(other.isDouble() && this->isDouble() && (this->getDouble()> other.getDouble())) ||
+		(other.isFloat() && this->isFloat() && (this->getFloat()> other.getFloat())) ||
+		(other.isInt32() && this->isInt32() && (this->getInt32() > other.getInt32())) ||
+		(other.isInt64() && this->isInt64() && (this->getInt64() > other.getInt64()));
 	return larger;
 }
 
@@ -368,12 +368,12 @@ bool ot::Variable::operator>=(const Variable& _other) const
 bool ot::Variable::operator<(const Variable& other) const 
 {
 	const bool smaller =
-		other.isBool() && this->isBool() && (this->getBool() < other.getBool()) ||
-		other.isConstCharPtr() && this->isConstCharPtr() && (*this->getConstCharPtr() < *other.getConstCharPtr()) ||
-		other.isDouble() && this->isDouble() && (this->getDouble() < other.getDouble()) ||
-		other.isFloat() && this->isFloat() && (this->getFloat() < other.getFloat()) ||
-		other.isInt32() && this->isInt32() && (this->getInt32() < other.getInt32()) ||
-		other.isInt64() && this->isInt64() && (this->getInt64() < other.getInt64());
+		(other.isBool() && this->isBool() && (this->getBool() < other.getBool())) ||
+		(other.isConstCharPtr() && this->isConstCharPtr() && (*this->getConstCharPtr() < *other.getConstCharPtr())) ||
+		(other.isDouble() && this->isDouble() && (this->getDouble() < other.getDouble())) ||
+		(other.isFloat() && this->isFloat() && (this->getFloat() < other.getFloat())) ||
+		(other.isInt32() && this->isInt32() && (this->getInt32() < other.getInt32())) ||
+		(other.isInt64() && this->isInt64() && (this->getInt64() < other.getInt64()));
 	return smaller;
 }
 

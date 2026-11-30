@@ -1,4 +1,5 @@
-﻿#include "OTCore/ProductMasterData/ZoneTag.h"
+#include "OTCore/ProductMasterData/ZoneTag.h"
+#include "OTSystem/Exception.h"
 
 std::string ot::ZoneTagConverter::toString(const ZoneTag& _zoneIndicator) const
 {
@@ -14,6 +15,8 @@ std::string ot::ZoneTagConverter::toString(const ZoneTag& _zoneIndicator) const
     {
         return m_tagStringCompliant;
 	}
+
+    throw ot::Exception::InvalidArgument("Unknown ZoneTag value.");
 }
 
 ot::ZoneTag ot::ZoneTagConverter::toZoneTag(const std::string& _zoneTagString) const
@@ -30,4 +33,6 @@ ot::ZoneTag ot::ZoneTagConverter::toZoneTag(const std::string& _zoneTagString) c
     {
         return ZoneTag::COMPLIANT;
 	}
+
+    throw ot::Exception::InvalidArgument("Unknown ZoneTag String: " + _zoneTagString);
 }

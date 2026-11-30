@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: ComplexNumberFormat.h
 // 
 // License:
@@ -31,17 +31,17 @@ namespace ot
 
 	namespace ComplexNumbers
 	{
-		static std::string getTypeName()
+		inline std::string getTypeName()
 		{
 			return "Complex";
 		}	
 
-		static std::string getComponentReal() { return "Real"; }
-		static std::string getComponentImaginary() { return "Imaginary"; }
-		static std::string getComponentMagnitude() { return "Magnitude"; }
-		static std::string getComponentPhase() { return "Phase"; }
+		inline std::string getComponentReal() { return "Real"; }
+		inline std::string getComponentImaginary() { return "Imaginary"; }
+		inline std::string getComponentMagnitude() { return "Magnitude"; }
+		inline std::string getComponentPhase() { return "Phase"; }
 		
-		static std::string getFormatString(const ComplexNumberFormat& _format)
+		inline std::string getFormatString(const ComplexNumberFormat& _format)
 		{
 			switch (_format)
 			{
@@ -54,7 +54,7 @@ namespace ot
 			}
 		}
 
-		static ComplexNumberFormat getFormatFromString(const std::string& _format)
+		inline ComplexNumberFormat getFormatFromString(const std::string& _format)
 		{
 			if (_format == "Cartesian")
 			{
