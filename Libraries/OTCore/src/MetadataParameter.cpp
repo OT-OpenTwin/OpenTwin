@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: MetadataParameter.cpp
 // 
 // License:
@@ -77,7 +77,8 @@ size_t MetadataParameter::getMemSize()
 	total += ot::stringHeapSize(unit);
 	total += ot::stringHeapSize(typeName);
 
-	for (const ot::Variable& v : values)
+    // Guard unused value with maybe_unused to not remove the loop
+	for ([[maybe_unused]] const ot::Variable& v : values)
 	{
 		total += sizeof(std::list<ot::Variable>::value_type);
 		total += 2 * sizeof(void*);
