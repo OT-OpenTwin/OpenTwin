@@ -808,7 +808,10 @@ function(_ot_apply_dep_to_core CORE_TARGET DEP)
 
     if(DEP STREQUAL "BASE64")
         set(_b64_src "$ENV{BASE64_ROOT}/base64.c")
-        set_source_files_properties("${_b64_src}" PROPERTIES LANGUAGE CXX)
+        set_source_files_properties("${_b64_src}" PROPERTIES 
+            LANGUAGE CXX
+            COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-register>"
+        )
 
         target_sources("${CORE_TARGET}" PRIVATE "${_b64_src}")
         _ot_add_thirdparty_include("${CORE_TARGET}" PUBLIC "$ENV{BASE64_ROOT}")
