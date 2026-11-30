@@ -64,7 +64,7 @@ std::vector<char> FixtureTextEncoding::ReadFile(ot::TextEncoding::EncodingStanda
 	{
 		std::streampos size = file.tellg();
 
-		std::shared_ptr<char> memBlock(new char[size]);
+		std::shared_ptr<char[]> memBlock(new char[size]);
 		file.seekg(0, std::ios::beg);
 		file.read(memBlock.get(), size);
 		file.close();

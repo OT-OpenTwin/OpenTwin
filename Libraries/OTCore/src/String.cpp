@@ -23,6 +23,7 @@
 #include "OTCore/Logging/Logger.h"
 
 // ThirdParty header
+#include <cstddef>
 #include <zlib.h>
 #include <base64.h>
 
@@ -31,7 +32,6 @@
 
 // std header
 #include <map>
-#include <locale>
 #include <algorithm>
 #include <memory>
 #include <cstring>
@@ -92,12 +92,17 @@ std::wstring ot::String::toWString(const std::string& _string) {
 	return result;
 }
 
- size_t ot::String::findOccurance(const std::string& _string, char _character, int _occurance) {
+size_t ot::String::findOccurance(const std::string& _string, char _character, int _occurance) {
+    if (_occurance <= 0)
+    {
+        return std::string::npos;
+    }
+
 	const size_t size = _string.size();
 	size_t count = 0;
 	for (size_t i = 0; i < size; i++) {
 		if (_string[i] == _character) {
-			if (++count == _occurance) {
+			if (++count == static_cast<size_t>(_occurance)) {
 				return i;
 			}
 		}
@@ -1006,7 +1011,7 @@ char* ot::String::compressBase64(const uint8_t* _data, uint64_t _dataLength) {
 
 uint8_t* ot::String::decompressBase64(const char* _compressedString, uint64_t& _decompressedLength) {
 	int decoded_compressed_data_length = Base64decode_len(_compressedString);
-	std::unique_ptr<char> compressedContent(new char[decoded_compressed_data_length]);
+	std::unique_ptr<char[]> compressedContent(new char[decoded_compressed_data_length]);
 
 	Base64decode(compressedContent.get(), _compressedString);
 
