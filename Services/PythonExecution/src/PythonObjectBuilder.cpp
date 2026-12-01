@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: PythonObjectBuilder.cpp
 // 
 // License:
@@ -26,7 +26,8 @@
 
 #include "OTCore/Python/PyhonParameterBuilderGeneric.h"
 #include "OTCore/Python/PyhonParameterBuilderValueComparisons.h"
-#include "PythonStructValueComparison.h"
+#include "Python classes/PythonStructValueComparison.h"
+#include "Python classes/PythonStructUnitDimension.h"
 
 #define NO_IMPORT_ARRAY
 #define PY_ARRAY_UNIQUE_SYMBOL PythonWrapper_ARRAY_API

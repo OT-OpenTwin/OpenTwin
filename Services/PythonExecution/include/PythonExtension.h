@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: PythonExtension.h
 // 
 // License:
@@ -23,7 +23,8 @@
 
 #include <string>
 #include "TestStruct.h"
-#include "PythonStructValueComparison.h"
+#include "Python classes/PythonStructValueComparison.h"
+#include "Python classes/PythonStructUnitDimension.h"
 #include "EntityBuilder.h"
 
 //! @brief C Python Extension that hold functions for OpenTwin that can be called from a python script.
@@ -105,6 +106,11 @@ namespace PythonExtensions {
             Py_DECREF(m); 
             return nullptr; 
         }
+	    if (!PythonStructUnitDimension_registerType(m)) 
+		{ 
+			Py_DECREF(m); 
+			return nullptr; 
+		}
         if (!EntityBuilder_registerType(m))
         {
             Py_DECREF(m);
