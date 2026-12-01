@@ -26,6 +26,7 @@
 #include "Python classes/PythonStructValueComparison.h"
 #include "Python classes/PythonStructUnitDimension.h"
 #include "Python classes/PythonStructDatasetInfo.h"
+#include "Python classes/PythonClassMatchFinder.h"
 #include "EntityBuilder.h"
 
 //! @brief C Python Extension that hold functions for OpenTwin that can be called from a python script.
@@ -120,6 +121,11 @@ namespace PythonExtensions {
 		if (!PythonStructDatasetInfo_registerType(m))
 		{
 		    Py_DECREF(m);
+		    return nullptr;
+		}
+		if (!PythonClassMatchFinder_registerType(m))
+		{
+			Py_DECREF(m);
 		    return nullptr;
 		}
         return m;
