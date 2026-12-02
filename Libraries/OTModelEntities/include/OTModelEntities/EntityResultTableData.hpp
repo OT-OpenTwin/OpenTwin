@@ -116,10 +116,10 @@ void EntityResultTableData<T>::readSpecificDataFromDataBase(const bsoncxx::docum
 	unsigned int iRow = 0;
 	iCol = 0;
 
-	for (const auto& data : dataArray)
+	for (const auto& dataElement : dataArray)
 	{
 
-		setValue(iRow, iCol, BsonArrayTypeGetterWrapper<T>::getValue(data));
+		setValue(iRow, iCol, BsonArrayTypeGetterWrapper<T>::getValue(dataElement));
 
 		iCol++;
 		if (iCol == numberCols)
