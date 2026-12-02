@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: PythonObjectBuilder.h
 // 
 // License:
@@ -19,8 +19,8 @@
 
 #pragma once
 #include <Python.h>
-#include "CPythonObjectNew.h"
-#include "CPythonObjectBorrowed.h"
+#include "PythonObjectWrapper/CPythonObjectNew.h"
+#include "PythonObjectWrapper/CPythonObjectBorrowed.h"
 #include "OTCore/Variable/Variable.h"
 #include "OTCore/JSON/JSON.h"
 #include "OTCore/Variable/Variable.h"

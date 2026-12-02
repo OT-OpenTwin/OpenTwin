@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: PythonWrapper.h
 // 
 // License:
@@ -25,8 +25,8 @@
 #include <list>
 
 
-#include "CPythonObjectBorrowed.h"
-#include "CPythonObjectNew.h"
+#include "PythonObjectWrapper/CPythonObjectBorrowed.h"
+#include "PythonObjectWrapper/CPythonObjectNew.h"
 #include "PythonException.h"
 #include "InterpreterPathSettings.h"
 #include "PackageHandler.h"

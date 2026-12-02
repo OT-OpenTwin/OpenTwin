@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: EntityBuffer.h
 // 
 // License:
@@ -18,7 +18,7 @@
 // @otlicense-end
 
 #pragma once
-#include "CPythonObjectNew.h"
+#include "PythonObjectWrapper/CPythonObjectNew.h"
 #include "OTModelEntities/EntityBase.h"
 #include "OTModelEntities/Visualization/IVisualisationTable.h"
 

@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: PythonModuleAPI.h
 // 
 // License:
@@ -23,7 +23,7 @@
 #pragma once
 #include <string>
 #include <map>
-#include "CPythonObject.h"
+#include "PythonObjectWrapper/CPythonObject.h"
 class PythonModuleAPI
 {
 public:

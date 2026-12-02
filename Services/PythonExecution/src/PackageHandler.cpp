@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: PackageHandler.cpp
 // 
 // License:
@@ -21,7 +21,7 @@
 #include <sstream>
 #include "OTCore/String.h"
 #include <Python.h>
-#include "CPythonObjectNew.h"
+#include "PythonObjectWrapper/CPythonObjectNew.h"
 #include "OTCore/Logging/Logger.h"
 #include "PythonException.h"
 #include "OTModelAPI/ModelServiceAPI.h"

@@ -20,7 +20,7 @@
 #pragma once
 
 #include "OTModelEntities/Properties/EntityPropertiesItems.h"
-#include "CPythonObjectNew.h"
+#include "PythonObjectWrapper/CPythonObjectNew.h"
 
 //! @brief Class that converts a property value into a PythonObject and viceversa.
 class PropertyPythonObjectConverter

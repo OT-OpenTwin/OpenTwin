@@ -26,7 +26,7 @@
 #include "OTCore/Variable/Variable.h"
 #include "OTCore/ReturnValues.h"
 #include "PortData.h"
-#include "CPythonObject.h"
+#include "PythonObjectWrapper/CPythonObject.h"
 
 class DataBuffer {
 public:
