@@ -1,13 +1,14 @@
 #pragma once
 #include <Python.h>
-
-typedef struct
+#include "Python classes/DatasetInfoData.h"
+struct PythonClassMatchFinder
 {
-	PyObject_HEAD PyObject *m_datasetInfo; // DatasetInfo or nullptr
-	PyObject *m_searchPort;                // str or nullptr
-} PythonClassMatchFinder;
+	PyObject_HEAD
+	DatasetInfoData m_datasetInfo;
+	std::string m_searchPort;
+	bool m_hasDatasetInfo;
+};
 
 extern PyTypeObject PythonClassMatchFinderType;
 
 bool PythonClassMatchFinder_registerType(PyObject *module);
-PyObject *PythonClassMatchFinder_create();
