@@ -243,7 +243,6 @@ std::list<bool> PythonObjectBuilder::getBoolList(const CPythonObject& pValue, co
 	return values;
 }
 
-
 std::list<ot::Variable> PythonObjectBuilder::getVariableList(CPythonObject& pValue)
 {
 	if (PyList_Check(pValue))
@@ -290,7 +289,7 @@ std::list<ot::Variable> PythonObjectBuilder::getVariableList(CPythonObject& pVal
 	}
 }
 
-std::optional<ot::Variable> PythonObjectBuilder::getVariable(CPythonObject& pValue)
+std::optional<ot::Variable> PythonObjectBuilder::getVariable(const CPythonObject& pValue)
 {
 	if (PyFloat_Check(pValue))
 	{

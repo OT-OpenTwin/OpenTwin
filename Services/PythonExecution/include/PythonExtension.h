@@ -61,6 +61,10 @@ namespace PythonExtensions {
     
     static PyObject* OT_GetPropertyGroups(PyObject* _self, PyObject* _args);
 
+	static PyObject *OT_GetDatasetInfosForPort(PyObject *_self, PyObject *_args);
+
+	static PyObject *OT_CreateCurveDataset(PyObject *_self, PyObject *_args);
+
     static PyMethodDef OTMethods[] = {
 
         {"GetPropertyValue", OT_GetPropertyValue, METH_VARARGS, "Get the value of a requested property from a requested entity."},
@@ -77,6 +81,8 @@ namespace PythonExtensions {
         {"GetTestStruct", OT_GetTestStruct, METH_NOARGS, "Testing python/c++ classes."},
         {"GetFolderItemNames", OT_GetFolderEntities, METH_VARARGS, "Retrieving all entities of a given folder."},
         {"GetPropertyGroups", OT_GetPropertyGroups, METH_VARARGS, "Retrieving all entities of a given folder."},
+        {"GetDatasetInfosForPort", OT_GetDatasetInfosForPort, METH_VARARGS, "Getting comprised information of the datasets at the given port."},
+        {"CreateCurveDataset", OT_CreateCurveDataset, METH_VARARGS, "Creating a curve dataset for the given port."},
         {NULL, NULL, 0, NULL}        // Sentinel
     };
 

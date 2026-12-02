@@ -39,6 +39,9 @@ public:
 	void clearData();
 	PyObject* getPortData(const std::string& _portName);
 	PyObject* getPortMetaData(const std::string& _portName);
+	const ot::JsonValue* findPortMetadata(const std::string &_portName);
+	const ot::JsonValue* findPortData(const std::string &_portName);
+
 
 	std::list<PortData*> getModifiedPortData();
 	void addReturnData(const std::string& _scriptName,const std::string& _returnData);

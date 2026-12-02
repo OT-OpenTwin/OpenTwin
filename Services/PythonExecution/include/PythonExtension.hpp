@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: PythonExtension.hpp
 // 
 // License:
@@ -18,6 +18,7 @@
 // @otlicense-end
 
 #pragma once
+#include "OTCore/MetadataHandle/MetadataCampaign.h"
 
 #include "PythonExtension.h"
 #include "PythonException.h"
@@ -26,6 +27,7 @@
 #include "PythonObjectBuilder.h"
 #include "EntityBuffer.h"
 #include "DataBuffer.h"
+#include "Python classes/PythonStructDatasetInfo.h"
 
 #include "OTModelEntities/EntityFile.h"
 #include "OTModelAPI/ModelServiceAPI.h"
@@ -381,4 +383,129 @@ PyObject* PythonExtensions::OT_GetPropertyGroups(PyObject* _self, PyObject* _arg
     std::string entityName = pyObBuilder.getStringValueFromTuple(args, 0, "Parameter 0");
     PyObject* allGroups =  EntityBuffer::instance().getAllPropertyGroups(entityName);
     return allGroups;
+}
+
+PyObject *PythonExtensions::OT_GetDatasetInfosForPort(PyObject *_self, PyObject *_args)
+{
+	CPythonObjectBorrowed args(_args);
+	auto numberOfArguments = PyTuple_Size(args);
+	const int expectedNumberOfArguments = 1;
+	if (numberOfArguments != expectedNumberOfArguments)
+	{
+		throw std::exception("OT_GetDatasetInfosForPort expects one arguments");
+	}
+	PythonObjectBuilder pyObBuilder;
+	std::string portName = pyObBuilder.getStringValueFromTuple(args, 0, "Parameter 0");
+	
+	const ot::JsonValue* portMetadaData =DataBuffer::instance().findPortMetadata(portName);
+
+	std::list<DatasetInfoData> datasetInfoDatas;
+	if (portMetadaData != nullptr)
+	{
+		const std::string memberCampaign = "Selected Campaign";
+		const std::string memberSeries = "Selected Series label";
+		std::string seriesLabel; 
+		if (ot::json::exists(portMetadaData->GetObject(), memberSeries))
+		{
+			seriesLabel = ot::json::getString(portMetadaData->GetObject(), memberSeries);
+		}
+		ot::ConstJsonObject campaignSerialisation = ot::json::getObject(portMetadaData->GetObject(), memberCampaign);
+		MetadataCampaign campaign;
+		campaign.setFromJsonObject(campaignSerialisation);
+		for (const MetadataSeries& series : campaign.getSeriesMetadata())
+		{
+			const std::list<MetadataParameter>& dependingParameters = series.getParameter();
+			DatasetInfoData datasetInfoBase;
+			datasetInfoBase.m_seriesName = series.getLabel();
+			for (const MetadataParameter& dependingParameter : dependingParameters)
+			{
+				datasetInfoBase.m_dependingParameter.push_back(dependingParameter.parameterLabel);
+				datasetInfoBase.m_dependingParameterUnits[dependingParameter.parameterLabel] = dependingParameter.unit;
+			}
+
+			for (const MetadataQuantity& quantity : series.getQuantities())
+			{
+				DatasetInfoData datasetInfo = datasetInfoBase;
+				datasetInfo.m_quantityName = quantity.quantityLabel;
+				if (quantity.m_tupleDescription.getTupleUnits().size() == 1)
+				{
+					datasetInfo.m_quantityUnit = quantity.m_tupleDescription.getTupleUnits().front();
+				}
+				else
+				{
+					for (const std::string& unit : quantity.m_tupleDescription.getTupleUnits())
+					{
+						datasetInfo.m_quantityUnit += unit + ", ";
+						datasetInfo.m_quantityUnit = datasetInfo.m_quantityUnit.substr(0, datasetInfo.m_quantityUnit.size() - 2);
+					}
+				}
+
+			}
+		}
+
+
+		const ot::JsonValue *portData = DataBuffer::instance().findPortData(portName);
+
+	}
+	else
+	{
+		throw PythonException("Port " + portName + " does not exist or has no metadata.");
+	}
+	PyObject* listOfDatasetInfos = PyList_New(datasetInfoDatas.size());
+	for (const DatasetInfoData &datasetInfoData : datasetInfoDatas)
+	{
+		PyObject *datasetInfo = PythonStructDatasetInfo_create(datasetInfoData);
+		PyList_Append(listOfDatasetInfos, datasetInfo);
+	}
+
+	return listOfDatasetInfos;
+}
+
+PyObject *PythonExtensions::OT_CreateCurveDataset(PyObject *_self, PyObject *_args)
+{
+	CPythonObjectBorrowed args(_args);
+	auto numberOfArguments = PyTuple_Size(args);
+	const int expectedNumberOfArguments = 4;
+	if (numberOfArguments != expectedNumberOfArguments)
+	{
+		throw std::exception("OT_GetDatasetInfosForPort expects three arguments");
+	}
+	
+	PythonObjectBuilder pyObBuilder;
+	std::string dataPoints = pyObBuilder.getStringValueFromTuple(args, 0, "Parameter 0");
+	
+	CPythonObjectBorrowed datasetInfos (PyTuple_GetItem(args, 1));
+	if (datasetInfos == nullptr)
+	{
+		throw PythonException("Failed extraction of parameter 1");
+	}
+	DatasetInfoData *datasetInfoData = PythonStructDatasetInfo_getData(datasetInfos);
+	
+	std::string seriesName = pyObBuilder.getStringValueFromTuple(args, 2, "Parameter 2");
+	std::string portName = pyObBuilder.getStringValueFromTuple(args, 3, "Parameter 3");
+	
+	MetadataSeries newSeries(seriesName);
+	
+	for (auto parameterWithUnit : datasetInfoData->m_dependingParameterUnits)
+	{
+		MetadataParameter newParameter;
+		newParameter.parameterName = parameterWithUnit.first;
+		newParameter.parameterLabel = parameterWithUnit.first;
+		newSeries.addParameter(newParameter);
+	}
+	MetadataQuantity newQuantity;
+	newQuantity.quantityName = datasetInfoData->m_quantityName;
+	newQuantity.m_tupleDescription.setTupleUnits({datasetInfoData->m_quantityUnit});
+	newSeries.addQuantity(newQuantity);
+	MetadataCampaign newCampaign;
+	newCampaign.addSeriesMetadata(std::move(newSeries));
+	ot::JsonDocument metaData;
+	ot::JsonValue serialisedCampaign;
+	newCampaign.addToJsonObject(serialisedCampaign, metaData.GetAllocator());
+	metaData.AddMember("Selected Campaign", serialisedCampaign, metaData.GetAllocator());
+
+	DataBuffer::instance().overridePortData(portName, std::move(dataPoints));
+	DataBuffer::instance().overridePortMetaData(portName, ot::json::toJson(metaData));
+
+	return nullptr;
 }

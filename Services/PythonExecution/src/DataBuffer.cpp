@@ -63,13 +63,12 @@ void DataBuffer::clearData()
 
 PyObject* DataBuffer::getPortData(const std::string& _portName)
 {
-	auto portEntry = m_portData.find(_portName);
+	
 	PythonObjectBuilder builder;
-	if (portEntry != m_portData.end()) {
-		PortData& portData = portEntry->second;
-		
-		const ot::JsonValue& data = portData.getData();
-		CPythonObjectNew pObject = builder.setString(ot::json::toJson(data));
+	const ot::JsonValue *data = findPortData(_portName);
+	if (data!= nullptr) 
+	{
+		CPythonObjectNew pObject = builder.setString(ot::json::toJson(*data));
 		Py_INCREF(pObject);
 		return pObject;
 	}
@@ -80,19 +79,47 @@ PyObject* DataBuffer::getPortData(const std::string& _portName)
 }
 
 PyObject* DataBuffer::getPortMetaData(const std::string& _portName)
-{
-	auto portEntry = m_portData.find(_portName);
+{	
 	PythonObjectBuilder builder;
-	if (portEntry != m_portData.end()) {
-		PortData& portData = portEntry->second;
-		
-		const ot::JsonValue& data = portData.getMetadata();
-		CPythonObjectNew pObject = builder.setString(ot::json::toJson(data));
+	const ot::JsonValue* metadata = findPortMetadata(_portName);
+	if (metadata != nullptr) 
+	{
+		CPythonObjectNew pObject = builder.setString(ot::json::toJson(*metadata));
 		Py_INCREF(pObject);
 		return pObject;
 	}
 	else {
 		throw std::exception(("Python script tried to get metadata from a unknown port: " + _portName).c_str());
+		return nullptr;
+	}
+}
+
+const ot::JsonValue* DataBuffer::findPortMetadata(const std::string &_portName)
+{
+	auto portEntry = m_portData.find(_portName);
+	PortData &portData = portEntry->second;
+	if (portEntry != m_portData.end())
+	{
+		const ot::JsonValue &metaData = portData.getMetadata();
+		return &metaData;
+	}
+	else
+	{
+		return nullptr;
+	}
+}
+
+const ot::JsonValue *DataBuffer::findPortData(const std::string &_portName)
+{
+	auto portEntry = m_portData.find(_portName);
+	PortData &portData = portEntry->second;
+	if (portEntry != m_portData.end())
+	{
+		const ot::JsonValue &metaData = portData.getData();
+		return &metaData;
+	}
+	else
+	{
 		return nullptr;
 	}
 }
