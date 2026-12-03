@@ -1357,8 +1357,44 @@ function(ot_bin_use_release_qt TARGET_NAME)
 endfunction()
 
 function(ot_service_debug_launch TARGET_NAME)
-    cmake_parse_arguments(PARSE_ARGV 1 _OTL "" "" "ARGS")
-    set_property(GLOBAL PROPERTY OT_DEBUG_LAUNCH_ARGS_${TARGET_NAME} "${_OTL_ARGS}")
+    cmake_parse_arguments(PARSE_ARGV 1 _OTL "" "SERVICE_NAME" "ARGS")
+
+    if(_OTL_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR
+            "ot_service_debug_launch(${TARGET_NAME}): unexpected arguments: ${_OTL_UNPARSED_ARGUMENTS}"
+        )
+    endif()
+
+    if("SERVICE_NAME" IN_LIST _OTL_KEYWORDS_MISSING_VALUES)
+        message(FATAL_ERROR "ot_service_debug_launch(${TARGET_NAME}): SERVICE_NAME cannot be empty.")
+    endif()
+
+    if(DEFINED _OTL_SERVICE_NAME)
+        if("${_OTL_SERVICE_NAME}" STREQUAL "")
+            message(FATAL_ERROR "ot_service_debug_launch(${TARGET_NAME}): SERVICE_NAME cannot be empty.")
+        endif()
+        set(_service_name "${_OTL_SERVICE_NAME}")
+    else()
+        set(_service_name "${TARGET_NAME}")
+    endif()
+
+    if(DEFINED _OTL_ARGS)
+        set(_args "")
+        foreach(_arg IN LISTS _OTL_ARGS)
+            string(REPLACE "@SERVICE_NAME@" "${_service_name}" _arg "${_arg}")
+            list(APPEND _args "${_arg}")
+        endforeach()
+    elseif("ARGS" IN_LIST _OTL_KEYWORDS_MISSING_VALUES)
+        set(_args "")
+    elseif(DEFINED _OTL_SERVICE_NAME)
+        set(_args "unused" "${_service_name}" "unused" "unused")
+    else()
+        message(FATAL_ERROR
+            "ot_service_debug_launch(${TARGET_NAME}): provide SERVICE_NAME and/or ARGS."
+        )
+    endif()
+
+    set_property(GLOBAL PROPERTY OT_DEBUG_LAUNCH_ARGS_${TARGET_NAME} "${_args}")
 endfunction()
 
 function(_ot_launch_arg_json OUT_VAR RAW)
@@ -1378,7 +1414,13 @@ function(_ot_launch_arg_json OUT_VAR RAW)
 endfunction()
 
 function(_ot_service_launch_args_json OUT_VAR TARGET_NAME)
-    get_property(_args GLOBAL PROPERTY OT_DEBUG_LAUNCH_ARGS_${TARGET_NAME})
+    get_property(_has_custom GLOBAL PROPERTY OT_DEBUG_LAUNCH_ARGS_${TARGET_NAME} SET)
+    if(_has_custom)
+        get_property(_args GLOBAL PROPERTY OT_DEBUG_LAUNCH_ARGS_${TARGET_NAME})
+    else()
+        set(_args "unused" "${TARGET_NAME}" "unused" "unused")
+    endif()
+
     set(_s "")
     foreach(_arg IN LISTS _args)
         _ot_launch_arg_json(_arg "${_arg}")

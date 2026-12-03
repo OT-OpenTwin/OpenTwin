@@ -329,6 +329,9 @@ Most services need no ``ARGS`` at all: in a Debug build they read their configur
 written by the Local Directory Service. Only the **backbone services** that run stand-alone
 (logger, authorisation, session and directory services) declare ``ARGS``.
 
+Services without ``ot_service_debug_launch`` automatically receive their target name as the service name.
+To pass or override it explicitly, use ``SERVICE_NAME <name>`` or the ``@SERVICE_NAME@`` placeholder in ``ARGS``.
+
 ``ot_service_debug_launch`` only stores the ``ARGS``, ``ot_finalize_lib`` writes them into the file.
 So it has to come **before** ``ot_finalize_lib``, otherwise the arguments are missing.
 

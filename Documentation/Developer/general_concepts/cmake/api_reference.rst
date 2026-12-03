@@ -125,11 +125,14 @@ Resources and deployment
 Debug launch (Visual Studio F5)
 -------------------------------
 
-``ot_service_debug_launch(<Target> ARGS <arg> ...)``
+``ot_service_debug_launch(<Target> [SERVICE_NAME <name>] [ARGS <arg> ...])``
     Declares the arguments Visual Studio passes to the service loader (after the
     service DLL path) when the service is launched with F5. ``@NAME@`` tokens are
-    emitted as ``${env.NAME}`` and resolved by Visual Studio at debug time. Most
-    services do not need this; see
+    emitted as ``${env.NAME}`` and resolved by Visual Studio at debug time, except
+    ``@SERVICE_NAME@`` which expands to ``<name>`` (or ``<Target>`` if ``SERVICE_NAME``
+    is omitted). When only ``SERVICE_NAME`` is given, the arguments default to
+    ``"unused" "<name>" "unused" "unused"``. Services that do not call this function
+    automatically pass ``"unused" "<Target>" "unused" "unused"``; see
     :ref:`Debugging services in Visual Studio<target Debugging services>`.
 
 ``ot_bin_debug_launch(<Target> [PATH <path>] [ARGS <arg> ...])``
