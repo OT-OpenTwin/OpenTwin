@@ -308,8 +308,8 @@ ot::GraphicsItemCfg* ot::GraphicsCircuitItemBuilder::createGraphicsItem() const
 {
 	OTAssert(!m_name.empty(), "No name provided for GraphicsCircuitItemBuilder");
 
-	// 1. Root Stack Item (handles selection, move, click, and forwards state)
-	ot::GraphicsStackItemCfg* root = new ot::GraphicsStackItemCfg;
+	// 1. Root Group Item (handles selection, move, click, and forwards state)
+	ot::GraphicsGroupItemCfg* root = new ot::GraphicsGroupItemCfg;
 	root->setName(m_name);
 	root->setTitle(m_title);
 	root->setToolTip(m_toolTip);
@@ -323,7 +323,7 @@ ot::GraphicsItemCfg* ot::GraphicsCircuitItemBuilder::createGraphicsItem() const
 		ot::GraphicsItemCfg::ItemIsDoubleClickable
 	);
 
-	// 2. 3x3 Grid Layout (master in root)
+	// 2. 3x3 Grid Layout
 	ot::GraphicsGridLayoutItemCfg* grid = new ot::GraphicsGridLayoutItemCfg(3, 3);
 	grid->setName(m_name + "_grid");
 	grid->setGraphicsItemFlags(GraphicsItemCfg::ItemForwardsState);
@@ -413,7 +413,7 @@ ot::GraphicsItemCfg* ot::GraphicsCircuitItemBuilder::createGraphicsItem() const
 		grid->addChildItem(1, 2, rightLay);
 	}
 
-	root->addItemTop(grid, true, false);
+	root->addItem(grid);
 
 	return root;
 }

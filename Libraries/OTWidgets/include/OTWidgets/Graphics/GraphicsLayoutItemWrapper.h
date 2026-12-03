@@ -75,6 +75,7 @@ namespace ot {
 		virtual std::list<GraphicsElement*> getAllDirectChildElements(void) override;
 	
 	protected:
+		virtual void graphicsElementStateChanged(const GraphicsElementStateFlags& _state) override;
 		virtual void notifyChildsAboutTransformChange(const QTransform& _newTransform) override;
 
 	private:

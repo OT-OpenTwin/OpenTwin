@@ -136,6 +136,14 @@ std::list<ot::GraphicsElement*> ot::GraphicsLayoutItemWrapper::getAllDirectChild
 	return result;
 }
 
+void ot::GraphicsLayoutItemWrapper::graphicsElementStateChanged(const GraphicsElementStateFlags& _state)
+{
+	GraphicsItem::graphicsElementStateChanged(_state);
+	if (m_owner) {
+		m_owner->setGraphicsElementStateFlags(_state);
+	}
+}
+
 void ot::GraphicsLayoutItemWrapper::notifyChildsAboutTransformChange(const QTransform& _newTransform)
 {
 	for (QGraphicsItem* child : this->childItems()) {
