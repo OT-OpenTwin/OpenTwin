@@ -275,20 +275,33 @@ QSizeF ot::GraphicsItem::handleGetGraphicsItemSizeHint(Qt::SizeHint _hint, const
 	// The adjusted size is the size hint expanded to the minimum size, bound to maximum size and with margins applied
 	QSizeF adjustedSize = _sizeHint.expandedTo(this->getGraphicsItemMinimumSize()).boundedTo(this->getGraphicsItemMaximumSize());
 
+	QSizeF result;
 	switch (_hint)
 	{
 	case Qt::MinimumSize:
-		return this->applyGraphicsItemMargins(this->getGraphicsItemMinimumSize());
+		result = this->applyGraphicsItemMargins(this->getGraphicsItemMinimumSize());
+		break;
 	case Qt::PreferredSize:
 	case Qt::MinimumDescent:
 	case Qt::NSizeHints:
+		result = this->applyGraphicsItemMargins(adjustedSize.boundedTo(this->getGraphicsItemMaximumSize()));
 		break;
 	case Qt::MaximumSize:
 		return this->getGraphicsItemMaximumSize();
 	default:
 		OT_LOG_W("Unknown Qt SizeHint");
+		return this->applyGraphicsItemMargins(adjustedSize.boundedTo(this->getGraphicsItemMaximumSize()));
 	}
-	return this->applyGraphicsItemMargins(adjustedSize.boundedTo(this->getGraphicsItemMaximumSize()));
+
+	if (this->getGraphicsItemFlags().has(GraphicsItemCfg::ItemIgnoresParentTransform))
+	{
+		const QTransform t = this->getQGraphicsItem()->transform();
+		if (!t.isIdentity()) {
+			result = t.mapRect(QRectF(QPointF(0., 0.), result)).size();
+		}
+	}
+
+	return result;
 }
 
 QRectF ot::GraphicsItem::handleGetGraphicsItemBoundingRect(const QRectF& _rect) const {
