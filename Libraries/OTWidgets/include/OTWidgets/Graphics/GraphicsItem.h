@@ -387,6 +387,9 @@ namespace ot {
 		void updateAcceptHoverEventFlag();
 		void applyGraphicsItemTransform(const QTransform& _parentTransform);
 		QTransform  calculateParentTransform() const;
+		bool hasLayoutChildIgnoringParentTransform() const;
+		void resetLayoutsForTransformChange();
+		void activateLayoutsAfterTransformChange();
 
 		GraphicsItemCfg* m_config; //! @brief Configuration used to setup this item. Default 0.
 		

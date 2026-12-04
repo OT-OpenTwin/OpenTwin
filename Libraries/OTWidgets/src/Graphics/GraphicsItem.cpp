@@ -48,6 +48,8 @@
 #include <QtWidgets/qstyleoption.h>
 #include <QtWidgets/qgraphicsscene.h>
 #include <QtWidgets/qgraphicssceneevent.h>
+#include <QtWidgets/qgraphicslayout.h>
+#include <QtWidgets/qgraphicswidget.h>
 
 // ###############################################################################################################################################
 
@@ -365,14 +367,20 @@ void ot::GraphicsItem::handleItemChange(QGraphicsItem::GraphicsItemChange _chang
 	}
 }
 
-void ot::GraphicsItem::handleSetItemGeometry(const QRectF& _geom) {
-	if (m_parent) {
-		if (m_parent->getForwardSizeChanges()) {
-			this->setGraphicsItemRequestedSize(_geom.size());
-		}
+void ot::GraphicsItem::handleSetItemGeometry(const QRectF &_geom)
+{
+	if (this->getGraphicsItemFlags().has(GraphicsItemCfg::ItemIgnoresParentTransform) &&
+		!this->calculateParentTransform().isIdentity())
+	{
+		this->setGraphicsItemRequestedSize(QSizeF(-1., -1.));
+	}
+	else if (m_parent && m_parent->getForwardSizeChanges())
+	{
+		this->setGraphicsItemRequestedSize(_geom.size());
 	}
 
-	if(this->getGraphicsItemFlags().has(GraphicsItemCfg::ItemIgnoresParentTransform)) {
+	if (this->getGraphicsItemFlags().has(GraphicsItemCfg::ItemIgnoresParentTransform))
+	{
 		this->applyGraphicsItemTransform();
 	}
 }
@@ -902,8 +910,21 @@ void ot::GraphicsItem::graphicsElementStateChanged(const GraphicsElementStateFla
 	this->getQGraphicsItem()->update();
 }
 
-void ot::GraphicsItem::applyGraphicsItemTransform() {
-	applyGraphicsItemTransform(this->calculateParentTransform());
+void ot::GraphicsItem::applyGraphicsItemTransform()
+{
+	QGraphicsItem *qItem = this->getQGraphicsItem();
+	const QTransform previousTransform = qItem ? qItem->transform() : QTransform();
+	
+	this->applyGraphicsItemTransform(this->calculateParentTransform());
+
+	if (qItem && qItem->transform() != previousTransform && this->hasLayoutChildIgnoringParentTransform())
+	{
+		this->resetLayoutsForTransformChange();
+		this->activateLayoutsAfterTransformChange();
+		this->prepareGraphicsItemGeometryChange();
+		qItem->update();
+	}
+
 }
 
 ot::ConnectionDirection ot::GraphicsItem::calculateOutwardsConnectionDirection() const {
@@ -1062,4 +1083,93 @@ QTransform ot::GraphicsItem::calculateParentTransform() const
 		return QTransform(sceneT.m11(), sceneT.m12(), sceneT.m21(), sceneT.m22(), 0., 0.);
 	}
 	return QTransform();
+}
+
+bool ot::GraphicsItem::hasLayoutChildIgnoringParentTransform() const
+{
+	const QGraphicsItem *qItem = this->getQGraphicsItem();
+	if (!qItem)
+	{
+		return false;
+	}
+
+	for (const QGraphicsItem *child : qItem->childItems())
+	{
+		const ot::GraphicsItem *childItem = dynamic_cast<const ot::GraphicsItem*>(child);
+		if (!childItem)
+		{
+			continue;
+		}
+		if (childItem->getGraphicsItemFlags().has(GraphicsItemCfg::ItemIgnoresParentTransform) || childItem->hasLayoutChildIgnoringParentTransform())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void ot::GraphicsItem::resetLayoutsForTransformChange()
+{
+	QGraphicsItem *qItem = this->getQGraphicsItem();
+	if (!qItem)
+	{
+		return;
+	}
+
+	if (m_requestedSize.isValid())
+	{
+		this->setGraphicsItemRequestedSize(QSizeF(-1., -1.));
+	}
+
+	if (QGraphicsLayoutItem *layoutItem = this->getQGraphicsLayoutItem())
+	{
+		layoutItem->updateGeometry();
+	}
+
+	if (QGraphicsWidget *widget = dynamic_cast<QGraphicsWidget *>(qItem))
+	{
+		if (QGraphicsLayout *layout = widget->layout())
+		{
+			if (GraphicsItem *layoutOwner = dynamic_cast<GraphicsItem *>(layout))
+			{
+				layoutOwner->setGraphicsItemRequestedSize(QSizeF(-1., -1.));
+			}
+			layout->invalidate();
+			layout->updateGeometry();
+		}
+	}
+
+	for (QGraphicsItem *child : qItem->childItems())
+	{
+		if (GraphicsItem *childItem = dynamic_cast<GraphicsItem *>(child))
+		{
+			childItem->resetLayoutsForTransformChange();
+		}
+	}
+}
+
+void ot::GraphicsItem::activateLayoutsAfterTransformChange()
+{
+	QGraphicsItem *qItem = this->getQGraphicsItem();
+	if (!qItem)
+	{
+		return;
+	}
+
+	for (QGraphicsItem *child : qItem->childItems())
+	{
+		if (GraphicsItem *childItem = dynamic_cast<GraphicsItem *>(child))
+		{
+			childItem->activateLayoutsAfterTransformChange();
+		}
+	}
+
+	if (QGraphicsWidget *widget = dynamic_cast<QGraphicsWidget *>(qItem))
+	{
+		if (QGraphicsLayout *layout = widget->layout())
+		{
+			widget->adjustSize();
+			layout->activate();
+		}
+	}
 }
