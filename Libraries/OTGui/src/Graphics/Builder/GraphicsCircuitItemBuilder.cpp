@@ -169,6 +169,8 @@ ot::GraphicsItemCfg* ot::GraphicsCircuitItemBuilder::createPinItem(const Graphic
 	label->setTextFont(_connector.getFont());
 	label->setTextPainter(new StyleRefPainter2D(ColorStyleValueEntry::GraphicsItemForeground));
 	label->setToolTip(_connector.getToolTip());
+	label->setAlignment(Alignment::TopLeft);
+	label->setGraphicsItemFlag(GraphicsItemCfg::ItemIgnoresParentTransform);
 
 	switch (_connector.getSide())
 	{
@@ -183,7 +185,6 @@ ot::GraphicsItemCfg* ot::GraphicsCircuitItemBuilder::createPinItem(const Graphic
 		line->setMaximumSize(ot::Size2DD(lineLength, circleDiameter));
 
 		label->setPosition(circleDiameter, 11.0);
-		label->setAlignment(Alignment::Right);
 
 		pinGroup->addItem(line);
 		pinGroup->addItem(connector);
@@ -205,7 +206,6 @@ ot::GraphicsItemCfg* ot::GraphicsCircuitItemBuilder::createPinItem(const Graphic
 		line->setMaximumSize(ot::Size2DD(lineLength, circleDiameter));
 
 		label->setPosition(0.0, 11.0);
-		label->setAlignment(Alignment::Left);
 
 		pinGroup->addItem(line);
 		pinGroup->addItem(connector);
@@ -227,7 +227,6 @@ ot::GraphicsItemCfg* ot::GraphicsCircuitItemBuilder::createPinItem(const Graphic
 		line->setMaximumSize(ot::Size2DD(circleDiameter, lineLength));
 
 		label->setPosition(12.0, 5.0);
-		label->setAlignment(Alignment::Bottom);
 
 		pinGroup->addItem(line);
 		pinGroup->addItem(connector);
@@ -249,7 +248,6 @@ ot::GraphicsItemCfg* ot::GraphicsCircuitItemBuilder::createPinItem(const Graphic
 		line->setMaximumSize(ot::Size2DD(circleDiameter, lineLength));
 
 		label->setPosition(12.0, 0.0);
-		label->setAlignment(Alignment::Top);
 
 		pinGroup->addItem(line);
 		pinGroup->addItem(connector);
