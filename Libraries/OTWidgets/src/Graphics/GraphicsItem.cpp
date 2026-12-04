@@ -1025,10 +1025,20 @@ void ot::GraphicsItem::applyGraphicsItemTransform(const QTransform& _parentTrans
 			}
 			else {
 				const QPointF center = boundingRect.center();
+				QPointF targetCenter = center;
+				QGraphicsLayoutItem *layoutItem = this->getQGraphicsLayoutItem();
+				if (layoutItem && layoutItem->parentLayoutItem())
+				{
+					const QRectF geom = layoutItem->geometry();
+					if (geom.isValid())
+					{
+						targetCenter = QPointF(geom.width() / 2., geom.height() / 2.);
+					}
+				}
 				QTransform toOrigin;
 				toOrigin.translate(-center.x(), -center.y());
 				QTransform fromOrigin;
-				fromOrigin.translate(center.x(), center.y());
+				fromOrigin.translate(targetCenter.x(), targetCenter.y());
 				newTransform = toOrigin * ownTransform * invertedParentTransform * fromOrigin;
 			}
 			qItem->setTransform(newTransform);
