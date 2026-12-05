@@ -44,6 +44,7 @@
 #include "CustomWidgets/TokenGenerationDialog.h"
 #include "CustomWidgets/EditProjectInformationDialog.h"
 #include "Helper/StartArgumentParser.h"
+#include "Login/Authentication.h"
 #include "Login/LogInDialog.h"
 #include "QueueableRequests/UIRunUserSelectionHandlingRequest.h"
 
@@ -1541,19 +1542,22 @@ void AppBase::sessionRefreshTimer(const std::string _sessionUserName, const std:
 	{
 		ot::JsonDocument doc;
 		doc.AddMember(OT_ACTION_MEMBER, ot::JsonString(OT_ACTION_REFRESH_SESSION, doc.GetAllocator()), doc.GetAllocator());
-		doc.AddMember(OT_PARAM_DB_USERNAME, ot::JsonString(_sessionUserName, doc.GetAllocator()), doc.GetAllocator());
+		doc.AddMember(OT_ACTION_PARAM_SessionName, ot::JsonString(_sessionUserName, doc.GetAllocator()), doc.GetAllocator());
+		ot::Authentication::addAuthenticationData(m_loginData, doc);
 		refreshAction = doc.toJson();
 	}
 
 	while (1)
 	{
+		using namespace std::chrono_literals;
+		std::this_thread::sleep_for(3600s); // Wait for one hour
+
 		std::string response;
 		ot::msg::send("", _authorizationUrl, ot::EXECUTE_ONE_WAY_TLS, refreshAction, response);
 
 		OT_LOG_I("Session refresh sent: " + _sessionUserName);
 
-		using namespace std::chrono_literals;
-		std::this_thread::sleep_for(3600s);  // Wait for one hour
+		
 	}
 }
 

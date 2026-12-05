@@ -151,7 +151,11 @@ bool UserSessionManager::refreshSession(const std::string& _username, const std:
 
 	auto& session = sessionIt->second;
 	
-	// Ensure session 
+	// Ensure session belongs to the user
+	if (session.getLoggedInUserName() != _username)
+	{
+		return false;
+	}
 
 	// Update expiration time
 	session.updateExpirationTime(m_sessionValidityInSeconds);
@@ -262,7 +266,7 @@ void UserSessionManager::cleanupWorker()
 		catch (const std::exception& _e)
 		{
 			errorCounter++;
-			OT_LOG_ES("[FATAL] Unhandled exception during user session cleanup (" << errorCounter << "/" << errorLimit << ")");
+			OT_LOG_ES("[FATAL] Unhandled exception during user session cleanup (" << errorCounter << "/" << errorLimit << "): " << _e.what());
 			if (errorCounter >= errorLimit)
 			{
 				OT_LOG_E("[FATAL] Maximum number of consecutive errors during session cleanup reaeched. Concidered fatal, exiting...");

@@ -143,13 +143,6 @@ private:
 	//api @rparam OT_ACTION_AUTH_SUCCESS Boolean Is the registration successfull
 	std::string handleRegister(const ot::ConstJsonObject& _actionDocument);
 
-	//api @action OT_ACTION_REFRESH_SESSION
-	//api @brief Refreshes a user session.
-	//api @security TLS
-	//api @param OT_PARAM_DB_USERNAME String User name
-	//api @return An empty String.
-	ot::ReturnMessage handleRefreshSession(const ot::ConstJsonObject& _actionDocument);
-
 	//api @action OT_ACTION_CMD_SetGlobalLogFlags
 	//api @brief Sets the global logging mode. 
 	//api @security TLS
@@ -190,6 +183,13 @@ private:
 	
 	ot::ReturnMessage handleGenerateAccessToken(const ot::ConstJsonObject& _actionDocument, const User& _loggedInUser);
 	ot::ReturnMessage handleGenerateTickets(const ot::ConstJsonObject& _actionDocument, const User& _loggedInUser);
+
+	// api @action OT_ACTION_REFRESH_SESSION
+	// api @brief Refreshes a user session.
+	// api @security TLS
+	// api @param OT_PARAM_DB_USERNAME String User name
+	// api @return An empty String.
+	ot::ReturnMessage handleRefreshSession(const ot::ConstJsonObject &_actionDocument, const User &_loggedInUser);
 
 	// ###########################################################################################################################################################################################################################################################################################################################
 

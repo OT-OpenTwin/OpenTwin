@@ -181,7 +181,7 @@ std::string ServiceBase::dispatchAction(const std::string& _action, const ot::Js
 	else if (_action == OT_ACTION_CMD_GetSystemInformation) { return handleGetSystemInformation(_actionDocument.GetObject(), loggedInUser, loggedInUserPassword); } // OT Service foundation and central services. But they have own handlers that do not require euthentication
 	else if (_action == OT_ACTION_CMD_GenerateAccessToken) { return handleGenerateAccessToken(_actionDocument.GetObject(), loggedInUser).toJson(); }
 	else if (_action == OT_ACTION_CMD_GenerateTickets) { return handleGenerateTickets(_actionDocument.GetObject(), loggedInUser).toJson(); }
-	else if (_action == OT_ACTION_REFRESH_SESSION) { return handleRefreshSession(_actionDocument.GetObject()).toJson(); }
+	else if (_action == OT_ACTION_REFRESH_SESSION) { return handleRefreshSession(_actionDocument.GetObject(), loggedInUser).toJson(); }
 
 	//------------ Group FUNCTIONS ------------
 	else if (_action == OT_ACTION_CREATE_GROUP) { return handleCreateGroup(_actionDocument.GetObject(), loggedInUser); } // Only UI
@@ -517,12 +517,13 @@ std::string ServiceBase::handleRegister(const ot::ConstJsonObject& _actionDocume
 	return json.toJson();
 }
 
-ot::ReturnMessage ServiceBase::handleRefreshSession(const ot::ConstJsonObject& _actionDocument) {
+ot::ReturnMessage ServiceBase::handleRefreshSession(const ot::ConstJsonObject &_actionDocument, const User &_loggedInUser)
+{
 	std::string session = ot::json::getString(_actionDocument, OT_ACTION_PARAM_SessionName);
 
 	auto& manager = m_authContext.getUserSessionManager();
 
-	if (!manager.refreshSession(session))
+	if (!manager.refreshSession(_loggedInUser.getName(), session))
 	{
 		return ot::ReturnMessage::failed("Failed to refresh session");
 	}
