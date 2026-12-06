@@ -31,7 +31,7 @@ std::string ot::IpConverter::filterIpFromSender(
 
 	// We have an IP V4 address
 	size_t index = senderIP.rfind(':');
-	if (index == -1) throw std::exception();
+	if (index == std::string::npos) throw std::exception();
 	senderIP = senderIP.substr(0, index + 1);
 	return senderIP.append(_senderPort);
 }

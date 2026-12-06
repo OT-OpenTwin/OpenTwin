@@ -207,25 +207,15 @@ bool ot::msg::send(const std::string& _senderUrl, const std::string& _receiverUr
 			ca_cert_file = ot::OperatingSystem::getEnvironmentVariableString("OPEN_TWIN_CA_CERT");
 
 			if (!std::filesystem::exists(ca_cert_file)) {
-				// Get the path of the executable 
-#ifdef OT_OS_WINDOWS
-				char path[MAX_PATH] = { 0 };
-				GetModuleFileNameA(NULL, path, MAX_PATH);
-				ca_cert_file = path;
-#else
-				char result[PATH_MAX];
-				ssize_t count = readlink("/proc/self/exe", result, PATH_MAX);
-				ca_cert_flile = std::string(result, (count > 0) ? count : 0);
-#endif
-				ca_cert_file = ca_cert_file.substr(0, ca_cert_file.rfind('\\'));
-				ca_cert_file += "\\Certificates\\ca.pem";
+				std::filesystem::path certPath = std::filesystem::path(ot::OperatingSystem::getCurrentExecutableDirectory()) / "Certificates" / "ca.pem";
 
 				// Check whether local cert file ca.pem exists
-				if (!std::filesystem::exists(ca_cert_file)) {
+				if (!std::filesystem::exists(certPath)) {
 					// Get the development root environment variable and build the path to the deployment cert file
 					std::string dev_root = ot::OperatingSystem::getEnvironmentVariableString("OPENTWIN_DEV_ROOT");
-					ca_cert_file = dev_root + "\\Deployment\\Certificates\\ca.pem";
+					certPath = std::filesystem::path(dev_root) / "Deployment" / "Certificates" / "ca.pem";
 				}
+				ca_cert_file = certPath.string();
 			}
 		}
 

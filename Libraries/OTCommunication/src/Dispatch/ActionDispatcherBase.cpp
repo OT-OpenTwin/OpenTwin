@@ -18,6 +18,7 @@
 // @otlicense-end
 
 // OpenTwin header
+#include "OTCore/String.h"
 #include "OTCore/ReturnMessage.h"
 #include "OTCore/Logging/Logger.h"
 #include "OTCommunication/ActionTypes.h"
@@ -137,10 +138,7 @@ char* ot::ActionDispatcherBase::dispatchWrapper(const char* _json, const char* _
 	std::string result = dispatch(_json, _messageType);
 
 	// Return value must be copied to a memory location that will not be destroyed by the application/service
-	size_t len = result.length() + 1;
-	char* returnValue = new char[len];
-	strcpy_s(returnValue, len, result.c_str());
-	return returnValue;
+	return ot::String::getCStringCopy(result);
 }
 
 std::string ot::ActionDispatcherBase::dispatch(const std::string& _json, MessageType _messageType) {

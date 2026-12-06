@@ -17,6 +17,9 @@
 // limitations under the License.
 // @otlicense-end
 
+#include "OTSystem/ArchitectureInfo.h"
+
+#ifdef OT_OS_WINDOWS
 #include <Windows.h>
 
 BOOL APIENTRY DllMain( HMODULE hModule,
@@ -34,4 +37,5 @@ BOOL APIENTRY DllMain( HMODULE hModule,
     }
     return TRUE;
 }
+#endif // OT_OS_WINDOWS
 

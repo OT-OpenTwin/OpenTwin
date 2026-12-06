@@ -19,8 +19,12 @@
 
 #pragma once
 
+#if defined(_WIN32)
 #ifdef OPENTWINCOMMUNICATION_EXPORTS
 #define OT_COMMUNICATION_API_EXPORT __declspec(dllexport)
 #else
 #define OT_COMMUNICATION_API_EXPORT __declspec(dllimport)
 #endif // OPENTWINCOMMUNICATION_EXPORTS
+#else
+#define OT_COMMUNICATION_API_EXPORT
+#endif // _WIN32
