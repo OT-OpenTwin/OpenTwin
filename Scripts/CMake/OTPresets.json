@@ -12,7 +12,7 @@
             "generator": "Ninja Multi-Config",
             "binaryDir": "${sourceDir}/build/windows-debug",
             "cacheVariables": {
-                "CMAKE_CONFIGURATION_TYPES": "Debug;Release;RelWithDebInfo;MinSizeRel",
+                "CMAKE_CONFIGURATION_TYPES": "Debug",
                 "CMAKE_MAKE_PROGRAM": "$env{DEVENV_ROOT_2022}/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe",
                 "CMAKE_CXX_COMPILER": "$env{VCToolsInstallDir}bin/Hostx64/x64/cl.exe",
                 "CMAKE_C_COMPILER": "$env{VCToolsInstallDir}bin/Hostx64/x64/cl.exe",
@@ -36,7 +36,7 @@
             "generator": "Ninja Multi-Config",
             "binaryDir": "${sourceDir}/build/windows-release",
             "cacheVariables": {
-                "CMAKE_CONFIGURATION_TYPES": "Debug;Release;RelWithDebInfo;MinSizeRel",
+                "CMAKE_CONFIGURATION_TYPES": "Release",
                 "CMAKE_MAKE_PROGRAM": "$env{DEVENV_ROOT_2022}/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe",
                 "CMAKE_CXX_COMPILER": "$env{VCToolsInstallDir}bin/Hostx64/x64/cl.exe",
                 "CMAKE_C_COMPILER": "$env{VCToolsInstallDir}bin/Hostx64/x64/cl.exe",
@@ -61,7 +61,7 @@
             "generator": "Ninja Multi-Config",
             "binaryDir": "${sourceDir}/build/linux-debug",
             "cacheVariables": {
-                "CMAKE_CONFIGURATION_TYPES": "Debug;Release;RelWithDebInfo;MinSizeRel",
+                "CMAKE_CONFIGURATION_TYPES": "Debug",
                 "CMAKE_CXX_COMPILER": "g++",
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
@@ -79,7 +79,7 @@
             "generator": "Ninja Multi-Config",
             "binaryDir": "${sourceDir}/build/linux-release",
             "cacheVariables": {
-                "CMAKE_CONFIGURATION_TYPES": "Debug;Release;RelWithDebInfo;MinSizeRel",
+                "CMAKE_CONFIGURATION_TYPES": "Release",
                 "CMAKE_CXX_COMPILER": "g++",
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
