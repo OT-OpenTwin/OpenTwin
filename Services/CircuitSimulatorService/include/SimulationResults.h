@@ -90,7 +90,7 @@ private:
     std::string m_netlistData;
 
     std::vector<int> findPercentage(const std::string& input);
-
+	int m_lastProgress = -1;
 };
 
 

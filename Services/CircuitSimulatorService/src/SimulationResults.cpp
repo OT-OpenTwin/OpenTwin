@@ -78,6 +78,7 @@ void SimulationResults::addResults(const QJsonValue& _result) {
     }
     
     m_blockEntityHandler.setModelComponent(this->getInstance()->_modelComponent);
+	m_blockEntityHandler.setUIComponent(this->getInstance()->_uiComponent);
     m_blockEntityHandler.createResultCurves(solverName, simulationType, circuitName, m_outputTimesteps);
     this->resultMap.clear();
 }
@@ -90,7 +91,7 @@ void SimulationResults::setSolverInformation(std::string _solverName, std::strin
     this->simulationType = _simulationType;
     this->circuitName = _circuitName;
     this->m_outputTimesteps = _outputTimesteps;
-    
+	this->m_lastProgress = -1;
 }
 
 void SimulationResults::displayMessage(std::string _message) {
@@ -98,8 +99,12 @@ void SimulationResults::displayMessage(std::string _message) {
     std::vector<int> percentages = findPercentage(_message);
 
     if (!percentages.empty()) {
-        for (auto value : percentages) {
-            _uiComponent->setProgress(value);
+        for (int value : percentages) {
+			if (value != m_lastProgress)
+			{
+				m_lastProgress = value;
+				_uiComponent->setProgress(value);
+			}
         }
     }
     else {
@@ -218,7 +223,7 @@ void SimulationResults::setNetlist(const std::string& _netlist) {
 std::vector<int> SimulationResults::findPercentage(const std::string& input) {
     
     std::vector<int> values;
-    std::regex prozentRegex(R"((\d+(\.\d+)?)%)"); // z.B. 10% oder 10.0%
+	static const std::regex prozentRegex(R"((\d+(\.\d+)?)%)", std::regex_constants::optimize); 
     std::smatch match;
 
     auto start = input.cbegin();

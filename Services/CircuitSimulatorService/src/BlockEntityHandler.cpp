@@ -493,6 +493,13 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 		modelComponent->addNewTopologyEntity(newPlotTimestep.getEntityID(), newPlotTimestep.getEntityStorageVersion(), false);
 	}
 
+	const size_t totalCurves = allCurveDescriptions.size();
+	if (_uiComponent != nullptr)
+	{
+		_uiComponent->setProgressInformation("Saving result curves", false);
+		_uiComponent->setProgress(0);
+	}
+
 	// Create and push curves
 	size_t curveIdx = 0;
 	for (DatasetDescription& dataDescription : allCurveDescriptions)
@@ -516,6 +523,11 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 		newCurve.storeToDataBase();
 
 		modelComponent->addNewTopologyEntity(newCurve.getEntityID(), newCurve.getEntityStorageVersion(), false);
+
+		if (_uiComponent != nullptr && totalCurves > 0)
+		{
+			_uiComponent->setProgress(static_cast<int>((curveIdx * 100) / totalCurves));
+		}
 	}
 
 	modelComponent->storeNewEntities("Created new plots", false);
