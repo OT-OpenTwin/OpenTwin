@@ -182,7 +182,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 {
 	OT_LOG_D("=== createResultCurves START === solverName=" + solverName + ", simulationType=" + simulationType);
 
-	std::map<std::string, std::vector<double>> resultVectors = SimulationResults::getInstance()->getResultMap();
+	std::map<std::string, std::vector<double>>& resultVectors = SimulationResults::getInstance()->getResultMap();
 
 	if (resultVectors.empty()) {
 		OT_LOG_E("No result vectors available");
@@ -200,7 +200,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 	if (simulationType == ".dc") {
 		auto it = resultVectors.find("v-sweep");
 		if (it != resultVectors.end()) {
-			xValues = resultVectors.at("v-sweep");
+			xValues = std::move(it->second);
 			resultVectors.erase(it);
 		}
 		else {
@@ -212,7 +212,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 	else if (simulationType == ".tran") {
 		auto it = resultVectors.find("time");
 		if (it != resultVectors.end()) {
-			xValues = resultVectors.at("time");
+			xValues = std::move(it->second);
 			resultVectors.erase(it);
 		}
 		else {
@@ -224,7 +224,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 	else if (simulationType == ".ac") {
 		auto it = resultVectors.find("frequency");
 		if (it != resultVectors.end()) {
-			xValues = resultVectors.at("frequency");
+			xValues = std::move(it->second);
 			resultVectors.erase(it);
 		}
 		else {
@@ -318,9 +318,12 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 		if (!isVoltage) continue;
 
 		std::unique_ptr<QuantityDescriptionCurve> quantity(new QuantityDescriptionCurve());
+		quantity->reserveDatapointSize(resultPair.second.size());
 		for (const double& value : resultPair.second) {
 			quantity->addDatapoint(ot::Variable(value));
 		}
+		resultPair.second.clear();
+		resultPair.second.shrink_to_fit();
 
 		DatasetDescription dataset;
 		dataset.addParameterDescription(sharedParameterDescr);
@@ -360,9 +363,13 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 		if (isVoltage) continue;
 
 		std::unique_ptr<QuantityDescriptionCurve> quantity(new QuantityDescriptionCurve());
+		quantity->reserveDatapointSize(resultPair.second.size());
 		for (const double& value : resultPair.second) {
 			quantity->addDatapoint(ot::Variable(value));
 		}
+	
+		resultPair.second.clear();
+		resultPair.second.shrink_to_fit();
 
 		DatasetDescription dataset;
 		dataset.addParameterDescription(sharedParameterDescr);
@@ -396,6 +403,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 	bool hasTimestep = false;
 	if (normalizedSimType == "TRAN" && outputTimesteps && xValues.size() >= 2) {
 		std::unique_ptr<QuantityDescriptionCurve> quantity(new QuantityDescriptionCurve());
+		quantity->reserveDatapointSize(xValues.size());
 		quantity->addDatapoint(ot::Variable(xValues[1] - xValues[0]));
 		for (size_t i = 1; i < xValues.size(); ++i) {
 			quantity->addDatapoint(ot::Variable(xValues[i] - xValues[i - 1]));
