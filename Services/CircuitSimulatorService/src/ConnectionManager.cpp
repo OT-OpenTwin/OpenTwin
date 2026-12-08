@@ -153,19 +153,30 @@ void ConnectionManager::setNetlist(RequestType _type,std::list<std::string>& _ne
 
 
 void ConnectionManager::handleReadyRead() {
+	if (m_socket == nullptr)
+	{
+		return;
+	}
+
     QByteArray rawData = m_socket->readAll();
     OT_LOG(rawData.toStdString(), ot::INBOUND_MESSAGE_LOG);
     
-    QByteArray buffer = rawData;
+    m_receiveBuffer.append(rawData);
 
     while (true) {
-        int newlineIndex = buffer.indexOf('\n');
-        if (newlineIndex == -1 || newlineIndex == 0) {
+		int newlineIndex = m_receiveBuffer.indexOf('\n');
+        if (newlineIndex == -1) {
             break;
         }
 
-        QByteArray line = buffer.left(newlineIndex);
-        buffer.remove(0, newlineIndex + 1);
+		if (newlineIndex == 0)
+		{
+			m_receiveBuffer.remove(0, 1);
+			continue;
+		}
+
+        QByteArray line = m_receiveBuffer.left(newlineIndex);
+		m_receiveBuffer.remove(0, newlineIndex + 1);
 
         QJsonParseError parseError;
         QJsonDocument doc = QJsonDocument::fromJson(line, &parseError);
@@ -179,10 +190,12 @@ void ConnectionManager::handleReadyRead() {
         QJsonValue dataValue = jsonObject["results"];
 
         handleMessageType(typeString, dataValue);
+
+		if (typeString == "SendResults")
+		{
+			break;
+		}
     }
-    
-    
-   
 }
 
 
@@ -194,15 +207,14 @@ void ConnectionManager::handleDisconnected() {
    
     OT_LOG_D("Client disconnected");
 
-    if (healthCheckTimer != nullptr) {
-        healthCheckTimer->stop();
-        delete healthCheckTimer;
-        healthCheckTimer = nullptr;
-    }
+    stopHealthCheck();
+    m_receiveBuffer.clear();
 
-    waitForHealthcheck = false;
-    delete m_socket;
-    m_socket = nullptr;
+	if (m_socket != nullptr)
+	   {
+		m_socket->deleteLater();
+		m_socket = nullptr;
+	   }
 
     Application::instance()->finishSimulation();
 }
@@ -255,13 +267,12 @@ void ConnectionManager::handleMessageType(QString& _actionType, const QJsonValue
             }  
         }
         else if (_actionType.toStdString() == "UnrecoverableError"){
+		    stopHealthCheck();
             if (data.isString()) {
 
                 SimulationResults::getInstance()->displayError(data.toString().toStdString());
-
                 // If we get an error we need to shut down the subservice
                 send(toString(ConnectionManager::RequestType::Disconnect).toStdString(), "Disconnect");
-
             }
             else {
                 OT_LOG_E("JSON array entry is not a string");
@@ -280,11 +291,11 @@ void ConnectionManager::handleMessageType(QString& _actionType, const QJsonValue
             }
         }
         else if (_actionType.toStdString() == "SendResults") {
+		    disconnectSubprocess();
+		    SimulationResults::getInstance()->handleCircuitExecutionTiming(QDateTime::currentDateTime(), "finishedCircuitExecutionTime");
             SimulationResults::getInstance()->handleResults(data);
             OT_LOG_D("Got Results");
-            send(toString(ConnectionManager::RequestType::Disconnect).toStdString(), "Disconnect");
-            
-               
+		    Application::instance()->finishSimulation();
         }
         else if (_actionType.toStdString() == "Ping") {
                 send("ResultPing", "Healthcheck");
@@ -308,6 +319,32 @@ void ConnectionManager::handleMessageType(QString& _actionType, const QJsonValue
         }
     
 }
+
+void ConnectionManager::stopHealthCheck()
+{
+	if (healthCheckTimer != nullptr)
+	{
+		healthCheckTimer->stop();
+		healthCheckTimer->deleteLater();
+		healthCheckTimer = nullptr;
+	}
+	waitForHealthcheck = false;
+}
+
+void ConnectionManager::disconnectSubprocess()
+{
+	stopHealthCheck();
+	if (m_socket != nullptr)
+	{
+		send(toString(ConnectionManager::RequestType::Disconnect).toStdString(), "Disconnect");
+		m_socket->disconnect(this);
+		m_socket->waitForBytesWritten(1000);
+		m_socket->disconnectFromServer();
+		m_socket->deleteLater();
+		m_socket = nullptr;
+	}
+	m_receiveBuffer.clear();
+}
        
 
 
@@ -325,6 +362,7 @@ void ConnectionManager::handleConnection() {
 
     
     m_socket = clientSocket;
+    m_receiveBuffer.clear();
     OT_LOG_D("Subprocess connected");
     connect(m_socket, &QLocalSocket::readyRead, this, &ConnectionManager::handleReadyRead);
     connect(m_socket, &QLocalSocket::disconnected, this, &ConnectionManager::handleDisconnected);

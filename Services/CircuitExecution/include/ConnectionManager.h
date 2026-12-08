@@ -59,6 +59,7 @@ private:
 	void handleActionType(QString _actionType, QJsonArray _data);
 	void handleRunSimulation( std::list<std::string> _netlist);
 	void sendJson(QByteArray _data);
+	void stopHealthCheck();
 	
 
 	

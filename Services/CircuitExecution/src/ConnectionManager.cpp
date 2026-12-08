@@ -149,11 +149,7 @@ void ConnectionManager::handleError(QLocalSocket::LocalSocketError error) {
 void ConnectionManager::handleDisconnected() {
     OT_LOG_D("Client disconnected from server");
     SimulationResults::getInstance()->getResultMap().clear();
-    if (healthCheckTimer != nullptr) {
-        healthCheckTimer->stop();
-        delete healthCheckTimer;
-        healthCheckTimer = nullptr;
-    }
+	stopHealthCheck();
     exit(0);
 }
 
@@ -255,11 +251,21 @@ void ConnectionManager::sendJson(QByteArray _data) {
 
 }
 
+void ConnectionManager::stopHealthCheck()
+{
+	if (healthCheckTimer != nullptr) {
+		healthCheckTimer->stop();
+		healthCheckTimer->deleteLater();
+		healthCheckTimer = nullptr;
+	}
+	waitForHealthcheck = false;
+}
+
 void ConnectionManager::sendBackResults(std::map<std::string, std::vector<double>>& _results) {
 
     if (_results.empty()) {
         OT_LOG_E("No Results");
-        handleDisconnected();
+		QMetaObject::invokeMethod(this, [this]() {stopHealthCheck(); handleDisconnected(); }, Qt::QueuedConnection);
         return;
     }
 
@@ -286,6 +292,5 @@ void ConnectionManager::sendBackResults(std::map<std::string, std::vector<double
     QByteArray data = jsonDoc.toJson(QJsonDocument::Compact);
     data.append('\n');
     
-    OT_LOG_D("Sending Back Results");
-    sendJson(data);
+	QMetaObject::invokeMethod(this, [this, data = std::move(data)]() { stopHealthCheck(); OT_LOG_D("Sending Back Results"); sendJson(data); }, Qt::QueuedConnection);
 }

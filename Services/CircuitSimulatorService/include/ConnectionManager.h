@@ -66,10 +66,12 @@ private:
 	QLocalServer* m_server;
 	QLocalSocket* m_socket;
 	QByteArray m_netlist;
+	QByteArray m_receiveBuffer;
 	QTimer* healthCheckTimer;
 	bool waitForHealthcheck;
 	void handleMessageType(QString& _actionType, const QJsonValue& _data);
-
+	void stopHealthCheck();
+	void disconnectSubprocess();
 
 	
 };
