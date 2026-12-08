@@ -280,7 +280,7 @@ bool FDTDSolver::getFieldTypeAndUnit(EntityFieldDump* fieldDump, std::string& fi
 	}
 	else if (typeProperty->getValue() == "Total Current Density (Frequency Domain)")
 	{
-		fieldType = "Jtot-Field";
+		fieldType = "RotH-Field";
 		unit = "A/m^2";
 	}
 	else if (typeProperty->getValue() == "Electric Field (Time Domain)")
@@ -300,7 +300,7 @@ bool FDTDSolver::getFieldTypeAndUnit(EntityFieldDump* fieldDump, std::string& fi
 	}
 	else if (typeProperty->getValue() == "Total Current Density (Time Domain)")
 	{
-		fieldType = "Jtot-Field";
+		fieldType = "RotH-Field";
 		unit = "A/m^2";
 	}
 	else if (typeProperty->getValue() == "Local SAR (Frequency Domain)")
