@@ -66,7 +66,7 @@ int NGSpice::MySendCharFunction(char* output, int ident, void* userData) {
 		SimulationResults::getInstance()->triggerCallback("Error", callback);
 	}
 	
-#ifndef _DEBUG
+#ifdef _DEBUG
 	OT_LOG_D(std::string(output));
 #endif // !_DEBUG
 
@@ -78,7 +78,7 @@ int NGSpice::MySendCharFunction(char* output, int ident, void* userData) {
 int NGSpice::MySendStat(char* outputReturn, int ident, void* userData) {
 	
 	SimulationResults::getInstance()->triggerCallback("Message", std::string(outputReturn));
-#ifndef _DEBUG
+#ifdef _DEBUG
 	OT_LOG_D(std::string(outputReturn));
 #endif // !_DEBUG
 
