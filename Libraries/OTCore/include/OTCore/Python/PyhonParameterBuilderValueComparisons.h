@@ -1,4 +1,7 @@
-﻿#pragma once
+// @otlicense
+
+#pragma once
+
 #include "OTCore/QueryDescription/ValueComparisonDescription.h"
 #include "OTCore/Python/PythonParameter.h"
 #include <string>

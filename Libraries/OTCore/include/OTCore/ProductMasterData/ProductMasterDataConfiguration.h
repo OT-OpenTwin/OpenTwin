@@ -1,5 +1,7 @@
-﻿#pragma once
-//@otlicense
+﻿// @otlicense
+
+#pragma once
+
 #include <set>
 
 #include "OTCore/ProductMasterData/ZoneTag.h"

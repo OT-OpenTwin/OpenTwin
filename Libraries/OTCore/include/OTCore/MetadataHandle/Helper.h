@@ -1,4 +1,6 @@
-﻿#pragma once
+// @otlicense
+
+#pragma once
 namespace ot
 {
     static size_t stringHeapSize(const std::string& s)

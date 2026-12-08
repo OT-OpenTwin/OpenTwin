@@ -1,4 +1,5 @@
-﻿//otlicense
+// @otlicense
+
 #pragma once
 #include "OTCore/CoreAPIExport.h"
 #include "OTCore/ComplexNumbers/ComplexNumberFormat.h"

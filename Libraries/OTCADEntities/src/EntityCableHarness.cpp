@@ -244,7 +244,7 @@ void EntityCableHarness::addCapsule(const double p1[3], const double p2[3],
 	rings.reserve(2 * hemiRings + 2);
 
 	// --- Bottom hemisphere (center = P1) ---
-	// from bottom pole (-90°) to equator (0°)
+	// from bottom pole (-90 deg) to equator (0 deg)
 	for (int j = 0; j <= hemiRings; ++j) {
 		double t = double(j) / double(hemiRings);
 		double phi = -0.5 * M_PI + t * 0.5 * M_PI;
@@ -259,7 +259,7 @@ void EntityCableHarness::addCapsule(const double p1[3], const double p2[3],
 	rings.push_back(addRing(P2, tubeRadius, 0.0, false, 0.5));
 
 	// --- Top hemisphere (center = P2) ---
-	// from equator (0°) to top pole (+90°)
+	// from equator (0 deg) to top pole (+90 deg)
 	for (int j = 1; j <= hemiRings; ++j) {
 		double t = double(j) / double(hemiRings);
 		double phi = t * 0.5 * M_PI;

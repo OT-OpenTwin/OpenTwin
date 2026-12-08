@@ -1,3 +1,4 @@
+// @otlicense
 
 #include "Tools/WidgetTest/ExerciseWidget.h"
 

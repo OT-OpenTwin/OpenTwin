@@ -1,4 +1,6 @@
-﻿#pragma once
+﻿// @otlicense
+
+#pragma once
 
 #include "OTBlockEntities/Pipeline/EntityBlockPipelineBase.h"
 class OT_BLOCKENTITIES_API_EXPORT EntityBlockRefinement : public ot::EntityBlockPipelineBase

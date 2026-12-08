@@ -1,4 +1,7 @@
-﻿#pragma once
+// @otlicense
+
+#pragma once
+
 #include "OTCore/Units/UnitRegistry.h"
 #include <optional>
 #include <string>

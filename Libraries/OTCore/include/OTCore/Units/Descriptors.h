@@ -1,4 +1,7 @@
-﻿#pragma once
+// @otlicense
+
+#pragma once
+
 #include <string>
 #include "OTCore/Units/Dimension.h"
 #include "UnitKind.h"

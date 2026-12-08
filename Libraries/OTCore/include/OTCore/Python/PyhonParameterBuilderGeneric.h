@@ -1,4 +1,7 @@
-﻿#pragma once
+// @otlicense
+
+#pragma once
+
 #include "OTCore/Python/PythonParameter.h"
 #include <map>
 #include <list>

@@ -1,4 +1,6 @@
-﻿#include "OTBlockEntities/Pipeline/EntityBlockRefinement.h"
+﻿// @otlicense
+
+#include "OTBlockEntities/Pipeline/EntityBlockRefinement.h"
 #include "OTBlockEntities/BlockImageNames.h"
 #include "OTModelEntities/Properties/PropertyHelper.h"
 #include "OTCore/ProductMasterData/ZoneTag.h"

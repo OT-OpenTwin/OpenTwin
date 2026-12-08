@@ -1,3 +1,4 @@
+// @otlicense
 // @seq dia name = "Test_0_Test"  func = "Test_0_Func 1"
 // @seq func life="Test_0_Life 1" name="Test_0_Func 1" default="Call"
 // @seq call Test_0_Func 2

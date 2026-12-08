@@ -1,4 +1,6 @@
-﻿#pragma once
+﻿// @otlicense
+
+#pragma once
 //@otlicense
 
 #include "OTCore/CoreAPIExport.h"

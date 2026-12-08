@@ -1,4 +1,8 @@
-﻿enum class UnitKind
+// @otlicense
+
+#pragma once
+
+enum class UnitKind
 {
     Linear,   // standard multiplicative unit
     Affine,   // linear + offset (degC, degF)

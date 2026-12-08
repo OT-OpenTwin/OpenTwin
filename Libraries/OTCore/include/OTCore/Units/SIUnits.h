@@ -1,5 +1,7 @@
-//@ otlicense
+// @otlicense
+
 #pragma once
+
 #include <string>
 #include "OTCore/Units/UnitSystem.h"
 #include "OTCore/CoreAPIExport.h"

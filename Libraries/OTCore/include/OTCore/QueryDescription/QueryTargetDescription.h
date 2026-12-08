@@ -1,4 +1,7 @@
-﻿#pragma once
+﻿// @otlicense
+
+#pragma once
+
 #include "OTCore/Tuple/TupleInstance.h"
 #include "OTCore/Serializable.h"
 #include "OTCore/CoreAPIExport.h"

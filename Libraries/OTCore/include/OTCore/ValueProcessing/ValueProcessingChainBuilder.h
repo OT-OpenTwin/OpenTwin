@@ -1,4 +1,7 @@
-﻿#pragma once
+// @otlicense
+
+#pragma once
+
 #include "OTCore/ValueProcessing/ValueProcessing.h"
 #include "OTCore/ValueProcessing/ResolvedToken.h"
 #include "OTCore/ValueProcessing/UnitToken.h"
