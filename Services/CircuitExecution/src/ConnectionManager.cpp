@@ -276,11 +276,10 @@ void ConnectionManager::sendBackResults(std::map<std::string, std::vector<double
     for (const auto& pair : _results) {
         QJsonObject entry;
         entry["key"] = QString::fromStdString(pair.first);
-        QJsonArray valuesArray;
-        for (double value : pair.second) {
-            valuesArray.append(value);
-        }
-        entry["values"] = valuesArray;
+
+		const std::vector<double> &vec = pair.second;
+		QByteArray rawBytes = QByteArray::fromRawData(reinterpret_cast<const char *>(vec.data()), vec.size() * sizeof(double));
+		entry["values_b64"] = QString::fromUtf8(rawBytes.toBase64());
         jsonArray.append(entry);
     }
     

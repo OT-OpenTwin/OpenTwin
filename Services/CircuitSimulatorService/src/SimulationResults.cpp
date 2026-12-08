@@ -23,6 +23,7 @@
 
 // C++ Header
 #include <regex>
+#include <cstring>
 
 SimulationResults* SimulationResults::instance = nullptr;
 
@@ -45,27 +46,35 @@ void SimulationResults::addToResultMap(const std::string& key, double value)
 
 void SimulationResults::addResults(const QJsonValue& _result) {
     
-    
-
     QJsonArray resultsArray = _result.toArray();
 
     for (const QJsonValue& value : resultsArray) {
-        if (value.isObject()) {
-            QJsonObject obj = value.toObject();
+		if (value.isObject())
+		{
+			QJsonObject obj = value.toObject();
+			QString key = obj["key"].toString();
+			std::vector<double> values;
 
+			if (obj.contains("values_b64"))
+			{
+				QByteArray decoded = QByteArray::fromBase64(obj["values_b64"].toString().toUtf8());
+				const size_t count = static_cast<size_t>(decoded.size() / sizeof(double));
+				values.resize(count);
+				if (count > 0) {
+					std::memcpy(values.data(), decoded.constData(), count * sizeof(double));
+				}
+			}
+			else
+			{
+				QJsonArray valuesArray = obj["values"].toArray();	
+				values.reserve(static_cast<size_t>(valuesArray.size()));
+				for (const QJsonValue& val : valuesArray) {
+					values.push_back(val.toDouble());
+				}
+			}
 
-            QString key = obj["key"].toString();
-            QJsonArray valuesArray = obj["values"].toArray();
-
-
-            std::vector<double> values;
-            for (const QJsonValue& val : valuesArray) {
-                values.push_back(val.toDouble());
-            }
-
-
-            resultMap[key.toStdString()] = values;
-        }
+			 resultMap[key.toStdString()] = std::move(values);
+		}
     }
     
     m_blockEntityHandler.setModelComponent(this->getInstance()->_modelComponent);

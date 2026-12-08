@@ -158,8 +158,15 @@ void ConnectionManager::handleReadyRead() {
 		return;
 	}
 
-    QByteArray rawData = m_socket->readAll();
-    OT_LOG(rawData.toStdString(), ot::INBOUND_MESSAGE_LOG);
+	QByteArray rawData = m_socket->readAll();
+	if (rawData.size() <= 4096)
+	{
+		OT_LOG(rawData.toStdString(), ot::INBOUND_MESSAGE_LOG);
+	}
+	else
+	{
+		OT_LOG("Inbound large message chunk (" + std::to_string(rawData.size()) + " bytes)", ot::INBOUND_MESSAGE_LOG);
+	}
     
     m_receiveBuffer.append(rawData);
 
