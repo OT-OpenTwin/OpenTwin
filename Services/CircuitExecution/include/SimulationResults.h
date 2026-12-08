@@ -47,6 +47,8 @@ public:
         return this->vecAmount;
     }
 
+	std::vector<std::vector<double>*>&  getVectorTargets() { return m_vectorTargets;}
+
     void triggerCallback(std::string messageType, std::string message);
 
 Q_SIGNALS:
@@ -58,5 +60,6 @@ private:
     static SimulationResults* instance;
     std::map<std::string, std::vector<double>> resultMap;
     int vecAmount;
+	std::vector<std::vector<double> *> m_vectorTargets;
    
 };

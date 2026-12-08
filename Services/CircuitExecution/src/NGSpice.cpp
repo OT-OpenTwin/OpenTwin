@@ -107,6 +107,7 @@ int NGSpice::MyControlledExit(int exitstatus, bool immediate, bool quitexit, int
 	OT_LOG_E(std::to_string(exitstatus));
 
 	SimulationResults::getInstance()->getResultMap().clear();
+	SimulationResults::getInstance()->getVectorTargets().clear();
 	return 0;
 }
 
@@ -114,54 +115,57 @@ int NGSpice::MyControlledExit(int exitstatus, bool immediate, bool quitexit, int
 
 int NGSpice::MySendDataFunction(pvecvaluesall vectorsAll, int numStructs, int idNumNGSpiceSharedLib, void* userData) {
 
-	auto& resultMap = SimulationResults::getInstance()->getResultMap();
+
+	auto &vectorTargets = SimulationResults::getInstance()->getVectorTargets();
+	const size_t targetCount = vectorTargets.size();
 
 	for (int i = 0; i < vectorsAll->veccount; ++i) {
-		std::string name = vectorsAll->vecsa[i]->name;
-		auto it = resultMap.find(name);
-		if (it == resultMap.end()) {
+		if (static_cast<size_t>(i) >= targetCount)
+		{
+			break;
+		}
+		std::vector<double> *targetVector = vectorTargets[static_cast<size_t>(i)];
+		if (targetVector == nullptr)
+		{
 			continue;
 		}
 
 		// Guard against duplicate callbacks for the same vector index (e.g. skipped internal steps with .options interp)
-		if (vectorsAll->vecindex >= 0 && static_cast<size_t>(vectorsAll->vecindex) < it->second.size()) {
-			continue;
-		}
 
-		double value = 0;
+		double value = 0.0;
 		if (vectorsAll->vecsa[i]->is_complex) {
 			value = calculateMagnitude(vectorsAll->vecsa[i]->creal, vectorsAll->vecsa[i]->cimag);
 		}
 		else {
 			value = vectorsAll->vecsa[i]->creal;
 		}
-
-		it->second.push_back(value);
+		targetVector->push_back(value);
 	}
-
 	return 0;
-
-
 }
 
 int NGSpice::MySendInitDataFunction(pvecinfoall vectorInfoAll, int idNumNGSpiceSharedLib, void* userData) {
 
+	auto* simResults = SimulationResults::getInstance();
+	auto& resultMap = simResults->getResultMap();
+	auto& vectorTargets = simResults->getVectorTargets();
+
+	resultMap.clear();
+	vectorTargets.clear();
+	vectorTargets.resize(static_cast<size_t>(vectorInfoAll->veccount), nullptr);
+	simResults->setVecAmount(vectorInfoAll->veccount);
+
+
 	for (int i = 0; i < vectorInfoAll->veccount; i++) {
 		std::string name = vectorInfoAll->vecs[i]->vecname;
-		std::vector<double> values;
-		SimulationResults::getInstance()->setVecAmount(vectorInfoAll->veccount);
-		if (name != "voltagemeterconnection") {
-			SimulationResults::getInstance()->getResultMap().insert_or_assign(name, values);
+		if (name != "voltagemeterconnection")
+		{
+			auto [it, inserted] = resultMap.insert_or_assign(name, std::vector<double>{});
+			it->second.reserve(4096);
+			vectorTargets[static_cast<size_t>(i)] = &(it->second);
 		}
-		else {
-			continue;
-		}
-
-
 	}
-
 	return 0;
-	
 }
 
 

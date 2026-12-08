@@ -149,6 +149,7 @@ void ConnectionManager::handleError(QLocalSocket::LocalSocketError error) {
 void ConnectionManager::handleDisconnected() {
     OT_LOG_D("Client disconnected from server");
     SimulationResults::getInstance()->getResultMap().clear();
+	SimulationResults::getInstance()->getVectorTargets().clear();
 	stopHealthCheck();
     exit(0);
 }
