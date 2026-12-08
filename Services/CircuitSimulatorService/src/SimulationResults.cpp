@@ -178,6 +178,14 @@ void SimulationResults::handleCircuitExecutionTiming(const QDateTime& _timePoint
         timeMessage << "[" << ot::StyledText::Bold << ot::StyledText::Highlight << "Finished Time of CircuitExecution: " << ot::StyledText::ClearStyle
             << _timePoint.toString("yyyy-MM-dd HH:mm:ss.zzz").toStdString();
     }
+    else if (timeType == "startingResultCreationTime") {
+        timeMessage << "[" << ot::StyledText::Bold << ot::StyledText::Highlight << "Starting Creation Time of Result Curves: " << ot::StyledText::ClearStyle
+            << _timePoint.toString("yyyy-MM-dd HH:mm:ss.zzz").toStdString();
+    }
+    else if (timeType == "finishedResultCreationTime") {
+        timeMessage << "[" << ot::StyledText::Bold << ot::StyledText::Highlight << "Finished Creation Time of Result Curves: " << ot::StyledText::ClearStyle
+            << _timePoint.toString("yyyy-MM-dd HH:mm:ss.zzz").toStdString();
+    }
     else {
         timeMessage << "[" << ot::StyledText::Bold << ot::StyledText::Highlight << "Unidentified Time: " << ot::StyledText::ClearStyle
             << _timePoint.toString("yyyy-MM-dd HH:mm:ss.zzz").toStdString();

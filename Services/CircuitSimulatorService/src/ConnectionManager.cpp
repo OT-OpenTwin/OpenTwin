@@ -293,7 +293,9 @@ void ConnectionManager::handleMessageType(QString& _actionType, const QJsonValue
         else if (_actionType.toStdString() == "SendResults") {
 		    disconnectSubprocess();
 		    SimulationResults::getInstance()->handleCircuitExecutionTiming(QDateTime::currentDateTime(), "finishedCircuitExecutionTime");
+		    SimulationResults::getInstance()->handleCircuitExecutionTiming(QDateTime::currentDateTime(), "startingResultCreationTime");
             SimulationResults::getInstance()->handleResults(data);
+		    SimulationResults::getInstance()->handleCircuitExecutionTiming(QDateTime::currentDateTime(), "finishedResultCreationTime");
             OT_LOG_D("Got Results");
 		    Application::instance()->finishSimulation();
         }
