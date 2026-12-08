@@ -131,6 +131,10 @@ int NGSpice::MySendDataFunction(pvecvaluesall vectorsAll, int numStructs, int id
 		}
 
 		// Guard against duplicate callbacks for the same vector index (e.g. skipped internal steps with .options interp)
+		if (vectorsAll->vecindex >= 0 && static_cast<size_t>(vectorsAll->vecindex) < targetVector->size())
+		{
+			continue;
+		}
 
 		double value = 0.0;
 		if (vectorsAll->vecsa[i]->is_complex) {
