@@ -78,6 +78,8 @@ private:
 	BoundingBox determineBoundingBoxExtension(const BoundingBox &geometryBoundingBox);
 	EntityMeshCartesian* getEntityMesh() { assert(meshEntity != nullptr); return meshEntity; }
 	std::list<MeshLineCalculatorWeightedPoint> determineFixPlanes(int direction, double vx, double vy, double vz, double min, double max);
+	void appendFixPlanesFromBrep(const TopoDS_Shape& brep, int direction, double vx, double vy, double vz,
+		double meshPriority, std::list<MeshLineCalculatorWeightedPoint>& fixPlanes);
 	void calculateTriangleNormal(Geometry::Node& n1, Geometry::Node& n2, Geometry::Node& n3, double& nx, double& ny, double& nz);
 	bool isParallelOrAntiparallel(double nx, double ny, double nz, double vx, double vy, double vz, double deltaAngleDeg);
 	double calculateTriangleArea(Geometry::Node& n1, Geometry::Node& n2, Geometry::Node& n3);

@@ -27,17 +27,23 @@
 #include "OTCADEntities/EntityGeometry.h"
 
 #include <TopoDS_Edge.hxx>
+#include <TopoDS_Face.hxx>
 #include <TopoDS.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepGProp.hxx>
 #include <Bnd_Box.hxx>
 #include <GeomAbs_CurveType.hxx>
+#include <GeomAbs_SurfaceType.hxx>
+#include <GProp_GProps.hxx>
 #include <gp_Lin.hxx>
 #include <gp_Dir.hxx>
+#include <gp_Pln.hxx>
 
 void MeshLineCalculator::updateMeshLines()
 {
@@ -62,8 +68,7 @@ void MeshLineCalculator::updateMeshLines()
 	std::list<MeshLineCalculatorWeightedPoint> fixPlanesY = determineFixPlanes(1, 0.0, 1.0, 0.0, meshBoundingBox.getYmin(), meshBoundingBox.getYmax());
 	std::list<MeshLineCalculatorWeightedPoint> fixPlanesZ = determineFixPlanes(2, 0.0, 0.0, 1.0, meshBoundingBox.getZmin(), meshBoundingBox.getZmax());
 
-	// The next step merges triangles which are close within the geometric tolerance and adds their areas. This is relevant for the 
-	// case that a planar face is built by multiple triangles. Afterward, the face will have one location together with its total area.
+	// Merge nearby fix points within the geometric tolerance and sum their areas.
 	std::list<MeshLineCalculatorWeightedPoint> mergedFixPlanesX = mergeValuesAndAveragePositions(fixPlanesX, geometryToleranceAbsolute);
 	std::list<MeshLineCalculatorWeightedPoint> mergedFixPlanesY = mergeValuesAndAveragePositions(fixPlanesY, geometryToleranceAbsolute);
 	std::list<MeshLineCalculatorWeightedPoint> mergedFixPlanesZ = mergeValuesAndAveragePositions(fixPlanesZ, geometryToleranceAbsolute);
@@ -227,10 +232,6 @@ BoundingBox MeshLineCalculator::determineBoundingBoxExtension(const BoundingBox 
 
 std::list<MeshLineCalculatorWeightedPoint> MeshLineCalculator::determineFixPlanes(int direction, double vx, double vy, double vz, double min, double max)
 {
-	// First, we iterate over all triangles and determine the ones for which the normal is aligned with the given vector (parallel and antiparallel)
-	// For each of these triangles, the area is calculated and stored in the fix plane list together with the averaged triangle coordinate in the vector
-	// direction.
-
 	std::list<MeshLineCalculatorWeightedPoint> weightedFixpointList;
 
 	// Add the min and the max coordinates with maximum Priority
@@ -248,21 +249,28 @@ std::list<MeshLineCalculatorWeightedPoint> MeshLineCalculator::determineFixPlane
 		EntityGeometry* geometryEntity = dynamic_cast<EntityGeometry*>(currentMeshEntity);
 		if (geometryEntity != nullptr)
 		{
+			// Determine the shape priority
+			double meshPriority = 0.0;
+
+			EntityPropertiesDouble* meshPriorityProperty = dynamic_cast<EntityPropertiesDouble*>(geometryEntity->getProperties().getProperty("Mesh priority"));
+			if (meshPriorityProperty != nullptr) meshPriority = meshPriorityProperty->getValue();
+
+			CartesianMeshMaterial* material = static_cast<CartesianMeshMaterial*>(geometryEntity->getData());
+			if (material != nullptr)
+			{
+				meshPriority += material->getPriority();
+			}
+
+			const TopoDS_Shape& brep = geometryEntity->getBrep();
+			if (!brep.IsNull() && (brep.ShapeType() != TopAbs_COMPOUND || brep.NbChildren() != 0))
+			{
+				appendFixPlanesFromBrep(brep, direction, vx, vy, vz, meshPriority, weightedFixpointList);
+				continue;
+			}
+
 			EntityFacetData* facetData = geometryEntity->getFacets();
 			if (facetData != nullptr)
 			{
-				// Determine the shape priority
-				double meshPriority = 0.0;
-
-				EntityPropertiesDouble* meshPriorityProperty = dynamic_cast<EntityPropertiesDouble*>(geometryEntity->getProperties().getProperty("Mesh priority"));
-				if (meshPriorityProperty != nullptr) meshPriority = meshPriorityProperty->getValue();
-
-				CartesianMeshMaterial* material = static_cast<CartesianMeshMaterial*>(geometryEntity->getData());
-				if (material != nullptr)
-				{
-					meshPriority += material->getPriority();
-				}
-
 				for (auto triangle : facetData->getTriangleList())
 				{
 					Geometry::Node n1 = facetData->getNodeVector()[triangle.getNode(0)];
@@ -272,7 +280,7 @@ std::list<MeshLineCalculatorWeightedPoint> MeshLineCalculator::determineFixPlane
 					double nx, ny, nz;
 					calculateTriangleNormal(n1, n2, n3, nx, ny, nz);
 
-					if (isParallelOrAntiparallel(nx, ny, nz, nx, vy, vz, angleToleranceDeg))
+					if (isParallelOrAntiparallel(nx, ny, nz, vx, vy, vz, angleToleranceDeg))
 					{
 						// The triangle normal is parallel to the current mesh direction -> store the triangle
 						double triangleArea = calculateTriangleArea(n1, n2, n3);
@@ -326,6 +334,34 @@ void MeshLineCalculator::calculateTriangleNormal(Geometry::Node& n1, Geometry::N
 		nx /= length;
 		ny /= length;
 		nz /= length;
+	}
+}
+
+void MeshLineCalculator::appendFixPlanesFromBrep(const TopoDS_Shape& brep, int direction, double vx, double vy, double vz,
+	double meshPriority, std::list<MeshLineCalculatorWeightedPoint>& fixPlanes)
+{
+	TopTools_IndexedMapOfShape faces;
+	TopExp::MapShapes(brep, TopAbs_FACE, faces);
+
+	for (Standard_Integer i = 1; i <= faces.Extent(); ++i)
+	{
+		const TopoDS_Face& face = TopoDS::Face(faces(i));
+		const BRepAdaptor_Surface surface(face);
+		if (surface.GetType() != GeomAbs_Plane)
+			continue;
+
+		const gp_Dir normal = surface.Plane().Axis().Direction();
+		if (!isParallelOrAntiparallel(normal.X(), normal.Y(), normal.Z(), vx, vy, vz, angleToleranceDeg))
+			continue;
+
+		GProp_GProps properties;
+		BRepGProp::SurfaceProperties(face, properties);
+		const double area = properties.Mass();
+		if (area > 0.0 && std::isfinite(area))
+		{
+			const double location = properties.CentreOfMass().Coord(direction + 1);
+			fixPlanes.push_back({ location, area, meshPriority });
+		}
 	}
 }
 
