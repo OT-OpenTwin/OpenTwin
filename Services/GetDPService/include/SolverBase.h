@@ -56,7 +56,7 @@ public:
 
 	void setData(EntityBase* _solverEntity, const std::string &_meshDataName, std::map<ot::UID, ot::EntityInformation>& _meshItemInfo,
 				 std::map<ot::UID, EntityProperties>& _entityProperties, std::map<std::string, size_t>& _groupNameToIdMap,
-				 std::map<std::string, EntityProperties>& _materialProperties);
+				 std::map<std::string, EntityProperties>& _materialProperties, int _meshOrder);
 
 	virtual void writeInputFile(std::ofstream& controlFile, Application *app) = 0;
 	virtual std::string runSolver(const std::string& tempDirPath, ot::components::UiComponent* uiComponent) = 0;
@@ -66,12 +66,12 @@ public:
 
 protected:
 	void storeMeshVectorData(size_t numberPoints, size_t numberCells, const std::list<double>& magnitudeList, const std::list<std::array<double, 3>>& vectorList, Application* app, EntityBase* resultParent, long long& visualizationMeshDataID, long long& visualizationMeshDataVersion);
-	size_t getOrAddCellNode(const std::string& node, std::map<std::string, size_t>& nodeToIndexMap, std::list<std::string>& nodeList, size_t& nodeIndex);
 	void convertVectorVolume(const std::string& tempDirPath, Application* app, EntityBase* resultParent, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title);
-	void convertScalarVolume(const std::string& tempDirPath, std::map<std::string, std::string> &nodeToValueMap, Application* app, EntityBase* resultParent, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, double &globalMinValue, double &globalMaxValue, const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title);
+	void convertScalarVolume(const std::string& tempDirPath, Application* app, EntityBase* resultParent, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, double &globalMinValue, double &globalMaxValue, const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title);
 	void findScalarRange(std::list<std::string>& valueList, double& globalMinValue, double& globalMaxValue);
-	size_t getOrAddNode(const std::string& node, const std::string& value, std::map<std::string, size_t>& nodeToIndexMap, std::list<std::string>& nodeList, std::list<std::string>& valueList, size_t& nodeIndex, std::map<std::string, std::string>& nodeToValueMap);
-	void storeMesh(int numberNodes, int cellType, std::list<std::string>& nodeList, std::list<std::vector<size_t>>& cellList, size_t& cellListSize, Application* app, EntityBase* resultParent, long long& visualizationMeshID, long long& visualizationMeshVersion);
+	void readScalarResultMesh(const std::string& fileName, size_t corners, std::list<std::string>& nodeList,
+		std::list<std::string>& valueList, std::list<std::vector<size_t>>& cellList);
+	void storeMesh(int numberNodes, int cellType, std::list<std::string>& nodeList, std::list<std::vector<size_t>>& cellList, size_t cellListSize, Application* app, EntityBase* resultParent, long long& visualizationMeshID, long long& visualizationMeshVersion);
 	void storeMeshScalarData(size_t numberPoints, size_t numberCells, std::list<std::string>& valueList, Application* app, EntityBase* resultParent, long long& visualizationMeshDataID, long long& visualizationMeshDataVersion);
 
 	bool runExecutableAndWaitForCompletion(std::string commandLine, std::string workingDirectory, ot::components::UiComponent* uiComponent);
@@ -84,6 +84,7 @@ protected:
 
 	EntityBase* solverEntity;
 	std::string meshDataName;
+	int meshOrder = 1;
 	std::map<ot::UID, ot::EntityInformation> meshItemInfo;
 	std::map<ot::UID, EntityProperties> entityProperties;
 	std::map<std::string, size_t> groupNameToIdMap;

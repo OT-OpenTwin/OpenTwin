@@ -43,12 +43,118 @@
 #include <codecvt>
 #include <stdlib.h>
 
+#include <boost/geometry.hpp>
+#include <boost/geometry/index/rtree.hpp>
+
+namespace {
+    namespace bg = boost::geometry;
+    namespace bgi = boost::geometry::index;
+    using ResultPoint = bg::model::point<double, 3, bg::cs::cartesian>;
+
+    class ResultNodeIndex {
+    public:
+        explicit ResultNodeIndex(bool refined) : m_refined(refined) {}
+
+        std::vector<size_t> addCell(const std::vector<std::string>& row, size_t corners,
+            std::list<std::string>& nodes, std::list<std::string>* values = nullptr)
+        {
+            std::array<std::array<double, 3>, 4> coordinates{};
+            double tolerance = 0.0;
+            if (m_refined)
+            {
+                double coordinateScale = 0.0;
+                for (size_t corner = 0; corner < corners; ++corner)
+                {
+                    for (size_t axis = 0; axis < 3; ++axis)
+                    {
+                        const double value = atof(row[2 + 3 * corner + axis].c_str());
+                        coordinates[corner][axis] = value;
+                        coordinateScale = std::max(coordinateScale, std::abs(value));
+                    }
+                }
+                // GetDP evaluates neighboring subcells separately, so shared points can differ by roundoff.
+                tolerance = 64.0 * std::numeric_limits<double>::epsilon() * coordinateScale;
+                for (size_t corner = 1; corner < corners; ++corner)
+                {
+                    for (size_t other = 0; other < corner; ++other)
+                    {
+                        const double edgeWidth = std::max({
+                            std::abs(coordinates[corner][0] - coordinates[other][0]),
+                            std::abs(coordinates[corner][1] - coordinates[other][1]),
+                            std::abs(coordinates[corner][2] - coordinates[other][2])
+                        });
+                        // Preserve distinct corners even on small cells far from the origin.
+                        tolerance = std::min(tolerance, 0.125 * edgeWidth);
+                    }
+                }
+            }
+
+            std::vector<size_t> cell;
+            cell.reserve(corners);
+            for (size_t corner = 0; corner < corners; ++corner)
+            {
+                const size_t offset = 2 + 3 * corner;
+                const std::string node = row[offset] + " " + row[offset + 1] + " " + row[offset + 2];
+                const size_t nextIndex = nodes.size();
+                const size_t index = getOrInsert(node, coordinates[corner], tolerance, nextIndex);
+                if (index == nextIndex)
+                {
+                    nodes.push_back(node);
+                    if (values) values->push_back(row[5 + 3 * corners + corner]);
+                }
+                cell.push_back(index);
+            }
+            return cell;
+        }
+
+    private:
+        size_t getOrInsert(const std::string& node, const std::array<double, 3>& coordinates, double tolerance, size_t nextIndex)
+        {
+            if (!m_refined)
+            {
+                return m_exactNodes.emplace(node, nextIndex).first->second;
+            }
+
+            const auto [x, y, z] = coordinates;
+            const bg::model::box<ResultPoint> search(
+                ResultPoint(x - tolerance, y - tolerance, z - tolerance),
+                ResultPoint(x + tolerance, y + tolerance, z + tolerance));
+            const auto existing = m_refinedNodes.qbegin(bgi::intersects(search));
+            if (existing != m_refinedNodes.qend())
+            {
+                return existing->second;
+            }
+
+            m_refinedNodes.insert({ ResultPoint(x, y, z), nextIndex });
+            return nextIndex;
+        }
+
+        bool m_refined;
+        std::map<std::string, size_t> m_exactNodes;
+        bgi::rtree<std::pair<ResultPoint, size_t>, bgi::quadratic<16>> m_refinedNodes;
+    };
+
+    bool readResultRow(std::ifstream& file, std::vector<std::string>& fields, const std::string& fileName)
+    {
+        if (!(file >> fields.front())) return false;
+        for (size_t column = 1; column < fields.size(); ++column)
+        {
+            if (!(file >> fields[column]))
+            {
+                throw std::string("Incomplete GetDP result row in ") + fileName;
+            }
+        }
+        return true;
+    }
+}
+
 void SolverBase::setData(EntityBase* _solverEntity, const std::string& _meshDataName, std::map<ot::UID, ot::EntityInformation>& _meshItemInfo,
 						 std::map<ot::UID, EntityProperties>& _entityProperties, std::map<std::string, size_t>& _groupNameToIdMap,
-						 std::map<std::string, EntityProperties>& _materialProperties)
+						 std::map<std::string, EntityProperties>& _materialProperties, int _meshOrder)
 {
 	solverEntity = _solverEntity;
 	meshDataName = _meshDataName;
+	meshOrder = _meshOrder;
 	meshItemInfo = _meshItemInfo;
 	entityProperties = _entityProperties;
 	groupNameToIdMap = _groupNameToIdMap;
@@ -305,61 +411,28 @@ void SolverBase::updateSolverLogAndProgress(const std::string &text, ot::compone
 	solverOutput << output.str();
 }
 
-void SolverBase::convertScalarVolume(const std::string& tempDirPath, std::map<std::string, std::string>& nodeToValueMap, Application* app, EntityBase*resultParent,
-                                                  long long &globalVisualizationMeshID, long long &globalVisualizationMeshVersion, double &globalMinValue, double &globalMaxValue, const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title)
+void SolverBase::readScalarResultMesh(const std::string& fileName, size_t corners, std::list<std::string>& nodeList,
+    std::list<std::string>& valueList, std::list<std::vector<size_t>>& cellList)
 {
-    // The GetDP table contains corner coordinates and scalar values for each tetrahedron.
-    std::string resultFileName = tempDirPath + "\\" + fileStem + ".pos";
-    std::ifstream resultFile(resultFileName);
+    std::ifstream resultFile(fileName);
+    std::vector<std::string> row(5 + 4 * corners);
+    ResultNodeIndex nodes(meshOrder > 1);
+    while (readResultRow(resultFile, row, fileName))
+    {
+        cellList.push_back(nodes.addCell(row, corners, nodeList, &valueList));
+    }
+}
 
-    std::map<std::string, size_t> nodeToIndexMap;
+void SolverBase::convertScalarVolume(const std::string& tempDirPath, Application* app, EntityBase* resultParent,
+    long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, double& globalMinValue, double& globalMaxValue,
+    const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title)
+{
+    const std::string resultFileName = tempDirPath + "\\" + fileStem + ".pos";
     std::list<std::string> nodeList;
     std::list<std::string> valueList;
     std::list<std::vector<size_t>> cellList;
-    size_t cellListSize = 0;
-
-    size_t nodeIndex = 0;
-
-    // Now read the file line by line
-    const int elementsPerRow = 21;
-
-    std::vector<std::string> elements;
-    elements.resize(elementsPerRow);
-
-    bool fileEndReached = false;
-    while (!fileEndReached)
-    {
-        for (int index = 0; index < elementsPerRow; index++)
-        {
-            if (!(resultFile >> elements[index]))
-            {
-                // We have reached the end of the file
-                fileEndReached = true;
-                break;
-            }
-        }
-
-        if (!fileEndReached)
-        {
-            // Now we process the line
-            std::string n1 = elements[2] + " " + elements[3] + " " + elements[4];
-            std::string n2 = elements[5] + " " + elements[6] + " " + elements[7];
-            std::string n3 = elements[8] + " " + elements[9] + " " + elements[10];
-            std::string n4 = elements[11] + " " + elements[12] + " " + elements[13];
-
-            size_t indexN1 = getOrAddNode(n1, elements[17], nodeToIndexMap, nodeList, valueList, nodeIndex, nodeToValueMap);
-            size_t indexN2 = getOrAddNode(n2, elements[18], nodeToIndexMap, nodeList, valueList, nodeIndex, nodeToValueMap);
-            size_t indexN3 = getOrAddNode(n3, elements[19], nodeToIndexMap, nodeList, valueList, nodeIndex, nodeToValueMap);
-            size_t indexN4 = getOrAddNode(n4, elements[20], nodeToIndexMap, nodeList, valueList, nodeIndex, nodeToValueMap);
-
-            std::vector<size_t> cell{ indexN1, indexN2, indexN3, indexN4 };
-            cellList.push_back(cell);
-
-            cellListSize += 6;
-        }
-    }
-
-    resultFile.close();
+    readScalarResultMesh(resultFileName, 4, nodeList, valueList, cellList);
+    const size_t cellListSize = 6 * cellList.size();
 
     if (cellList.empty())
     {
@@ -466,36 +539,7 @@ void SolverBase::findScalarRange(std::list<std::string> &valueList, double &glob
     }
 }
 
-size_t SolverBase::getOrAddNode(const std::string& node, const std::string& value,
-                                          std::map<std::string, size_t> &nodeToIndexMap, std::list<std::string> &nodeList, std::list<std::string> &valueList,
-                                          size_t &nodeIndex, std::map<std::string, std::string>& nodeToValueMap)
-{
-    size_t index = 0;
-
-    if (nodeToIndexMap.count(node) == 0)
-    {
-        index = nodeIndex;
-        nodeIndex++;
-
-        nodeToIndexMap[node] = index;
-
-        nodeList.push_back(node);
-        valueList.push_back(value);
-
-        if (!value.empty())
-        {
-            nodeToValueMap[node] = value;
-        }
-    }
-    else
-    {
-        index = nodeToIndexMap[node];
-    }
-
-    return index;
-}
-
-void SolverBase::storeMesh(int numberNodes, int cellType, std::list<std::string>& nodeList, std::list<std::vector<size_t>>& cellList, size_t& cellListSize, Application* app, EntityBase* resultParent, long long& visualizationMeshID, long long& visualizationMeshVersion)
+void SolverBase::storeMesh(int numberNodes, int cellType, std::list<std::string>& nodeList, std::list<std::vector<size_t>>& cellList, size_t cellListSize, Application* app, EntityBase* resultParent, long long& visualizationMeshID, long long& visualizationMeshVersion)
 {
     // Create the global mesh item if needed
     EntityBinaryData* xcoord = new EntityBinaryData(app->getModelComponent()->createEntityUID(), nullptr, nullptr, nullptr);
@@ -627,85 +671,31 @@ void SolverBase::storeMeshScalarData(size_t numberPoints, size_t numberCells, st
 
 void SolverBase::convertVectorVolume(const std::string& tempDirPath, Application* app, EntityBase* resultParent, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title)
 {
-    // The GetDP table contains corner coordinates and four vector samples per tetrahedron.
-    std::string resultFileName = tempDirPath + "\\" + fileStem + ".pos";
+    const std::string resultFileName = tempDirPath + "\\" + fileStem + ".pos";
     std::ifstream resultFile(resultFileName);
-
-    std::map<std::string, size_t> nodeToIndexMap;
     std::list<std::string> nodeList;
     std::list<std::vector<size_t>> cellList;
     std::list<std::array<double, 3>> vectorList;
     std::list<double> magnitudeList;
-    size_t cellListSize = 0;
 
-    size_t nodeIndex = 0;
-
-    // Now read the file line by line
-    const int elementsPerRow = 29;
-
-    std::vector<std::string> elements;
-    elements.resize(elementsPerRow);
-
-    bool fileEndReached = false;
-    while (!fileEndReached)
+    // GetDP writes four vector samples per linear result tetrahedron.
+    std::vector<std::string> row(29);
+    ResultNodeIndex nodes(meshOrder > 1);
+    while (readResultRow(resultFile, row, resultFileName))
     {
-        for (int index = 0; index < elementsPerRow; index++)
+        cellList.push_back(nodes.addCell(row, 4, nodeList));
+        std::array<double, 3> average{};
+        for (size_t corner = 0; corner < 4; ++corner)
         {
-            if (!(resultFile >> elements[index]))
+            for (size_t axis = 0; axis < average.size(); ++axis)
             {
-                // We have reached the end of the file
-                fileEndReached = true;
-                break;
+                average[axis] += 0.25 * atof(row[17 + 3 * corner + axis].c_str());
             }
         }
-
-        if (!fileEndReached)
-        {
-            // Now we process the line
-            std::string n1 = elements[2] + " " + elements[3] + " " + elements[4];
-            std::string n2 = elements[5] + " " + elements[6] + " " + elements[7];
-            std::string n3 = elements[8] + " " + elements[9] + " " + elements[10];
-            std::string n4 = elements[11] + " " + elements[12] + " " + elements[13];
-
-            size_t indexN1 = getOrAddCellNode(n1, nodeToIndexMap, nodeList, nodeIndex);
-            size_t indexN2 = getOrAddCellNode(n2, nodeToIndexMap, nodeList, nodeIndex);
-            size_t indexN3 = getOrAddCellNode(n3, nodeToIndexMap, nodeList, nodeIndex);
-            size_t indexN4 = getOrAddCellNode(n4, nodeToIndexMap, nodeList, nodeIndex);
-
-            double x1 = atof(elements[17].c_str());
-            double y1 = atof(elements[18].c_str());
-            double z1 = atof(elements[19].c_str());
-
-            double x2 = atof(elements[20].c_str());
-            double y2 = atof(elements[21].c_str());
-            double z2 = atof(elements[22].c_str());
-
-            double x3 = atof(elements[23].c_str());
-            double y3 = atof(elements[24].c_str());
-            double z3 = atof(elements[25].c_str());
-
-            double x4 = atof(elements[26].c_str());
-            double y4 = atof(elements[27].c_str());
-            double z4 = atof(elements[28].c_str());
-
-            double xAverage = 0.25 * (x1 + x2 + x3 + x4);
-            double yAverage = 0.25 * (y1 + y2 + y3 + y4);
-            double zAverage = 0.25 * (z1 + z2 + z3 + z4);
-
-            double magnitude = sqrt(xAverage * xAverage + yAverage * yAverage + zAverage * zAverage);
-
-            const std::array<double, 3> averageVector{ xAverage, yAverage, zAverage };
-
-            std::vector<size_t> cell{ indexN1, indexN2, indexN3, indexN4 };
-            cellList.push_back(cell);
-            vectorList.push_back(averageVector);
-            magnitudeList.push_back(magnitude);
-
-            cellListSize += 6;
-        }
+        vectorList.push_back(average);
+        magnitudeList.push_back(std::hypot(average[0], average[1], average[2]));
     }
-
-    resultFile.close();
+    const size_t cellListSize = 6 * cellList.size();
     if (cellList.empty())
     {
         throw std::string("No vector volume results in ") + resultFileName;
@@ -793,27 +783,6 @@ void SolverBase::convertVectorVolume(const std::string& tempDirPath, Application
     }
 
     vtkFile.close();
-}
-
-size_t SolverBase::getOrAddCellNode(const std::string& node, std::map<std::string, size_t>& nodeToIndexMap, std::list<std::string>& nodeList, size_t& nodeIndex)
-{
-    size_t index = 0;
-
-    if (nodeToIndexMap.count(node) == 0)
-    {
-        index = nodeIndex;
-        nodeIndex++;
-
-        nodeToIndexMap[node] = index;
-
-        nodeList.push_back(node);
-    }
-    else
-    {
-        index = nodeToIndexMap[node];
-    }
-
-    return index;
 }
 
 void SolverBase::storeMeshVectorData(size_t numberPoints, size_t numberCells, const std::list<double>& magnitudeList, const std::list<std::array<double, 3>>& vectorList, Application* app, EntityBase* resultParent, long long& visualizationMeshDataID, long long& visualizationMeshDataVersion)

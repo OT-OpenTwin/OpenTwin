@@ -53,5 +53,5 @@ private:
 	void writePostProcessing(std::ofstream& controlFile);
 	void writePostOperation(std::ofstream& controlFile);
 	void convertPotential(const std::string& tempDirPath, Application* app, EntityBase* solverEntity, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion);
-	void convertSurfacePotentials(const std::string& tempDirPath, std::map<std::string, std::string> &nodeToPotentialMap, Application* app, EntityBase* solverEntity, double globalMinValue, double globalMaxValue);
+	void convertSurfacePotentials(const std::string& tempDirPath, Application* app, EntityBase* solverEntity, double globalMinValue, double globalMaxValue);
 };

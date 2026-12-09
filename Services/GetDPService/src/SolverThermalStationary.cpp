@@ -159,6 +159,7 @@ void SolverThermalStationary::writeInputFile(std::ofstream& controlFile, Applica
 	controlFile << std::setprecision(std::numeric_limits<double>::max_digits10);
 	// The weak form includes one factor of the length scale in conductivity[].
 	// Divide by its square to recover the physical heat flux in W/m^2.
+	controlFile << "resultDepth = " << meshOrder << ";\n";
 	controlFile << "meshUnitArea = " << metersPerMeshUnit * metersPerMeshUnit << ";\n\n";
 	controlFile << "Group {\n";
 	for (const auto& volume : conductivityByVolume)
@@ -190,7 +191,10 @@ void SolverThermalStationary::writeInputFile(std::ofstream& controlFile, Applica
 	for (const auto& source : powerByVolume)
 	{
 		// The integral over the body must equal its prescribed total power.
-		controlFile << "  heatDensity[Body" << source.first << "] = " << source.second << " / GetVolume[];\n";
+		controlFile << "  heatDensity[Body" << source.first << "] = " << source.second << " / ";
+		if (meshOrder == 3) controlFile << "$bodyVolume" << source.first;
+		else controlFile << "GetVolume[]";
+		controlFile << ";\n";
 	}
 
 	controlFile << "}\n\nConstraint {\n  { Name Temperature; Type Assign; Case {\n";
@@ -212,6 +216,7 @@ Integration {
   { Name GaussVolume; Case { { Type Gauss; Case {
     { GeoElement Tetrahedron; NumberOfPoints 4; }
     { GeoElement Tetrahedron2; NumberOfPoints 15; }
+    { GeoElement Tetrahedron3; NumberOfPoints 29; }
   } } } }
 }
 
@@ -243,13 +248,24 @@ Formulation {
 Resolution {
   { Name ThermalStationary;
     System { { Name ThermalSystem; NameOfFormulation HeatConduction; } }
-    Operation { Generate[ThermalSystem]; Solve[ThermalSystem]; SaveSolution[ThermalSystem]; }
+    Operation {
+)getdp";
+	if (meshOrder == 3 && !powerByVolume.empty())
+	{
+		// GetVolume[] does not handle third-order tetrahedra in GetDP 3.5.
+		controlFile << "      InitSolution[ThermalSystem]; PostOperation[ComputeVolumes];\n";
+	}
+	controlFile << R"getdp(      Generate[ThermalSystem]; Solve[ThermalSystem]; SaveSolution[ThermalSystem];
+    }
   }
 }
 
 PostProcessing {
   { Name ThermalResults; NameOfFormulation HeatConduction;
     Quantity {
+      { Name bodyVolume; Value {
+        Integral { [1]; In Sources; Jacobian Volume; Integration GaussVolume; }
+      } }
       { Name temperature; Value { Local { [ {t} ]; In Domain; Jacobian Volume; } } }
       { Name heatFlowDensity; Value {
         Local { [ -conductivity[] * {d t} / meshUnitArea ]; In Domain; Jacobian Volume; }
@@ -261,12 +277,22 @@ PostProcessing {
 PostOperation {
   { Name Map; NameOfPostProcessing ThermalResults;
     Operation {
-      Print[temperature, OnElementsOf Domain, Format Table, File "temperature.pos"];
-      Print[heatFlowDensity, OnElementsOf Domain, Format Table, File "heat-flow-density.pos"];
+      Print[temperature, OnElementsOf Domain, Depth resultDepth, Format Table, File "temperature.pos"];
+      Print[heatFlowDensity, OnElementsOf Domain, Depth resultDepth, Format Table, File "heat-flow-density.pos"];
     }
   }
 }
 )getdp";
+	if (meshOrder == 3 && !powerByVolume.empty())
+	{
+		controlFile << "PostOperation { { Name ComputeVolumes; NameOfPostProcessing ThermalResults; Operation {\n";
+		for (const auto& source : powerByVolume)
+		{
+			controlFile << "  Print[bodyVolume[Body" << source.first << "], OnRegion Body" << source.first
+				<< ", Format Table, StoreInVariable $bodyVolume" << source.first << "];\n";
+		}
+		controlFile << "} } }\n";
+	}
 	if (!controlFile)
 	{
 		throw std::string("Unable to write the stationary thermal GetDP input file.");
@@ -281,12 +307,11 @@ std::string SolverThermalStationary::runSolver(const std::string& tempDirPath, o
 
 void SolverThermalStationary::convertResults(const std::string& tempDirPath, Application* app, EntityBase* resultParent)
 {
-	std::map<std::string, std::string> temperatureByNode;
 	long long meshID = -1;
 	long long meshVersion = -1;
 	double minimumTemperature = 0.0;
 	double maximumTemperature = 0.0;
-	convertScalarVolume(tempDirPath, temperatureByNode, app, resultParent, meshID, meshVersion,
+	convertScalarVolume(tempDirPath, app, resultParent, meshID, meshVersion,
 		minimumTemperature, maximumTemperature, "temperature", "Temperature/Volume", temperatureUnit, "Temperature");
 	convertVectorVolume(tempDirPath, app, resultParent, meshID, meshVersion,
 		"heat-flow-density", "Heat Flow Density", "W/m^2", "Heat Flow Density");

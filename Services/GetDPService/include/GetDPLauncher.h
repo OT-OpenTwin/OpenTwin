@@ -49,6 +49,7 @@ public:
 
 private:
 	std::string extractMesh(EntityBase* solverEntity, const std::string& tempDirPath, ot::UID & meshDataID, std::string& currentMeshDataName);
+	int readMeshElementOrder(const std::string& meshFileName);
 	void readGroupsFromMesh(const std::string& meshFileName, std::map<std::string, size_t>& groupNameToIdMap);
 	std::string getProblemType(EntityBase* solverEntity);
 	std::string readOutputFile(const std::string &fileName);

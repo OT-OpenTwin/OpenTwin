@@ -388,6 +388,7 @@ void SolverElectrostatics::writeIntegration(std::ofstream& controlFile)
         "                   { GeoElement Triangle2;     NumberOfPoints   6; }\n"
         "                   { GeoElement Quadrangle2;   NumberOfPoints   7; }\n"
         "                   { GeoElement Tetrahedron2;  NumberOfPoints  15; }\n"
+        "                   { GeoElement Tetrahedron3;  NumberOfPoints  29; }\n"
         "                   { GeoElement Hexahedron2;   NumberOfPoints  34; }\n"
         "                   { GeoElement Prism2;        NumberOfPoints  21; } }\n"
         "           }\n"
@@ -476,8 +477,8 @@ void SolverElectrostatics::writePostOperation(std::ofstream& controlFile)
         "PostOperation { \n"
         "  { Name Map; NameOfPostProcessing EleSta_v; \n"
         "     Operation { \n"
-        "       Print[v, OnElementsOf DomainCC_Ele, Format Table, File \"potential.pos\"]; \n"
-        "       Print[e, OnElementsOf DomainCC_Ele, Format Table, File \"efield.pos\"]; \n";
+        "       Print[v, OnElementsOf DomainCC_Ele, Depth " << meshOrder << ", Format Table, File \"potential.pos\"]; \n"
+        "       Print[e, OnElementsOf DomainCC_Ele, Depth " << meshOrder << ", Format Table, File \"efield.pos\"]; \n";
 
     for (auto item : groupNameToIdMap)
     {
@@ -485,7 +486,7 @@ void SolverElectrostatics::writePostOperation(std::ofstream& controlFile)
         if (item.first[0] == '#')
         {
             controlFile <<
-                "       Print[v, OnElementsOf Region[{" << item.second << "}], Format Table, File \"potential#" << item.second << ".pos\"]; \n";
+                "       Print[v, OnGrid Region[{" << item.second << "}], Depth " << meshOrder << ", Format Table, File \"potential#" << item.second << ".pos\"]; \n";
         }
     }
 
@@ -497,17 +498,16 @@ void SolverElectrostatics::writePostOperation(std::ofstream& controlFile)
 
 void SolverElectrostatics::convertPotential(const std::string& tempDirPath, Application* app, EntityBase* solverEntity, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion)
 {
-    std::map<std::string, std::string> nodeToPotentialMap;
     double globalMinValue = 0.0, globalMaxValue = 0.0;
 
-    convertScalarVolume(tempDirPath, nodeToPotentialMap, app, solverEntity, globalVisualizationMeshID, globalVisualizationMeshVersion, globalMinValue, globalMaxValue, "potential", "Potential/Volume", "V", "Electrostatic potential");
-    convertSurfacePotentials(tempDirPath, nodeToPotentialMap, app, solverEntity, globalMinValue, globalMaxValue);
+    convertScalarVolume(tempDirPath, app, solverEntity, globalVisualizationMeshID, globalVisualizationMeshVersion, globalMinValue, globalMaxValue, "potential", "Potential/Volume", "V", "Electrostatic potential");
+    convertSurfacePotentials(tempDirPath, app, solverEntity, globalMinValue, globalMaxValue);
 }
 
 
 
 
-void SolverElectrostatics::convertSurfacePotentials(const std::string& tempDirPath, std::map<std::string, std::string> &nodeToPotentialMap, Application* app, EntityBase* solverEntity, double globalMinValue, double globalMaxValue)
+void SolverElectrostatics::convertSurfacePotentials(const std::string& tempDirPath, Application* app, EntityBase* solverEntity, double globalMinValue, double globalMaxValue)
 {
     for (auto item : groupNameToIdMap)
     {
@@ -515,61 +515,12 @@ void SolverElectrostatics::convertSurfacePotentials(const std::string& tempDirPa
         if (item.first[0] == '#')
         {
             std::string potentialFileName = tempDirPath + "\\potential#" + std::to_string(item.second) + ".pos";
-            std::ifstream potentialFile(potentialFileName);
-
-            std::map<std::string, size_t> nodeToIndexMap;
             std::list<std::string> nodeList;
             std::list<std::string> potentialList;
             std::list<std::vector<size_t>> cellList;
-            size_t cellListSize = 0;
-
-            const int elementsPerRow = 17;
-
-            std::vector<std::string> elements;
-            elements.resize(elementsPerRow);
-
-            size_t nodeIndex = 0;
-
-            bool fileEndReached = false;
-            while (!fileEndReached)
-            {
-                for (int index = 0; index < elementsPerRow; index++)
-                {
-                    if (!(potentialFile >> elements[index]))
-                    {
-                        // We have reached the end of the file
-                        fileEndReached = true;
-                        break;
-                    }
-                }
-
-                if (!fileEndReached)
-                {
-                    // Now we process the line
-                    std::string n1 = elements[2] + " " + elements[3] + " " + elements[4];
-                    std::string n2 = elements[5] + " " + elements[6] + " " + elements[7];
-                    std::string n3 = elements[8] + " " + elements[9] + " " + elements[10];
-
-                    size_t indexN1 = getOrAddNode(n1, "", nodeToIndexMap, nodeList, potentialList, nodeIndex, nodeToPotentialMap);
-                    size_t indexN2 = getOrAddNode(n2, "", nodeToIndexMap, nodeList, potentialList, nodeIndex, nodeToPotentialMap);
-                    size_t indexN3 = getOrAddNode(n3, "", nodeToIndexMap, nodeList, potentialList, nodeIndex, nodeToPotentialMap);
-
-                    std::vector<size_t> cell{ indexN1, indexN2, indexN3 };
-                    cellList.push_back(cell);
-
-                    cellListSize += 5;
-                }
-            }
-
-            potentialFile.close();
-
-            // Now we extract the potential data for the surface
-            potentialList.clear();
-
-            for (auto node : nodeList)
-            {
-                potentialList.push_back(nodeToPotentialMap[node]);
-            }
+            readScalarResultMesh(potentialFileName, 3, nodeList, potentialList, cellList);
+            if (cellList.empty()) continue;
+            const size_t cellListSize = 5 * cellList.size();
 
             // Create the surface mesh item if needed
             long long visualizationMeshID = -1;
@@ -640,9 +591,9 @@ void SolverElectrostatics::convertSurfacePotentials(const std::string& tempDirPa
             vtkFile << "SCALARS scalars float 1" << std::endl;
             vtkFile << "LOOKUP_TABLE default" << std::endl;
 
-            for (auto node : nodeList)
+            for (const auto& value : potentialList)
             {
-                vtkFile << nodeToPotentialMap[node] << std::endl;
+                vtkFile << value << std::endl;
             }
         }
     }

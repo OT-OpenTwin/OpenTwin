@@ -43,6 +43,7 @@
 #include <iostream>
 #include <fstream>
 #include <sstream>
+#include <locale>
 #include <direct.h>
 
 
@@ -119,7 +120,7 @@ std::string GetDPLauncher::startSolver(std::string &logFileText, const std::stri
 		std::string controlFileName = tempDirPath + "\\model.pro";
 		std::ofstream controlFile(controlFileName);
 		
-		solver->setData(solverEntity, meshDataName, meshItemInfo, entityProperties, groupNameToIdMap, materialProperties);
+		solver->setData(solverEntity, meshDataName, meshItemInfo, entityProperties, groupNameToIdMap, materialProperties, readMeshElementOrder(meshFileName));
 		solver->writeInputFile(controlFile, application);
 		controlFile.close();
 
@@ -193,6 +194,76 @@ void GetDPLauncher::readMaterialProperties(std::map<std::string, EntityPropertie
 	{
 		materialProperties[entity.getEntityName()] = entityProperties[entity.getEntityID()];
 	}
+}
+
+int GetDPLauncher::readMeshElementOrder(const std::string& meshFileName)
+{
+	std::ifstream meshFile(meshFileName);
+	std::string line;
+	double version = 0.0;
+	int binary = 0;
+	while (std::getline(meshFile, line))
+	{
+		if (line == "$MeshFormat")
+		{
+			std::getline(meshFile, line);
+			std::istringstream format(line);
+			format.imbue(std::locale::classic());
+			format >> version >> binary;
+		}
+		else if (line == "$Elements")
+		{
+			break;
+		}
+	}
+
+	if (line != "$Elements" || version < 2.0 || binary != 0)
+	{
+		throw std::string("Unable to read the element order from the Gmsh mesh.");
+	}
+
+	int order = 0;
+	std::getline(meshFile, line);
+	if (version < 4.0)
+	{
+		while (std::getline(meshFile, line) && line != "$EndElements")
+		{
+			size_t elementTag = 0;
+			int elementType = 0;
+			std::istringstream(line) >> elementTag >> elementType;
+			if (elementType == 29) return 3;
+			if (elementType == 11) order = 2;
+			if (elementType == 4 && order == 0) order = 1;
+		}
+	}
+	else
+	{
+		// In MSH 4.x, the element type is shared by all elements in a block.
+		size_t blockCount = 0;
+		std::istringstream(line) >> blockCount;
+		for (size_t block = 0; block < blockCount && std::getline(meshFile, line); ++block)
+		{
+			int entityTag = 0, dimension = 0, elementType = 0;
+			size_t elementCount = 0;
+			std::istringstream blockHeader(line);
+			if (version < 4.1) blockHeader >> entityTag >> dimension;
+			else blockHeader >> dimension >> entityTag;
+			if (!(blockHeader >> elementType >> elementCount)) break;
+			if (dimension == 3 && elementCount != 0)
+			{
+				if (elementType == 29) return 3;
+				if (elementType == 11) order = 2;
+				if (elementType == 4 && order == 0) order = 1;
+			}
+			for (size_t element = 0; element < elementCount && std::getline(meshFile, line); ++element) {}
+		}
+	}
+
+	if (order == 0)
+	{
+		throw std::string("No supported tetrahedra found in the Gmsh mesh.");
+	}
+	return order;
 }
 
 void GetDPLauncher::readGroupsFromMesh(const std::string& meshFileName, std::map<std::string, size_t>& groupNameToIdMap)
