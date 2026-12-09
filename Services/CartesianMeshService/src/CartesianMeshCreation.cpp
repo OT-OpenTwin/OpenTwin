@@ -50,7 +50,6 @@
 #include <chrono>
 #include <thread>	
 #include <limits>
-#include <set>
 
 #include "OTCommunication/Msg.h"
 #include "OTCommunication/ActionTypes.h"
@@ -253,7 +252,8 @@ void CartesianMeshCreation::updateMesh(Application *app, EntityBase *meshEntity,
 		inputDependencyList.sort();
 		inputDependencyList.unique();
 
-		if (!meshNeedsUpdating(meshEntity, inputDependencyList))
+		const std::string updateReason = getMeshUpdateReason(meshEntity, inputDependencyList);
+		if (updateReason.empty())
 		{
 			// Nothing to do here. Stop the meshing process
 			displayMessage("____________________________________________________________\n\nThe mesh is already up-to-date.\n\n");
@@ -267,7 +267,7 @@ void CartesianMeshCreation::updateMesh(Application *app, EntityBase *meshEntity,
 
 		// Start the actual meshing process
 		displayMessage("____________________________________________________________\n\n"
-					   "Cartesian mesh generation started.\n\n");
+					   "Cartesian mesh generation started.\n" + updateReason + "\n\n");
 
 		// The mesh needs to be updated, so we delete the old mesh first.
 		deleteMesh();
@@ -670,13 +670,13 @@ std::string CartesianMeshCreation::readMaterialInformation(const std::list<Entit
 	{
 		EntityMaterial *material = dynamic_cast<EntityMaterial *>(ot::EntityAPI::readEntityFromEntityIDandVersion(info.getEntityID(), info.getEntityVersion()));
 
-		inputDependencyList.push_back(std::pair<ot::UID, ot::UID>(material->getEntityID(), material->getEntityStorageVersion()));
-
 		if (material == nullptr)
 		{
 			error = "ERROR: Material " + info.getEntityName() + " does not exist.\n\n";
 			return error;
 		}
+
+		inputDependencyList.emplace_back(material->getEntityID(), material->getEntityStorageVersion());
 
 		EntityPropertiesSelection *materialType = dynamic_cast<EntityPropertiesSelection*>(material->getProperties().getProperty("Material type"));
 
@@ -2651,27 +2651,46 @@ void CartesianMeshCreation::determine2DFill(std::list<EntityGeometry *> &geometr
 
 }
 
-bool CartesianMeshCreation::meshNeedsUpdating(EntityBase* mesh, const std::list<std::pair<ot::UID, ot::UID>>& currentInputDependencyList)
+namespace
+{
+	std::string describeMeshDependency(ot::UID id, const std::string& name)
+	{
+		const std::string idLabel = "entity ID " + std::to_string(id);
+		return name.empty() ? idLabel : name + " (" + idLabel + ")";
+	}
+
+}
+
+std::string CartesianMeshCreation::getMeshUpdateReason(EntityBase* mesh, const std::list<std::pair<ot::UID, ot::UID>>& currentInputDependencyList)
 {
 	// First, we need to check whether the new check has delivered the same dependencies as the ones which are already stored.
 	std::list<std::pair<ot::UID, ot::UID>> previousInputDependencyList;
 	mesh->getInputDependency(previousInputDependencyList);
 
-	if (currentInputDependencyList.size() != previousInputDependencyList.size()) return true; // The number of dependencies is different -> mesh needs to be updated
-
-	// Now we have the same count of dependencies in both lists. We just need to check if all entires from one list are also contained in the other list.
-	std::set<std::pair<ot::UID, ot::UID>> currentInputDependencySet;
-	for (auto entity : currentInputDependencyList)
+	if (previousInputDependencyList.empty())
 	{
-		currentInputDependencySet.emplace(entity);
+		return "No previous mesh input dependencies are recorded.";
+	}
+	if (currentInputDependencyList.size() != previousInputDependencyList.size())
+	{
+		return "Mesh input count changed from " + std::to_string(previousInputDependencyList.size()) +
+			" to " + std::to_string(currentInputDependencyList.size()) + ".";
 	}
 
-	for (auto entity : previousInputDependencyList)
+	const std::map<ot::UID, ot::UID> currentVersions(currentInputDependencyList.begin(), currentInputDependencyList.end());
+	for (const auto& [id, oldVersion] : previousInputDependencyList)
 	{
-		if (currentInputDependencySet.find(entity) == currentInputDependencySet.end())
+		auto current = currentVersions.find(id);
+		if (current == currentVersions.end())
 		{
-			// This item is not present in the list. Therefore the lists are not identical and need to be updated
-			return true;
+			return "Previous mesh input is no longer used: " + describeMeshDependency(id, "") + ".";
+		}
+		if (current->second != oldVersion)
+		{
+			ot::EntityInformation info;
+			ot::ModelServiceAPI::getEntityInformation(id, info);
+			return "Mesh input changed: " + describeMeshDependency(id, info.getEntityName()) +
+				", version " + std::to_string(oldVersion) + " -> " + std::to_string(current->second) + ".";
 		}
 	}
 
@@ -2693,21 +2712,22 @@ bool CartesianMeshCreation::meshNeedsUpdating(EntityBase* mesh, const std::list<
 
 	for (auto entity : entityInfo)
 	{
-		if (entity.getEntityID() == ot::invalidUID)
+		const ot::UID id = entity.getEntityID();
+		if (id == ot::invalidUID || entity.getEntityVersion() == ot::invalidUID)
 		{
-			// The entity is not longer available
-			return false;
+			return "Mesh output is missing: " + describeMeshDependency(id, entity.getEntityName()) + ".";
 		}
 
-		if (outputEntityMap[entity.getEntityID()] != entity.getEntityVersion())
+		const ot::UID oldVersion = outputEntityMap.at(id);
+		if (oldVersion != entity.getEntityVersion())
 		{
-			// The version of the output entity has changed or the output entity is no longer present
-			return true;
+			return "Mesh output changed: " + describeMeshDependency(id, entity.getEntityName()) +
+				", version " + std::to_string(oldVersion) + " -> " + std::to_string(entity.getEntityVersion()) + ".";
 		}
 	}
 
 	// The input are unchanged and all output dependencies are still there, no update necessary
-	return false;
+	return {};
 }
 
 void CartesianMeshCreation::addToOutputDependencies(const std::list<ot::UID>& entityIDList, const std::list<ot::UID>& entityVersionList, std::list<std::pair<ot::UID, ot::UID>>& outputDependencyList)

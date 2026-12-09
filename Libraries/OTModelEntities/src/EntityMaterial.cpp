@@ -65,7 +65,11 @@ void EntityMaterial::readSpecificDataFromDataBase(const bsoncxx::document::view 
 	// We read the parent class information first 
 	EntityBase::readSpecificDataFromDataBase(doc_view, entityMap);
 
-	// Here we can load any special information about the material
+	if (getProperties().getProperty("Mass density", "Electromagnetic") == nullptr)
+	{
+		createMassDensityProperty();
+		getProperties().forceResetUpdateForAllProperties();
+	}
 
 	resetModified();
 }
@@ -104,9 +108,25 @@ void EntityMaterial::createProperties(void)
 	EntityPropertiesDouble::createProperty("Electromagnetic", "Permittivity (relative)", 1.0, "Material Types", getProperties());
 	EntityPropertiesDouble::createProperty("Electromagnetic", "Permeability (relative)", 1.0, "Material Types", getProperties());
 	EntityPropertiesDouble::createProperty("Electromagnetic", "Conductivity", 0.0, "Material Types", getProperties());
-
+	createMassDensityProperty();
 
 	getProperties().forceResetUpdateForAllProperties();
+}
+
+void EntityMaterial::createMassDensityProperty(void)
+{
+	auto* density = EntityPropertiesDouble::createProperty("Electromagnetic", "Mass density", 0.0, "Material Types", getProperties());
+	density->setMin(0.0);
+	density->setSuffix("kg/m^3");
+
+	const auto* materialType = dynamic_cast<const EntityPropertiesSelection*>(getProperties().getProperty("Material type"));
+	density->setVisible(materialType == nullptr || materialType->getValue() != "PEC");
+}
+
+double EntityMaterial::getMassDensity(void) const
+{
+	const auto* density = dynamic_cast<const EntityPropertiesDouble*>(getProperties().getProperty("Mass density", "Electromagnetic"));
+	return density != nullptr ? density->getValue() : 0.0;
 }
 
 bool EntityMaterial::updateFromProperties(void)
@@ -124,6 +144,7 @@ bool EntityMaterial::updateFromProperties(void)
 	EntityPropertiesDouble *permittivity = dynamic_cast<EntityPropertiesDouble*>(getProperties().getProperty("Permittivity (relative)"));
 	EntityPropertiesDouble *permeability = dynamic_cast<EntityPropertiesDouble*>(getProperties().getProperty("Permeability (relative)"));
 	EntityPropertiesDouble *conductivity = dynamic_cast<EntityPropertiesDouble*>(getProperties().getProperty("Conductivity"));
+	EntityPropertiesDouble *density = dynamic_cast<EntityPropertiesDouble*>(getProperties().getProperty("Mass density", "Electromagnetic"));
 
 	if (materialType != nullptr)
 	{
@@ -141,6 +162,7 @@ bool EntityMaterial::updateFromProperties(void)
 				if (permittivity != nullptr) permittivity->setVisible(true);
 				if (permeability != nullptr) permeability->setVisible(true);
 				if (conductivity != nullptr) conductivity->setVisible(true);
+				if (density != nullptr) density->setVisible(true);
 			}
 			else if(materialType->getValue() == "PEC")
 			{
@@ -153,6 +175,7 @@ bool EntityMaterial::updateFromProperties(void)
 				if (permittivity != nullptr) permittivity->setVisible(false);
 				if (permeability != nullptr) permeability->setVisible(false);
 				if (conductivity != nullptr) conductivity->setVisible(false);
+				if (density != nullptr) density->setVisible(false);
 			}
 			else
 			{
@@ -161,11 +184,7 @@ bool EntityMaterial::updateFromProperties(void)
 		}
 	}
 
-	if (materialType != nullptr) materialType->resetNeedsUpdate(); // This will be used for the simulation only, no action necessary here.
-	if (meshPriority != nullptr) meshPriority->resetNeedsUpdate(); // This will be used for the simulation only, no action necessary here.
-	if (permittivity != nullptr) permittivity->resetNeedsUpdate(); // This will be used for the simulation only, no action necessary here.
-	if (permeability != nullptr) permeability->resetNeedsUpdate(); // This will be used for the simulation only, no action necessary here.
-	if (conductivity != nullptr) conductivity->resetNeedsUpdate(); // This will be used for the simulation only, no action necessary here.
+	getProperties().forceResetUpdateForAllProperties();
 
 	return updatePropertiesGrid; // Notify, whether property grid update is necessary
 }

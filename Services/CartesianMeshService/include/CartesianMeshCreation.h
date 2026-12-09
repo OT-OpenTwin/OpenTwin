@@ -309,7 +309,7 @@ private:
 	void calcDsigmaW(double *matrix, long long nu, long long nv, long long nw, long long mu, long long mv, long long mw, double *meshLinesU, double *meshLinesV, EntityGeometry **meshFill);
 	void addMatrixPlot(EntityResultBase::tResultType resultType, const std::string &plotName, EntityCartesianVector *matrix, EntityMeshCartesianData *mesh, std::list<EntityBase *> &entityList, std::map<ot::UID,bool> &topologyEntityForceVisible);
 	void copyGeometryEntities(std::list<EntityGeometry*>& geometryEntities, std::list<EntityBase*>& entityList, const std::string &meshName);
-	bool meshNeedsUpdating(EntityBase* mesh, const std::list<std::pair<ot::UID, ot::UID>>& currentInputDependencyList);
+	std::string getMeshUpdateReason(EntityBase* mesh, const std::list<std::pair<ot::UID, ot::UID>>& currentInputDependencyList);
 	void addToOutputDependencies(const std::list<ot::UID>& entityIDList, const std::list<ot::UID>& entityVersionList, std::list<std::pair<ot::UID, ot::UID>>& outputDependencyList);
 
 	enum lockType {ANY_OPERATION, MODEL_CHANGE};

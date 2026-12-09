@@ -1552,7 +1552,8 @@ void FDTDSolver::addGeometry(std::stringstream& runCommand)
 			double mue     = permeability != nullptr ? permeability->getValue() : 1.0;
 			double kappa   = conductivity != nullptr ? conductivity->getValue() : 0.0;
 
-			runCommand << openEMSMaterialName << " = CSX.AddMaterial(\"" << openEMSMaterialName << "\", epsilon=" << epsilon << ", mue=" << mue << ", kappa=" << kappa << ", sigma=0.0)\n";
+			runCommand << openEMSMaterialName << " = CSX.AddMaterial(\"" << openEMSMaterialName << "\", epsilon=" << epsilon << ", mue=" << mue
+			           << ", kappa=" << kappa << ", sigma=0.0, density=" << materialEntity->getMassDensity() << ")\n";
 		}
 		else
 		{
@@ -1621,6 +1622,7 @@ void FDTDSolver::addBackgroundMaterial(std::stringstream& runCommand)
 	double epsilon       = 1.0;
 	double mue           = 1.0;
 	double kappa         = 0.0;
+	double density       = 0.0;
 
 	if (backgroundMode != nullptr)
 	{
@@ -1658,6 +1660,7 @@ void FDTDSolver::addBackgroundMaterial(std::stringstream& runCommand)
 					epsilon = permittivity != nullptr ? permittivity->getValue() : 1.0;
 					mue     = permeability != nullptr ? permeability->getValue() : 1.0;
 					kappa   = conductivity != nullptr ? conductivity->getValue() : 0.0;
+					density = materialEntity->getMassDensity();
 				}
 			}
 			else
@@ -1673,7 +1676,8 @@ void FDTDSolver::addBackgroundMaterial(std::stringstream& runCommand)
 	}
 	else
 	{
-		runCommand << "background = CSX.AddMaterial(\"background\", epsilon=" << epsilon << ", mue=" << mue << ", kappa=" << kappa << ", sigma=0.0)\n";
+		runCommand << "background = CSX.AddMaterial(\"background\", epsilon=" << epsilon << ", mue=" << mue
+		           << ", kappa=" << kappa << ", sigma=0.0, density=" << density << ")\n";
 	}
 
 	runCommand << "background.AddBox(start = [" << xLines.front() << ", " << yLines.front() << ", " << zLines.front() << "], "
