@@ -21,8 +21,10 @@
 #include "OTCADEntities/EntityGeometry.h"
 
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <ElSLib.hxx>
 #include <gp.hxx>
 #include <gp_Cylinder.hxx>
+#include <gp_Sphere.hxx>
 
 #include <algorithm>
 #include <cmath>
@@ -70,4 +72,50 @@ TEST(CartesianMeshService, PartialCylinderUsesTransverseCenterAndTrimmedExtrema)
 	EXPECT_TRUE(hasLine(2, 6.0));
 	EXPECT_FALSE(hasLine(2, 7.5));
 	EXPECT_TRUE(hasLine(2, 9.0));
+}
+
+TEST(CartesianMeshService, PartialSphereUsesCenterAndTrimmedExtrema)
+{
+	const gp_Sphere sphere(gp_Ax3(gp_Pnt(4.0, 5.0, 6.0), gp::DZ(), gp::DX()), 2.0);
+	const double uMin = 0.2, uMax = 2.0;
+	const double vMin = 0.3, vMax = 1.1;
+	EntityGeometry geometry(0, nullptr, nullptr, nullptr);
+	geometry.setName("Partial sphere");
+	geometry.setBrep(BRepBuilderAPI_MakeFace(sphere, uMin, uMax, vMin, vMax).Face());
+
+	EntityFacetData* facets = geometry.getFacets();
+	auto& nodes = facets->getNodeVector();
+	const gp_Pnt corners[] = {
+		ElSLib::Value(uMin, vMin, sphere),
+		ElSLib::Value(uMax, vMin, sphere),
+		ElSLib::Value(uMin, vMax, sphere)
+	};
+	for (const gp_Pnt& corner : corners)
+		nodes.emplace_back().setCoords(corner.X(), corner.Y(), corner.Z());
+	facets->getTriangleList().emplace_back(0, 1, 2, 0);
+
+	EntityMeshCartesian mesh(0, nullptr, nullptr, nullptr);
+	MeshLineCalculator calculator;
+	calculator.setMesh(&mesh);
+	calculator.setMeshEntities({ &geometry });
+	calculator.setMaximumEdgeLength(0.37);
+	calculator.setStepsAlongDiagonal(1.0);
+	calculator.setMaximumMeshRatio(100.0);
+	calculator.updateMeshLines();
+
+	const auto hasLine = [&calculator](int direction, double position)
+	{
+		const auto& lines = calculator.getMeshLines(direction);
+		return std::any_of(lines.begin(), lines.end(), [position](double coord) { return std::abs(coord - position) < 1e-8; });
+	};
+
+	EXPECT_TRUE(hasLine(0, corners[1].X()));
+	EXPECT_TRUE(hasLine(0, 4.0));
+	EXPECT_TRUE(hasLine(0, corners[0].X()));
+	EXPECT_TRUE(hasLine(1, 5.0));
+	EXPECT_TRUE(hasLine(1, corners[2].Y()));
+	EXPECT_TRUE(hasLine(1, 5.0 + 2.0 * std::cos(vMin)));
+	EXPECT_TRUE(hasLine(2, 6.0));
+	EXPECT_TRUE(hasLine(2, corners[0].Z()));
+	EXPECT_TRUE(hasLine(2, corners[2].Z()));
 }

@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include "CartesianMeshMaterial.h"
 #include "ProblemType.h"
 
@@ -47,6 +48,7 @@
 #include <gp_Lin.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pln.hxx>
+#include <gp_Sphere.hxx>
 
 void MeshLineCalculator::updateMeshLines()
 {
@@ -355,6 +357,7 @@ void MeshLineCalculator::appendFixPlanesFromBrep(const TopoDS_Shape& brep, int d
 		const GeomAbs_SurfaceType surfaceType = surface.GetType();
 		std::array<double, 3> locations;
 		int locationCount = 0;
+		std::optional<double> center;
 
 		switch (surfaceType)
 		{
@@ -374,6 +377,19 @@ void MeshLineCalculator::appendFixPlanesFromBrep(const TopoDS_Shape& brep, int d
 				&& !axis.IsParallel(gp::DZ(), angularTolerance))
 				continue;
 
+			if (!axis.IsParallel(gp_Dir(vx, vy, vz), angularTolerance))
+				center = cylinder.Location().Coord(direction + 1);
+			break;
+		}
+		case GeomAbs_Sphere:
+			center = surface.Sphere().Location().Coord(direction + 1);
+			break;
+		default:
+			continue;
+		}
+
+		if (surfaceType != GeomAbs_Plane)
+		{
 			// Use the bounds of the trimmed face, including extrema between tessellation nodes.
 			Bnd_Box box;
 			BRepBndLib::AddOptimal(face, box, false, false);
@@ -386,16 +402,8 @@ void MeshLineCalculator::appendFixPlanesFromBrep(const TopoDS_Shape& brep, int d
 			if (upper != lower)
 				locations[locationCount++] = upper;
 
-			if (!axis.IsParallel(gp_Dir(vx, vy, vz), angularTolerance))
-			{
-				const double center = cylinder.Location().Coord(direction + 1);
-				if (center != lower && center != upper)
-					locations[locationCount++] = center;
-			}
-			break;
-		}
-		default:
-			continue;
+			if (center && *center != lower && *center != upper)
+				locations[locationCount++] = *center;
 		}
 
 		GProp_GProps properties;
