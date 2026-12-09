@@ -23,6 +23,7 @@
 #include "ResultManager.h"
 
 #include "OTServiceFoundation/ModelComponent.h"
+#include "OTServiceFoundation/UiComponent.h"
 
 #include "OTModelEntities/EntitySolver.h"
 #include "OTModelEntities/EntityMeshCartesian.h"
@@ -32,7 +33,9 @@
 #include "OTModelEntities/EntityBinaryData.h"
 #include "OTModelEntities/EntityInformation.h"
 #include "OTModelEntities/EntityResultVtkComplex.h"
+#include "OTModelEntities/EntityResultVtkScalar.h"
 #include "OTModelEntities/EntityResultVtkTime.h"
+#include "OTModelEntities/EntityVisVtkScalarVolume.h"
 #include "OTModelEntities/EntityVisVtkVectorVolumeComplex.h"
 #include "OTModelEntities/EntityVisVtkVectorVolumeTime.h"
 #include "OTModelEntities/DataBase.h"
@@ -305,17 +308,17 @@ bool FDTDSolver::getFieldTypeAndUnit(EntityFieldDump* fieldDump, std::string& fi
 	}
 	else if (typeProperty->getValue() == "Local SAR (Frequency Domain)")
 	{
-		fieldType = "SAR";
+		fieldType = "SAR-local";
 		unit = "W/kg";
 	}
 	else if (typeProperty->getValue() == "1 g Averaged SAR (Frequency Domain)")
 	{
-		fieldType = "SAR-1g";
+		fieldType = "SAR_1g";
 		unit = "W/kg";
 	}
 	else if (typeProperty->getValue() == "10 g Averaged SAR (Frequency Domain)")
 	{
-		fieldType = "SAR-10g";
+		fieldType = "SAR_10g";
 		unit = "W/kg";
 	}
 	else if (typeProperty->getValue() == "SAR Raw Data (Frequency Domain)")
@@ -2726,22 +2729,38 @@ void FDTDSolver::convertAndStoreTimeDomainDump(const std::string& resultFolder, 
 
 void FDTDSolver::convertAndStoreFrequencyDomainDump(const std::string& resultFolder, const std::string &resultName, const std::string& fieldType, const std::string& postfix, const std::string& unit, EntityFieldDump *fieldDump)
 {
-	// Search for files of the form resultName_f=20000.000_abs.vtr
+	if (fieldType == "SAR-Raw")
+	{
+		return;
+	}
+
+	const bool isScalarSar = fieldType == "SAR-local" || fieldType == "SAR_1g" || fieldType == "SAR_10g";
 
 	auto escape_regex = [](const std::string& s) {
 		return std::regex_replace(s, std::regex(R"([.^$|()\\[*+?{\]])"), R"(\$&)");
 	};
 
+	const std::string escapedName = escape_regex(toLower(resultName));
+	const std::regex pattern("^" + escapedName + (isScalarSar ? R"(_f=([^_]+)\.vtr$)" : R"(_[^_]+_abs\.vtr$)"));
+
 	for (const auto& entry : std::filesystem::directory_iterator(tempDirPath + "\\" + resultFolder)) {
 		if (entry.is_regular_file()) {
-			std::string name = toLower(entry.path().filename().string());
+			const std::string name = toLower(entry.path().filename().string());
+			std::smatch match;
 
-			std::string pattern_str = "^" + escape_regex(toLower(resultName)) + R"(_[^_]+_abs\.vtr$)";
-			std::regex pattern(pattern_str);
-
-			if (std::regex_match(name, pattern))
+			if (std::regex_match(name, match, pattern))
 			{
-				std::string fullPath = entry.path().string();
+				const std::string fullPath = entry.path().string();
+				if (isScalarSar)
+				{
+					double frequency = 0.0;
+					if (toDouble(match[1].str(), frequency))
+					{
+						const std::string frequencyLabel = doubleToString(frequency / entityUnits->getScaleToSIFrequency());
+						convertAndStoreScalarFrequencyDomainDump(fullPath, resultName + "(f=" + frequencyLabel + ")" + postfix, fieldType, unit, frequency);
+					}
+					continue;
+				}
 
 				// remove "_abs.vtr" (8 characters)
 				std::string base = fullPath.substr(0, fullPath.size() - 8);
@@ -2757,6 +2776,34 @@ void FDTDSolver::convertAndStoreFrequencyDomainDump(const std::string& resultFol
 			}
 		}
 	}
+}
+
+void FDTDSolver::convertAndStoreScalarFrequencyDomainDump(const std::string& fileName, const std::string& resultName, const std::string& fieldType, const std::string& unit, double frequency)
+{
+	const std::vector<char> fileData = readFile(fileName);
+	if (fileData.size() <= 1)
+	{
+		application->getUiComponent()->displayMessage("ERROR: Cannot read SAR result file: " + fileName + "\n");
+		return;
+	}
+
+	auto* modelComponent = application->getModelComponent();
+	EntityResultVtkScalar vtkResult(modelComponent->createEntityUID(), nullptr, nullptr, nullptr);
+	// readFile appends a terminator. Store the original VTK bytes.
+	vtkResult.setData(fileData.data(), fileData.size() - 1);
+	vtkResult.setScalarInfo(fieldType, frequency, 1.0 / entityUnits->getScaleToSIDimension());
+	vtkResult.storeToDataBase();
+
+	EntityVisVtkScalarVolume topology(modelComponent->createEntityUID(), nullptr, nullptr, nullptr);
+	topology.setName(solverEntity->getName() + "/Results/3D Results/" + resultName);
+	topology.setTreeItemEditable(true);
+	topology.setInitiallyHidden(true);
+	topology.setSource(vtkResult.getEntityID(), vtkResult.getEntityStorageVersion());
+	topology.setUnit(unit);
+	topology.storeToDataBase();
+
+	modelComponent->addNewTopologyEntity(topology.getEntityID(), topology.getEntityStorageVersion(), false);
+	modelComponent->addNewDataEntity(vtkResult.getEntityID(), vtkResult.getEntityStorageVersion(), topology.getEntityID());
 }
 
 void FDTDSolver::convertAndStoreSingleFrequencyDomainDump(const std::string& absFileName, const std::string& argFileName, const std::string& normFileName, const std::string &fieldType, const std::string& postfix, const std::string &unit, EntityFieldDump* fieldDump)
