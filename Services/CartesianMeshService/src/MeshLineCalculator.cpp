@@ -38,6 +38,7 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
+#include <BRepTopAdaptor_FClass2d.hxx>
 #include <Bnd_Box.hxx>
 #include <GeomAbs_CurveType.hxx>
 #include <GeomAbs_SurfaceType.hxx>
@@ -49,6 +50,7 @@
 #include <gp_Dir.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Sphere.hxx>
+#include <gp_Torus.hxx>
 
 void MeshLineCalculator::updateMeshLines()
 {
@@ -355,9 +357,10 @@ void MeshLineCalculator::appendFixPlanesFromBrep(const TopoDS_Shape& brep, int d
 		const TopoDS_Face& face = TopoDS::Face(faces(i));
 		const BRepAdaptor_Surface surface(face);
 		const GeomAbs_SurfaceType surfaceType = surface.GetType();
-		std::array<double, 3> locations;
+		std::array<double, 5> locations;
 		int locationCount = 0;
 		std::optional<double> center;
+		const gp_Dir gridDirection(vx, vy, vz);
 
 		switch (surfaceType)
 		{
@@ -369,16 +372,17 @@ void MeshLineCalculator::appendFixPlanesFromBrep(const TopoDS_Shape& brep, int d
 			break;
 		}
 		case GeomAbs_Cylinder:
+		case GeomAbs_Torus:
 		{
-			const gp_Cylinder cylinder = surface.Cylinder();
-			const gp_Dir axis = cylinder.Axis().Direction();
+			const gp_Ax1 axis = surfaceType == GeomAbs_Cylinder ? surface.Cylinder().Axis() : surface.Torus().Axis();
+			const gp_Dir axisDirection = axis.Direction();
 			const double angularTolerance = Precision::Angular();
-			if (!axis.IsParallel(gp::DX(), angularTolerance) && !axis.IsParallel(gp::DY(), angularTolerance)
-				&& !axis.IsParallel(gp::DZ(), angularTolerance))
+			if (!axisDirection.IsParallel(gp::DX(), angularTolerance) && !axisDirection.IsParallel(gp::DY(), angularTolerance)
+				&& !axisDirection.IsParallel(gp::DZ(), angularTolerance))
 				continue;
 
-			if (!axis.IsParallel(gp_Dir(vx, vy, vz), angularTolerance))
-				center = cylinder.Location().Coord(direction + 1);
+			if (!axisDirection.IsParallel(gridDirection, angularTolerance))
+				center = axis.Location().Coord(direction + 1);
 			break;
 		}
 		case GeomAbs_Sphere:
@@ -390,9 +394,52 @@ void MeshLineCalculator::appendFixPlanesFromBrep(const TopoDS_Shape& brep, int d
 
 		if (surfaceType != GeomAbs_Plane)
 		{
-			// Use the bounds of the trimmed face, including extrema between tessellation nodes.
 			Bnd_Box box;
-			BRepBndLib::AddOptimal(face, box, false, false);
+			if (surfaceType == GeomAbs_Torus)
+			{
+				// The torus bounds come from the trimming edges and the stationary
+				// points of the relevant coordinate on the surface.
+				TopTools_IndexedMapOfShape edges;
+				TopExp::MapShapes(face, TopAbs_EDGE, edges);
+				for (Standard_Integer edge = 1; edge <= edges.Extent(); ++edge)
+					BRepBndLib::AddOptimal(edges(edge), box, false, false);
+
+				const BRepTopAdaptor_FClass2d classifier(face, Precision::PConfusion());
+				const auto addStationaryPoint = [&](double u, double v, bool inner)
+				{
+					const TopAbs_State state = classifier.Perform(gp_Pnt2d(u, v));
+					if (state == TopAbs_IN || state == TopAbs_ON)
+					{
+						const gp_Pnt point = surface.Value(u, v);
+						box.Add(point);
+						if (inner)
+							locations[locationCount++] = point.Coord(direction + 1);
+					}
+				};
+
+				if (center)
+				{
+					const gp_Ax3 position = surface.Torus().Position();
+					const double u = std::atan2(gridDirection.Dot(position.YDirection()), gridDirection.Dot(position.XDirection()));
+					for (double oppositeU : { u, u + M_PI })
+					{
+						addStationaryPoint(oppositeU, 0.0, false);
+						addStationaryPoint(oppositeU, M_PI, true);
+					}
+				}
+				else
+				{
+					// An axial extremum is constant along its entire U circle.
+					// If that circle crosses the trim, its value is already in the edge bounds.
+					const double u = (surface.FirstUParameter() + surface.LastUParameter()) / 2.0;
+					addStationaryPoint(u, M_PI / 2.0, false);
+					addStationaryPoint(u, 3.0 * M_PI / 2.0, false);
+				}
+			}
+			else
+			{
+				BRepBndLib::AddOptimal(face, box, false, false);
+			}
 			if (box.IsVoid() || box.IsOpen())
 				continue;
 
@@ -404,6 +451,7 @@ void MeshLineCalculator::appendFixPlanesFromBrep(const TopoDS_Shape& brep, int d
 
 			if (center && *center != lower && *center != upper)
 				locations[locationCount++] = *center;
+
 		}
 
 		GProp_GProps properties;
@@ -414,9 +462,12 @@ void MeshLineCalculator::appendFixPlanesFromBrep(const TopoDS_Shape& brep, int d
 			if (surfaceType == GeomAbs_Plane)
 				locations[locationCount++] = properties.CentreOfMass().Coord(direction + 1);
 
-			for (int location = 0; location < locationCount; ++location)
+			const auto end = locations.begin() + locationCount;
+			std::sort(locations.begin(), end);
+			const auto uniqueEnd = std::unique(locations.begin(), end);
+			for (auto location = locations.begin(); location != uniqueEnd; ++location)
 			{
-				fixPlanes.push_back({ locations[location], area, meshPriority });
+				fixPlanes.push_back({ *location, area, meshPriority });
 			}
 		}
 	}
