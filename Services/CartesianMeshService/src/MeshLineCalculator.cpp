@@ -41,6 +41,9 @@
 #include <GeomAbs_CurveType.hxx>
 #include <GeomAbs_SurfaceType.hxx>
 #include <GProp_GProps.hxx>
+#include <Precision.hxx>
+#include <gp.hxx>
+#include <gp_Cylinder.hxx>
 #include <gp_Lin.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pln.hxx>
@@ -82,10 +85,14 @@ void MeshLineCalculator::updateMeshLines()
 	// Now we detect all edges of the PEC geometric objects which need refinement
 	determineEdgeRefinments(baseStepWidth);
 
-	// Next, we determine the stepwidth profile from the objects bounding boxes
-	std::vector<MeshLineCalculatorStepRange> densityRangesX = determineDensityRanges(0, meshBoundingBox.getXmin(), meshBoundingBox.getXmax(), baseStepWidth);
-	std::vector<MeshLineCalculatorStepRange> densityRangesY = determineDensityRanges(1, meshBoundingBox.getYmin(), meshBoundingBox.getYmax(), baseStepWidth);
-	std::vector<MeshLineCalculatorStepRange> densityRangesZ = determineDensityRanges(2, meshBoundingBox.getZmin(), meshBoundingBox.getZmax(), baseStepWidth);
+	// A partial cylinder can place a fix plane outside the box of the tessellated geometry.
+	// Cover those planes with the background step width as well.
+	std::vector<MeshLineCalculatorStepRange> densityRangesX = determineDensityRanges(0,
+		std::min(meshBoundingBox.getXmin(), finalFixPlanesX.front().coord), std::max(meshBoundingBox.getXmax(), finalFixPlanesX.back().coord), baseStepWidth);
+	std::vector<MeshLineCalculatorStepRange> densityRangesY = determineDensityRanges(1,
+		std::min(meshBoundingBox.getYmin(), finalFixPlanesY.front().coord), std::max(meshBoundingBox.getYmax(), finalFixPlanesY.back().coord), baseStepWidth);
+	std::vector<MeshLineCalculatorStepRange> densityRangesZ = determineDensityRanges(2,
+		std::min(meshBoundingBox.getZmin(), finalFixPlanesZ.front().coord), std::max(meshBoundingBox.getZmax(), finalFixPlanesZ.back().coord), baseStepWidth);
 
 	// Now we calculate the actual mesh line distribution based on the fix planes and the density profiles
 	std::vector<double> meshLinesX = determineMeshLines(finalFixPlanesX, densityRangesX);
@@ -234,16 +241,6 @@ std::list<MeshLineCalculatorWeightedPoint> MeshLineCalculator::determineFixPlane
 {
 	std::list<MeshLineCalculatorWeightedPoint> weightedFixpointList;
 
-	// Add the min and the max coordinates with maximum Priority
-	MeshLineCalculatorWeightedPoint point;
-	point.area = 1.0;
-	point.coord = min;
-	point.priority = DBL_MAX;
-	weightedFixpointList.push_back(point);
-
-	point.coord = max;
-	weightedFixpointList.push_back(point);
-	
 	for (auto currentMeshEntity : meshEntities)
 	{
 		EntityGeometry* geometryEntity = dynamic_cast<EntityGeometry*>(currentMeshEntity);
@@ -307,6 +304,14 @@ std::list<MeshLineCalculatorWeightedPoint> MeshLineCalculator::determineFixPlane
 		}
 	);
 
+	// CAD fix planes can extend beyond the bounds computed from the triangles.
+	if (!weightedFixpointList.empty())
+	{
+		min = std::min(min, weightedFixpointList.front().coord);
+		max = std::max(max, weightedFixpointList.back().coord);
+	}
+	weightedFixpointList.push_front({ min, 1.0, DBL_MAX });
+	weightedFixpointList.push_back({ max, 1.0, DBL_MAX });
 	return weightedFixpointList;
 }
 
@@ -347,20 +352,64 @@ void MeshLineCalculator::appendFixPlanesFromBrep(const TopoDS_Shape& brep, int d
 	{
 		const TopoDS_Face& face = TopoDS::Face(faces(i));
 		const BRepAdaptor_Surface surface(face);
-		if (surface.GetType() != GeomAbs_Plane)
-			continue;
+		const GeomAbs_SurfaceType surfaceType = surface.GetType();
+		std::array<double, 3> locations;
+		int locationCount = 0;
 
-		const gp_Dir normal = surface.Plane().Axis().Direction();
-		if (!isParallelOrAntiparallel(normal.X(), normal.Y(), normal.Z(), vx, vy, vz, angleToleranceDeg))
+		switch (surfaceType)
+		{
+		case GeomAbs_Plane:
+		{
+			const gp_Dir normal = surface.Plane().Axis().Direction();
+			if (!isParallelOrAntiparallel(normal.X(), normal.Y(), normal.Z(), vx, vy, vz, angleToleranceDeg))
+				continue;
+			break;
+		}
+		case GeomAbs_Cylinder:
+		{
+			const gp_Cylinder cylinder = surface.Cylinder();
+			const gp_Dir axis = cylinder.Axis().Direction();
+			const double angularTolerance = Precision::Angular();
+			if (!axis.IsParallel(gp::DX(), angularTolerance) && !axis.IsParallel(gp::DY(), angularTolerance)
+				&& !axis.IsParallel(gp::DZ(), angularTolerance))
+				continue;
+
+			// Use the bounds of the trimmed face, including extrema between tessellation nodes.
+			Bnd_Box box;
+			BRepBndLib::AddOptimal(face, box, false, false);
+			if (box.IsVoid() || box.IsOpen())
+				continue;
+
+			const double lower = box.CornerMin().Coord(direction + 1);
+			const double upper = box.CornerMax().Coord(direction + 1);
+			locations[locationCount++] = lower;
+			if (upper != lower)
+				locations[locationCount++] = upper;
+
+			if (!axis.IsParallel(gp_Dir(vx, vy, vz), angularTolerance))
+			{
+				const double center = cylinder.Location().Coord(direction + 1);
+				if (center != lower && center != upper)
+					locations[locationCount++] = center;
+			}
+			break;
+		}
+		default:
 			continue;
+		}
 
 		GProp_GProps properties;
 		BRepGProp::SurfaceProperties(face, properties);
 		const double area = properties.Mass();
 		if (area > 0.0 && std::isfinite(area))
 		{
-			const double location = properties.CentreOfMass().Coord(direction + 1);
-			fixPlanes.push_back({ location, area, meshPriority });
+			if (surfaceType == GeomAbs_Plane)
+				locations[locationCount++] = properties.CentreOfMass().Coord(direction + 1);
+
+			for (int location = 0; location < locationCount; ++location)
+			{
+				fixPlanes.push_back({ locations[location], area, meshPriority });
+			}
 		}
 	}
 }

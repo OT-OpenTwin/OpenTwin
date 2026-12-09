@@ -17,10 +17,57 @@
 // limitations under the License.
 // @otlicense-end
 
-#include <iostream>
+#include "MeshLineCalculator.h"
+#include "OTCADEntities/EntityGeometry.h"
+
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <gp.hxx>
+#include <gp_Cylinder.hxx>
+
+#include <algorithm>
+#include <cmath>
 #include "gtest/gtest.h"
 
-TEST(CartesianMeshService, TestName) {
-  EXPECT_EQ(1, 1);
-  EXPECT_TRUE(true);
+TEST(CartesianMeshService, PartialCylinderUsesTransverseCenterAndTrimmedExtrema)
+{
+	const gp_Cylinder cylinder(gp_Ax3(gp_Pnt(4.0, 5.0, 6.0), gp::DZ(), gp::DX()), 2.0);
+	const double startAngle = 0.2;
+	const double endAngle = 2.0;
+	EntityGeometry geometry(0, nullptr, nullptr, nullptr);
+	geometry.setName("Partial cylinder");
+	geometry.setBrep(BRepBuilderAPI_MakeFace(cylinder, startAngle, endAngle, 0.0, 3.0).Face());
+
+	// Deliberately omit the Y maximum between the tessellation nodes.
+	EntityFacetData* facets = geometry.getFacets();
+	auto& nodes = facets->getNodeVector();
+	nodes.resize(3);
+	nodes[0].setCoords(4.0 + 2.0 * std::cos(startAngle), 5.0 + 2.0 * std::sin(startAngle), 6.0);
+	nodes[1].setCoords(4.0 + 2.0 * std::cos(endAngle), 5.0 + 2.0 * std::sin(endAngle), 6.0);
+	nodes[2].setCoords(nodes[0].getCoord(0), nodes[0].getCoord(1), 9.0);
+	facets->getTriangleList().emplace_back(0, 1, 2, 0);
+
+	EntityMeshCartesian mesh(0, nullptr, nullptr, nullptr);
+	MeshLineCalculator calculator;
+	calculator.setMesh(&mesh);
+	calculator.setMeshEntities({ &geometry });
+	calculator.setMaximumEdgeLength(0.37);
+	calculator.setStepsAlongDiagonal(1.0);
+	calculator.setMaximumMeshRatio(100.0);
+	calculator.updateMeshLines();
+
+	const auto hasLine = [&calculator](int direction, double position)
+	{
+		const auto& lines = calculator.getMeshLines(direction);
+		return std::any_of(lines.begin(), lines.end(), [position](double coord) { return std::abs(coord - position) < 1e-8; });
+	};
+
+	EXPECT_TRUE(hasLine(0, 4.0));
+	EXPECT_TRUE(hasLine(0, 4.0 + 2.0 * std::cos(endAngle)));
+	EXPECT_TRUE(hasLine(0, 4.0 + 2.0 * std::cos(startAngle)));
+	EXPECT_TRUE(hasLine(1, 5.0));
+	EXPECT_TRUE(hasLine(1, 5.0 + 2.0 * std::sin(startAngle)));
+	EXPECT_TRUE(hasLine(1, 7.0));
+	EXPECT_TRUE(hasLine(2, 6.0));
+	EXPECT_FALSE(hasLine(2, 7.5));
+	EXPECT_TRUE(hasLine(2, 9.0));
 }
