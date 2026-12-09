@@ -68,7 +68,7 @@ void EntityUnits::TurnToSITemperature(double & value, std::string& formerUnit)
 	auto entity = dynamic_cast<EntityPropertiesSelection*>(getProperties().getProperty(unitNameTemperature));
 	assert(entity != nullptr);
 	formerUnit = entity->getValue();
-	if (formerUnit == "Celsius" || formerUnit == "C")
+	if (formerUnit == "degC" || formerUnit == "Celsius" || formerUnit == "C")
 	{
 		value += 273.15;
 	}
@@ -76,9 +76,9 @@ void EntityUnits::TurnToSITemperature(double & value, std::string& formerUnit)
 	{
 		return;
 	}
-	else if (formerUnit == "Fahrenheit" || formerUnit == "F")
+	else if (formerUnit == "degF" || formerUnit == "Fahrenheit" || formerUnit == "F")
 	{
-		value = (value - 32) * (5 / 9) + 273.15;
+		value = (value - 32.0) * (5.0 / 9.0) + 273.15;
 	}
 }
 

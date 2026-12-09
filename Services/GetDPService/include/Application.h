@@ -57,6 +57,9 @@ public:
 	void addSolver(void);
 	void runSolver(void);
 	void definePotential(void);
+	void defineHeatSource();
+	void defineFixedTemperature();
+	void defineBodyProperty(const std::string& name, double defaultValue, const std::string& unit, const std::string& changeDescription);
 
 	void solverThread(std::list<ot::EntityInformation> solverInfo, std::list<ot::EntityInformation> meshInfo, std::map<std::string, EntityBase *> solverMap);
 	void runSingleSolver(ot::EntityInformation &solver, std::list<ot::EntityInformation> &meshInfo, EntityBase *solverEntity);

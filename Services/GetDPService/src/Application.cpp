@@ -76,10 +76,14 @@ void Application::uiConnected(ot::components::UiComponent * _ui)
 	_ui->addMenuButton("GetDP", "Solver", "Run Solver", "Run Solver", modelWrite, "RunSolver", "Default");
 
 	_ui->addMenuButton("GetDP", "Sources", "Define Electrostatic Potential", "Define Electrostatic Potential", modelWrite, "DefinePotential", "Default");
+	_ui->addMenuButton("GetDP", "Sources", "Define Heat Source", "Define Heat Source", modelWrite, "DefinePotential", "Default");
+	_ui->addMenuButton("GetDP", "Sources", "Define Fixed Temperature", "Define Fixed Temperature", modelWrite, "DefinePotential", "Default");
 
 	connectToolBarButton("GetDP:Solver:Create Solver", this, &Application::addSolver);
 	connectToolBarButton("GetDP:Solver:Run Solver", this, &Application::runSolver);
 	connectToolBarButton("GetDP:Sources:Define Electrostatic Potential", this, &Application::definePotential);
+	connectToolBarButton("GetDP:Sources:Define Heat Source", this, &Application::defineHeatSource);
+	connectToolBarButton("GetDP:Sources:Define Fixed Temperature", this, &Application::defineFixedTemperature);
 
 	modelSelectionChanged();
 
@@ -109,6 +113,21 @@ void Application::modelSelectionChanged()
 
 void Application::definePotential(void)
 {
+	defineBodyProperty("Electrostatic Potential", 0.0, "", "Added electrostatic potential definitions");
+}
+
+void Application::defineHeatSource()
+{
+	defineBodyProperty("Heat Source", 0.0, "W", "Added heat source definitions");
+}
+
+void Application::defineFixedTemperature()
+{
+	defineBodyProperty("Fixed Temperature", 0.0, "", "Added fixed temperature definitions");
+}
+
+void Application::defineBodyProperty(const std::string& name, double defaultValue, const std::string& unit, const std::string& changeDescription)
+{
 	// Get the list of all geometry entities from the model service
 	std::list<ot::EntityInformation> selectedGeometryEntities, selectedTetMeshEntities;
 	ot::ModelServiceAPI::getSelectedEntityInformation(selectedGeometryEntities, "EntityGeometry");
@@ -121,7 +140,8 @@ void Application::definePotential(void)
 
 	// Create a property object with the new properties and get it as JSON string
 	EntityProperties properties;
-	EntityPropertiesDouble::createProperty("Solver", "Electrostatic Potential", 0.0, "GetDP", properties);
+	auto* property = EntityPropertiesDouble::createProperty("Solver", name, defaultValue, "GetDP", properties);
+	if (!unit.empty()) property->setSuffix(unit);
 	properties.setAllPropertiesNonProtected();
 
 	ot::PropertyGridCfg cfg;
@@ -130,7 +150,7 @@ void Application::definePotential(void)
 	// Set the message to the model service
 	ot::ModelServiceAPI::addPropertiesToEntities(updateEntities, cfg);
 
-	ot::ModelServiceAPI::modelChangeOperationCompleted("Added electrostatic potential definitions");
+	ot::ModelServiceAPI::modelChangeOperationCompleted(changeDescription);
 }
 
 void Application::addSolver(void) {

@@ -71,6 +71,12 @@ void EntityMaterial::readSpecificDataFromDataBase(const bsoncxx::document::view 
 		getProperties().forceResetUpdateForAllProperties();
 	}
 
+	if (getProperties().getProperty("Thermal Conductivity", "Thermal") == nullptr)
+	{
+		createThermalConductivityProperty();
+		getProperties().forceResetUpdateForAllProperties();
+	}
+
 	resetModified();
 }
 
@@ -109,6 +115,7 @@ void EntityMaterial::createProperties(void)
 	EntityPropertiesDouble::createProperty("Electromagnetic", "Permeability (relative)", 1.0, "Material Types", getProperties());
 	EntityPropertiesDouble::createProperty("Electromagnetic", "Conductivity", 0.0, "Material Types", getProperties());
 	createMassDensityProperty();
+	createThermalConductivityProperty();
 
 	getProperties().forceResetUpdateForAllProperties();
 }
@@ -121,6 +128,13 @@ void EntityMaterial::createMassDensityProperty(void)
 
 	const auto* materialType = dynamic_cast<const EntityPropertiesSelection*>(getProperties().getProperty("Material type"));
 	density->setVisible(materialType == nullptr || materialType->getValue() != "PEC");
+}
+
+void EntityMaterial::createThermalConductivityProperty()
+{
+	auto* conductivity = EntityPropertiesDouble::createProperty("Thermal", "Thermal Conductivity", 0.0, "Material Types", getProperties());
+	conductivity->setMin(0.0);
+	conductivity->setSuffix("W/(m K)");
 }
 
 double EntityMaterial::getMassDensity(void) const

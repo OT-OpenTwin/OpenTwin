@@ -21,6 +21,7 @@
 #include "OTModelEntities/EntitySolverGetDP.h"
 
 #include <bsoncxx/builder/basic/array.hpp>
+#include <algorithm>
 
 static EntityFactoryRegistrar<EntitySolverGetDP> registrar("EntitySolverGetDP");
 
@@ -35,19 +36,16 @@ EntitySolverGetDP::~EntitySolverGetDP()
 void EntitySolverGetDP::createProperties(std::string& _meshFolderName, ot::UID& _meshFolderID, std::string& _meshName, ot::UID& _meshID)
 {
 	getProperties().createProperty(new EntityPropertiesEntityList("Mesh", _meshFolderName, _meshFolderID, _meshName, _meshID), "General");
-	EntityPropertiesSelection::createProperty("General", "Problem type", { "Electrostatics" }, "Electrostatics", "GetDPSolver", getProperties());
+	EntityPropertiesSelection::createProperty("General", "Problem type", { "Electrostatics", ThermalStationary }, "Electrostatics", "GetDPSolver", getProperties());
 
 	// Create the electrostatics properties
 	EntityPropertiesDouble::createProperty("Electrostatics", "Boundary potential", 0, "GetDPSolver", getProperties());
-
-
+	createThermalProperties();
 
 	// Add a debug switch
 	EntityPropertiesBoolean::createProperty("Specials", "Debug", false, "GetDPSolver", getProperties());
 
-	// Configure the visibility
-	updateFromProperties();
-
+	setModified();
 	getProperties().forceResetUpdateForAllProperties();
 }
 
@@ -72,9 +70,43 @@ bool EntitySolverGetDP::updateFromProperties(void)
 
 	boundaryPotential->setVisible(boundaryPotentialVisible);
 
+	EntityPropertiesBase* boundaryTemperature = getProperties().getProperty("Boundary Temperature", ThermalStationary);
+	const bool thermalVisible = problemType->getValue() == ThermalStationary;
+	if (thermalVisible != boundaryTemperature->getVisible()) updatePropertiesGrid = true;
+	boundaryTemperature->setVisible(thermalVisible);
+
 	getProperties().forceResetUpdateForAllProperties();
 
 	return updatePropertiesGrid;
+}
+
+void EntitySolverGetDP::readSpecificDataFromDataBase(const bsoncxx::document::view& docView, std::map<ot::UID, EntityBase*>& entityMap)
+{
+	EntitySolver::readSpecificDataFromDataBase(docView, entityMap);
+
+	auto* problemType = dynamic_cast<EntityPropertiesSelection*>(getProperties().getProperty("Problem type", "General"));
+	if (problemType != nullptr)
+	{
+		const auto options = problemType->getOptionStrings();
+		if (std::find(options.begin(), options.end(), ThermalStationary) == options.end())
+		{
+			problemType->addOption(ThermalStationary);
+		}
+	}
+	getProperties().deleteProperty("Meters per mesh unit", ThermalStationary);
+	if (getProperties().getProperty("Boundary Temperature", ThermalStationary) == nullptr)
+	{
+		createThermalProperties();
+	}
+	getProperties().forceResetUpdateForAllProperties();
+}
+
+void EntitySolverGetDP::createThermalProperties()
+{
+	auto* boundaryTemperature = EntityPropertiesDouble::createProperty(ThermalStationary, "Boundary Temperature", 0.0, "GetDPSolver", getProperties());
+	const auto* problemType = dynamic_cast<const EntityPropertiesSelection*>(getProperties().getProperty("Problem type", "General"));
+	boundaryTemperature->setToolTip("Fixed temperature at the outer mesh boundary, in the project temperature unit.");
+	boundaryTemperature->setVisible(problemType != nullptr && problemType->getValue() == ThermalStationary);
 }
 
 void EntitySolverGetDP::fillContextMenu(const ot::MenuRequestData* _requestData, ot::MenuCfg& _menuCfg)

@@ -23,6 +23,7 @@
 #include "Application.h"
 #include "SolverBase.h"
 #include "SolverElectrostatics.h"
+#include "SolverThermalStationary.h"
 
 #include "OTSystem/OperatingSystem.h"
 
@@ -30,6 +31,7 @@
 #include "OTModelEntities/EntityAPI.h"
 #include "OTModelEntities/EntityMeshTet.h"
 #include "OTModelEntities/EntityMeshTetData.h"
+#include "OTModelEntities/EntitySolverGetDP.h"
 #include "OTModelEntities/EntityBinaryData.h"
 
 #include "OTServiceFoundation/ModelComponent.h"
@@ -95,6 +97,10 @@ std::string GetDPLauncher::startSolver(std::string &logFileText, const std::stri
 	if (problemType == "Electrostatics")
 	{
 		solver = new SolverElectrostatics();
+	}
+	else if (problemType == EntitySolverGetDP::ThermalStationary)
+	{
+		solver = new SolverThermalStationary();
 	}
 	else
 	{

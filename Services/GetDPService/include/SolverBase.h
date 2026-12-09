@@ -64,6 +64,12 @@ public:
 	void runSolverExe(const std::string& inputFileName, const std::string& solvTarget, const std::string& postTarget, const std::string& workingDirectory, ot::components::UiComponent* uiComponent);
 
 protected:
+	void convertScalarVolume(const std::string& tempDirPath, std::map<std::string, std::string> &nodeToValueMap, Application* app, EntityBase* resultParent, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, double &globalMinValue, double &globalMaxValue, const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title);
+	void findScalarRange(std::list<std::string>& valueList, double& globalMinValue, double& globalMaxValue);
+	size_t getOrAddNode(const std::string& node, const std::string& value, std::map<std::string, size_t>& nodeToIndexMap, std::list<std::string>& nodeList, std::list<std::string>& valueList, size_t& nodeIndex, std::map<std::string, std::string>& nodeToValueMap);
+	void storeMesh(int numberNodes, int cellType, std::list<std::string>& nodeList, std::list<std::vector<size_t>>& cellList, size_t& cellListSize, Application* app, EntityBase* resultParent, long long& visualizationMeshID, long long& visualizationMeshVersion);
+	void storeMeshScalarData(size_t numberPoints, size_t numberCells, std::list<std::string>& valueList, Application* app, EntityBase* resultParent, long long& visualizationMeshDataID, long long& visualizationMeshDataVersion);
+
 	bool runExecutableAndWaitForCompletion(std::string commandLine, std::string workingDirectory, ot::components::UiComponent* uiComponent);
 	bool isPECMaterial(const std::string& materialName);
 	void readFromPipe(HANDLE g_hChildStd_OUT_Rd, ot::components::UiComponent* uiComponent);

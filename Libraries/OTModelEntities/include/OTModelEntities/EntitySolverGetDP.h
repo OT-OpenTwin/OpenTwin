@@ -28,6 +28,8 @@
 class __declspec(dllexport) EntitySolverGetDP : public EntitySolver
 {
 public:
+	static constexpr const char* ThermalStationary = "Stationary Thermal";
+
 	EntitySolverGetDP() : EntitySolverGetDP(0, nullptr, nullptr, nullptr) {};
 	EntitySolverGetDP(ot::UID ID, EntityBase *parent, EntityObserver *obs, ModelState *ms);
 	virtual ~EntitySolverGetDP();
@@ -44,5 +46,7 @@ protected:
 	virtual int getSchemaVersion(void) override  { return 1; } ;
 
 private:
+	void readSpecificDataFromDataBase(const bsoncxx::document::view& docView, std::map<ot::UID, EntityBase*>& entityMap) override;
+	void createThermalProperties();
 };
 

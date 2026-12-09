@@ -30,6 +30,7 @@ TEST(EntityMaterialTest, LoadingLegacyMaterialDoesNotMarkItModified)
 	EntityMaterial legacy;
 	legacy.createProperties();
 	ASSERT_TRUE(legacy.getProperties().deleteProperty("Mass density", "Electromagnetic"));
+	ASSERT_TRUE(legacy.getProperties().deleteProperty("Thermal Conductivity", "Thermal"));
 	auto stored = bsoncxx::builder::basic::make_document(
 		kvp("SchemaVersion_EntityMaterial", 1),
 		kvp("EntityID", 10LL),
@@ -44,6 +45,9 @@ TEST(EntityMaterialTest, LoadingLegacyMaterialDoesNotMarkItModified)
 	material.restoreFromDataBase(nullptr, nullptr, nullptr, stored.view(), entities);
 
 	EXPECT_NE(material.getProperties().getProperty("Mass density", "Electromagnetic"), nullptr);
+	const auto* conductivity = dynamic_cast<const EntityPropertiesDouble*>(material.getProperties().getProperty("Thermal Conductivity", "Thermal"));
+	ASSERT_NE(conductivity, nullptr);
+	EXPECT_DOUBLE_EQ(conductivity->getValue(), 0.0);
 	EXPECT_FALSE(material.getModified());
 }
 
