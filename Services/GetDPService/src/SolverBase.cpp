@@ -24,10 +24,12 @@
 #include "OTModelEntities/EntityResultUnstructuredMesh.h"
 #include "OTModelEntities/EntityResultUnstructuredMeshData.h"
 #include "OTModelEntities/EntityVisUnstructuredScalarVolume.h"
+#include "OTModelEntities/EntityVisUnstructuredVectorVolume.h"
 #include "OTServiceFoundation/ModelComponent.h"
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <limits>
 
 #undef min
@@ -617,6 +619,259 @@ void SolverBase::storeMeshScalarData(size_t numberPoints, size_t numberCells, st
     app->getModelComponent()->addNewDataEntity(visualizationMeshData->getEntityID(), visualizationMeshData->getEntityStorageVersion(), resultParent->getEntityID());
 
     visualizationMeshDataID      = visualizationMeshData->getEntityID();
+    visualizationMeshDataVersion = visualizationMeshData->getEntityStorageVersion();
+
+    delete visualizationMeshData;
+    visualizationMeshData = nullptr;
+}
+
+void SolverBase::convertVectorVolume(const std::string& tempDirPath, Application* app, EntityBase* resultParent, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title)
+{
+    // The GetDP table contains corner coordinates and four vector samples per tetrahedron.
+    std::string resultFileName = tempDirPath + "\\" + fileStem + ".pos";
+    std::ifstream resultFile(resultFileName);
+
+    std::map<std::string, size_t> nodeToIndexMap;
+    std::list<std::string> nodeList;
+    std::list<std::vector<size_t>> cellList;
+    std::list<std::array<double, 3>> vectorList;
+    std::list<double> magnitudeList;
+    size_t cellListSize = 0;
+
+    size_t nodeIndex = 0;
+
+    // Now read the file line by line
+    const int elementsPerRow = 29;
+
+    std::vector<std::string> elements;
+    elements.resize(elementsPerRow);
+
+    bool fileEndReached = false;
+    while (!fileEndReached)
+    {
+        for (int index = 0; index < elementsPerRow; index++)
+        {
+            if (!(resultFile >> elements[index]))
+            {
+                // We have reached the end of the file
+                fileEndReached = true;
+                break;
+            }
+        }
+
+        if (!fileEndReached)
+        {
+            // Now we process the line
+            std::string n1 = elements[2] + " " + elements[3] + " " + elements[4];
+            std::string n2 = elements[5] + " " + elements[6] + " " + elements[7];
+            std::string n3 = elements[8] + " " + elements[9] + " " + elements[10];
+            std::string n4 = elements[11] + " " + elements[12] + " " + elements[13];
+
+            size_t indexN1 = getOrAddCellNode(n1, nodeToIndexMap, nodeList, nodeIndex);
+            size_t indexN2 = getOrAddCellNode(n2, nodeToIndexMap, nodeList, nodeIndex);
+            size_t indexN3 = getOrAddCellNode(n3, nodeToIndexMap, nodeList, nodeIndex);
+            size_t indexN4 = getOrAddCellNode(n4, nodeToIndexMap, nodeList, nodeIndex);
+
+            double x1 = atof(elements[17].c_str());
+            double y1 = atof(elements[18].c_str());
+            double z1 = atof(elements[19].c_str());
+
+            double x2 = atof(elements[20].c_str());
+            double y2 = atof(elements[21].c_str());
+            double z2 = atof(elements[22].c_str());
+
+            double x3 = atof(elements[23].c_str());
+            double y3 = atof(elements[24].c_str());
+            double z3 = atof(elements[25].c_str());
+
+            double x4 = atof(elements[26].c_str());
+            double y4 = atof(elements[27].c_str());
+            double z4 = atof(elements[28].c_str());
+
+            double xAverage = 0.25 * (x1 + x2 + x3 + x4);
+            double yAverage = 0.25 * (y1 + y2 + y3 + y4);
+            double zAverage = 0.25 * (z1 + z2 + z3 + z4);
+
+            double magnitude = sqrt(xAverage * xAverage + yAverage * yAverage + zAverage * zAverage);
+
+            const std::array<double, 3> averageVector{ xAverage, yAverage, zAverage };
+
+            std::vector<size_t> cell{ indexN1, indexN2, indexN3, indexN4 };
+            cellList.push_back(cell);
+            vectorList.push_back(averageVector);
+            magnitudeList.push_back(magnitude);
+
+            cellListSize += 6;
+        }
+    }
+
+    resultFile.close();
+    if (cellList.empty())
+    {
+        throw std::string("No vector volume results in ") + resultFileName;
+    }
+
+    // Create the global mesh item if needed
+    if (globalVisualizationMeshID == -1 || globalVisualizationMeshVersion == -1)
+    {
+        storeMesh(4, 10, nodeList, cellList, cellListSize, app, resultParent, globalVisualizationMeshID, globalVisualizationMeshVersion);
+    }
+
+    // Create the vector data item
+    long long vectorDataID = -1;
+    long long vectorDataVersion = -1;
+    storeMeshVectorData(nodeList.size(), cellList.size(), magnitudeList, vectorList, app, resultParent, vectorDataID, vectorDataVersion);
+
+    // Create the vector volume item
+    EntityVis2D3D* visualizationEntity = new EntityVisUnstructuredVectorVolume(app->getModelComponent()->createEntityUID(), nullptr, nullptr, nullptr);
+
+    visualizationEntity->setResultType(EntityResultBase::UNSTRUCTURED_VECTOR);
+    visualizationEntity->setName(resultParent->getName() + "/Results/" + resultName);
+    visualizationEntity->setUnit(unit);
+    visualizationEntity->setTreeItemEditable(true);
+    visualizationEntity->setInitiallyHidden(true);
+    visualizationEntity->registerCallbacks(
+        ot::EntityCallbackBase::Callback::Properties |
+        ot::EntityCallbackBase::Callback::Selection |
+        ot::EntityCallbackBase::Callback::DataNotify,
+        OT_INFO_SERVICE_TYPE_VisualizationService
+    );
+
+    visualizationEntity->createProperties();
+
+    visualizationEntity->setSource(vectorDataID, vectorDataVersion);
+    visualizationEntity->setMesh(globalVisualizationMeshID, globalVisualizationMeshVersion);
+
+    visualizationEntity->storeToDataBase();
+
+    app->getModelComponent()->addNewTopologyEntity(visualizationEntity->getEntityID(), visualizationEntity->getEntityStorageVersion(), false);
+
+    delete visualizationEntity;
+    visualizationEntity = nullptr;
+
+    // Now write the vtk file information based on the intermediate data structures
+    std::string vtkFileName = tempDirPath + "\\" + fileStem + ".vtu";
+    std::ofstream vtkFile(vtkFileName);
+
+    vtkFile << "# vtk DataFile Version 2.0" << std::endl;
+    vtkFile << title << std::endl;
+    vtkFile << "ASCII" << std::endl;
+    vtkFile << "DATASET UNSTRUCTURED_GRID" << std::endl << std::endl;
+
+    vtkFile << "POINTS " << nodeList.size() << " float" << std::endl;
+    for (auto node : nodeList)
+    {
+        vtkFile << node << std::endl;
+    }
+
+    vtkFile << std::endl << "CELLS " << cellList.size() << " " << 5 * cellList.size() << std::endl;
+    for (auto cell : cellList)
+    {
+        vtkFile << "4 " << cell[0] << " " << cell[1] << " " << cell[2] << " " << cell[3] << std::endl;
+    }
+
+    vtkFile << std::endl << "CELL_TYPES " << cellList.size() << std::endl;
+    for (auto cell : cellList)
+    {
+        vtkFile << "10" << std::endl;
+    }
+
+    vtkFile << std::endl << "CELL_DATA " << vectorList.size() << std::endl;
+    vtkFile << "SCALARS scalars float 1" << std::endl;
+    vtkFile << "LOOKUP_TABLE default" << std::endl;
+
+    for (auto magnitude : magnitudeList)
+    {
+        vtkFile << magnitude << std::endl;
+    }
+
+    vtkFile << "VECTORS vectors float" << std::endl;
+
+    for (auto vector : vectorList)
+    {
+        vtkFile << vector[0] << " " << vector[1] << " " << vector[2] << std::endl;
+    }
+
+    vtkFile.close();
+}
+
+size_t SolverBase::getOrAddCellNode(const std::string& node, std::map<std::string, size_t>& nodeToIndexMap, std::list<std::string>& nodeList, size_t& nodeIndex)
+{
+    size_t index = 0;
+
+    if (nodeToIndexMap.count(node) == 0)
+    {
+        index = nodeIndex;
+        nodeIndex++;
+
+        nodeToIndexMap[node] = index;
+
+        nodeList.push_back(node);
+    }
+    else
+    {
+        index = nodeToIndexMap[node];
+    }
+
+    return index;
+}
+
+void SolverBase::storeMeshVectorData(size_t numberPoints, size_t numberCells, const std::list<double>& magnitudeList, const std::list<std::array<double, 3>>& vectorList, Application* app, EntityBase* resultParent, long long& visualizationMeshDataID, long long& visualizationMeshDataVersion)
+{
+    // Store cell vectors and their magnitudes.
+    EntityBinaryData* pointScalar = nullptr;
+    EntityBinaryData* pointVector = nullptr;
+    EntityBinaryData* cellScalar = new EntityBinaryData(app->getModelComponent()->createEntityUID(), nullptr, nullptr, nullptr);
+    EntityBinaryData* cellVector = new EntityBinaryData(app->getModelComponent()->createEntityUID(), nullptr, nullptr, nullptr);
+
+    float* m = new float[magnitudeList.size()];
+
+    size_t index = 0;
+    for (auto mag : magnitudeList)
+    {
+        m[index] = (float)mag;
+
+        index++;
+        assert(index <= magnitudeList.size());
+    }
+
+    cellScalar->setData((char*)m, sizeof(float) * magnitudeList.size());
+    cellScalar->storeToDataBase();
+
+    delete[] m; m = nullptr;
+
+    float* v = new float[3 * vectorList.size()];
+
+    index = 0;
+    for (const auto& vector : vectorList)
+    {
+        v[index++] = static_cast<float>(vector[0]);
+        v[index++] = static_cast<float>(vector[1]);
+        v[index++] = static_cast<float>(vector[2]);
+
+        assert(index <= 3 * vectorList.size());
+    }
+
+    cellVector->setData((char*)v, sizeof(float) * 3 * vectorList.size());
+    cellVector->storeToDataBase();
+
+    delete[] v; v = nullptr;
+
+    long long cellScalarID      = cellScalar->getEntityID();
+    long long cellScalarVersion = cellScalar->getEntityStorageVersion();
+    long long cellVectorID      = cellVector->getEntityID();
+    long long cellVectorVersion = cellVector->getEntityStorageVersion();
+
+    EntityResultUnstructuredMeshData* visualizationMeshData = new EntityResultUnstructuredMeshData(app->getModelComponent()->createEntityUID(), nullptr, nullptr, nullptr);
+
+    visualizationMeshData->setData(numberPoints, numberCells, pointScalar, pointVector, cellScalar, cellVector);
+    visualizationMeshData->storeToDataBase();
+
+    app->getModelComponent()->addNewDataEntity(cellScalarID, cellScalarVersion, visualizationMeshData->getEntityID());
+    app->getModelComponent()->addNewDataEntity(cellVectorID, cellVectorVersion, visualizationMeshData->getEntityID());
+    app->getModelComponent()->addNewDataEntity(visualizationMeshData->getEntityID(), visualizationMeshData->getEntityStorageVersion(), resultParent->getEntityID());
+
+    visualizationMeshDataID = visualizationMeshData->getEntityID();
     visualizationMeshDataVersion = visualizationMeshData->getEntityStorageVersion();
 
     delete visualizationMeshData;

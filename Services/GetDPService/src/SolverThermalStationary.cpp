@@ -157,6 +157,9 @@ void SolverThermalStationary::writeInputFile(std::ofstream& controlFile, Applica
 
 	controlFile.imbue(std::locale::classic());
 	controlFile << std::setprecision(std::numeric_limits<double>::max_digits10);
+	// The weak form includes one factor of the length scale in conductivity[].
+	// Divide by its square to recover the physical heat flux in W/m^2.
+	controlFile << "meshUnitArea = " << metersPerMeshUnit * metersPerMeshUnit << ";\n\n";
 	controlFile << "Group {\n";
 	for (const auto& volume : conductivityByVolume)
 	{
@@ -248,6 +251,9 @@ PostProcessing {
   { Name ThermalResults; NameOfFormulation HeatConduction;
     Quantity {
       { Name temperature; Value { Local { [ {t} ]; In Domain; Jacobian Volume; } } }
+      { Name heatFlowDensity; Value {
+        Local { [ -conductivity[] * {d t} / meshUnitArea ]; In Domain; Jacobian Volume; }
+      } }
     }
   }
 }
@@ -256,6 +262,7 @@ PostOperation {
   { Name Map; NameOfPostProcessing ThermalResults;
     Operation {
       Print[temperature, OnElementsOf Domain, Format Table, File "temperature.pos"];
+      Print[heatFlowDensity, OnElementsOf Domain, Format Table, File "heat-flow-density.pos"];
     }
   }
 }
@@ -281,4 +288,6 @@ void SolverThermalStationary::convertResults(const std::string& tempDirPath, App
 	double maximumTemperature = 0.0;
 	convertScalarVolume(tempDirPath, temperatureByNode, app, resultParent, meshID, meshVersion,
 		minimumTemperature, maximumTemperature, "temperature", "Temperature/Volume", temperatureUnit, "Temperature");
+	convertVectorVolume(tempDirPath, app, resultParent, meshID, meshVersion,
+		"heat-flow-density", "Heat Flow Density", "W/m^2", "Heat Flow Density");
 }

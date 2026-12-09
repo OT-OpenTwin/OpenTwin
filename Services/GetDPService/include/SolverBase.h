@@ -25,6 +25,7 @@
 #include "OTModelEntities/EntityInformation.h"
 
 // std header
+#include <array>
 #include <fstream>
 #include <map>
 #include <list>
@@ -64,6 +65,9 @@ public:
 	void runSolverExe(const std::string& inputFileName, const std::string& solvTarget, const std::string& postTarget, const std::string& workingDirectory, ot::components::UiComponent* uiComponent);
 
 protected:
+	void storeMeshVectorData(size_t numberPoints, size_t numberCells, const std::list<double>& magnitudeList, const std::list<std::array<double, 3>>& vectorList, Application* app, EntityBase* resultParent, long long& visualizationMeshDataID, long long& visualizationMeshDataVersion);
+	size_t getOrAddCellNode(const std::string& node, std::map<std::string, size_t>& nodeToIndexMap, std::list<std::string>& nodeList, size_t& nodeIndex);
+	void convertVectorVolume(const std::string& tempDirPath, Application* app, EntityBase* resultParent, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title);
 	void convertScalarVolume(const std::string& tempDirPath, std::map<std::string, std::string> &nodeToValueMap, Application* app, EntityBase* resultParent, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, double &globalMinValue, double &globalMaxValue, const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title);
 	void findScalarRange(std::list<std::string>& valueList, double& globalMinValue, double& globalMaxValue);
 	size_t getOrAddNode(const std::string& node, const std::string& value, std::map<std::string, size_t>& nodeToIndexMap, std::list<std::string>& nodeList, std::list<std::string>& valueList, size_t& nodeIndex, std::map<std::string, std::string>& nodeToValueMap);
