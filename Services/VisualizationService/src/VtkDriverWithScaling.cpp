@@ -72,7 +72,7 @@ void VtkDriverWithScaling::getMinMaxScaling(double& minVal, double& maxVal)
 	}
 }
 
-void VtkDriverWithScaling::SetColouring(vtkPolyDataMapper* mapper)
+void VtkDriverWithScaling::SetColouring(vtkPolyDataMapper* mapper, bool preserveColorRampEndpoints)
 {
 	colorRampData.clear();
 
@@ -85,6 +85,7 @@ void VtkDriverWithScaling::SetColouring(vtkPolyDataMapper* mapper)
 
 	double minVal = 0.0, maxVal = 0.0;
 	getMinMaxScaling(minVal, maxVal);
+	const double colorRampEndpoints[] = { minVal, maxVal };
 
 	assert(scalingData != nullptr);
 
@@ -115,18 +116,18 @@ void VtkDriverWithScaling::SetColouring(vtkPolyDataMapper* mapper)
 	lut->SetTableRange(minVal, maxVal);
 	lut->Build();
 
-	extractColorRampFromLookupTable(lut);
+	extractColorRampFromLookupTable(lut, preserveColorRampEndpoints ? colorRampEndpoints : nullptr);
 
 	mapper->SetLookupTable(lut);
 }
 
-void VtkDriverWithScaling::extractColorRampFromLookupTable(vtkLookupTable* lut)
+void VtkDriverWithScaling::extractColorRampFromLookupTable(vtkLookupTable* lut, const double* colorRampEndpoints)
 {
 	double range[2];
 	lut->GetTableRange(range);
 
 	vtkIdType n = lut->GetNumberOfTableValues();
-	int scale = lut->GetScale();
+	const int scale = lut->GetScale();
 
 	std::vector<double> values;
 	std::vector<double> colorR;
@@ -172,6 +173,12 @@ void VtkDriverWithScaling::extractColorRampFromLookupTable(vtkLookupTable* lut)
 			// This is the last value, so we also need to store the end of the range
 			values.push_back(end);
 		}
+	}
+
+	if (!values.empty())
+	{
+		values.front() = colorRampEndpoints != nullptr ? colorRampEndpoints[0] : range[0];
+		values.back() = colorRampEndpoints != nullptr ? colorRampEndpoints[1] : range[1];
 	}
 
 	// Now we build information about the colorramp

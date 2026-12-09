@@ -35,6 +35,9 @@
 #include <vtkAlgorithmOutput.h>
 #include <vtkDataSetMapper.h>
 
+class vtkDataSet;
+class vtkPlane;
+
 namespace osg {
 	class Node;
 }
@@ -51,11 +54,12 @@ private:
 	PropertyBundleDataHandlePlane * planeData = nullptr;
 	PropertyBundleDataHandleVisUnstructuredVector * visData = nullptr;
 
-	vtkAlgorithmOutput* ApplyCutplane(osg::Node *parent);
+	vtkAlgorithmOutput* ApplyCutplane(osg::Node *parent, vtkPlane* plane);
 	void Assemble2DNode(osg::Node *parent);
 	void Assemble3DNode(osg::Node* parent);
 
-	void AddNodeVectors(vtkAlgorithmOutput* input, osg::Node* parent);
+	void AddNodeVectors(vtkDataSet& footprint, vtkPlane* plane, osg::Node* parent);
+	double arrowScalarRange[2]{};
 	vtkAlgorithmOutput* SetScalarValues(void);
 	vtkAlgorithmOutput* GetArrowSource(void);
 

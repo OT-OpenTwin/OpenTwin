@@ -18,6 +18,7 @@
 // @otlicense-end
 
 #include "VtkDriverUnstructuredVectorVolume.h"
+#include "VtkVectorGlyphSampling.h"
 #include "DataSourceManager.h"
 #include "DataSourceManagerItem.h"
 #include "DataSourceUnstructuredMesh.h"
@@ -70,8 +71,7 @@
 #include <vtkFeatureEdges.h>
 #include <vtkExtractVectorComponents.h>
 #include <vtkVectorNorm.h>
-#include <vtkLookupTable.h>
-#include <vtkMaskPoints.h>
+#include <vtkScalarsToColors.h>
 #include <vtkBandedPolyDataContourFilter.h>
 #include <vtkGeometryFilter.h>
 #include <vtkPolyDataNormals.h>
@@ -136,7 +136,8 @@ std::string VtkDriverUnstructuredVectorVolume::buildSceneNode(DataSourceManagerI
 
 		dataConnection = nullptr;
 
-		if (dataSource->GetHasCellScalar() || dataSource->GetHasCellVector())
+		if (visData->GetSelectedVisType() == PropertiesVisUnstructuredVector::VisualizationType::Contour2D &&
+			(dataSource->GetHasCellScalar() || dataSource->GetHasCellVector()))
 		{
 			cellToPoint->SetInputData(dataSource->GetVtkGrid());
 			cellToPoint->ProcessAllArraysOn();
@@ -180,7 +181,7 @@ std::string VtkDriverUnstructuredVectorVolume::buildSceneNode(DataSourceManagerI
 	return dataOut.str();
 }
 
-vtkAlgorithmOutput * VtkDriverUnstructuredVectorVolume::ApplyCutplane(osg::Node * parent)
+vtkAlgorithmOutput * VtkDriverUnstructuredVectorVolume::ApplyCutplane(osg::Node * parent, vtkPlane* plane)
 {	
 	assert(planeData != nullptr);
 	assert(planeData->GetNormalDescription() != PlaneProperties::UNKNOWN);
@@ -218,7 +219,6 @@ vtkAlgorithmOutput * VtkDriverUnstructuredVectorVolume::ApplyCutplane(osg::Node 
 		}
 	}
 
-	vtkNew<vtkPlane> plane;
 	plane->SetNormal(normalX, normalY,normalZ);
 	double x(0), y(0), z(0);
 
@@ -274,10 +274,10 @@ vtkAlgorithmOutput* VtkDriverUnstructuredVectorVolume::GetArrowSource(void)
 		objectsToDelete.push_back(arrow);
 
 		arrow->SetTipResolution(6);
-		arrow->SetTipRadius(0.1);
+		arrow->SetTipRadius(0.15);
 		arrow->SetTipLength(0.35);
 		arrow->SetShaftResolution(6);
-		arrow->SetShaftRadius(0.03);
+		arrow->SetShaftRadius(0.05);
 
 		return arrow->GetOutputPort();
 	}
@@ -286,10 +286,10 @@ vtkAlgorithmOutput* VtkDriverUnstructuredVectorVolume::GetArrowSource(void)
 		vtkNew<vtkArrowSource> arrow;
 
 		arrow->SetTipResolution(6);
-		arrow->SetTipRadius(0.1);
+		arrow->SetTipRadius(0.15);
 		arrow->SetTipLength(0.35);
 		arrow->SetShaftResolution(6);
-		arrow->SetShaftRadius(0.03);
+		arrow->SetShaftRadius(0.05);
 
 		vtkPolyDataNormals *shadedArrow = vtkPolyDataNormals::New();
 		objectsToDelete.push_back(shadedArrow);
@@ -311,20 +311,18 @@ vtkAlgorithmOutput* VtkDriverUnstructuredVectorVolume::GetArrowSource(void)
 
 void VtkDriverUnstructuredVectorVolume::Assemble3DNode(osg::Node* parent)
 {
-	vtkAlgorithmOutput* data = SetScalarValues();
-
-	AddNodeVectors(data, parent);
+	AddNodeVectors(*dataSource->GetVtkGrid(), nullptr, parent);
 }
 
 void VtkDriverUnstructuredVectorVolume::Assemble2DNode(osg::Node *parent)
 {
-	dataConnection = ApplyCutplane(parent);
+	vtkNew<vtkPlane> plane;
+	dataConnection = ApplyCutplane(parent, plane);
 
 	if (visData->GetSelectedVisType() == PropertiesVisUnstructuredVector::VisualizationType::Arrows2D)
 	{
-		vtkAlgorithmOutput* data = SetScalarValues();
-
-		AddNodeVectors(data, parent);
+		auto* slice = vtkPolyData::SafeDownCast(dataConnection->GetProducer()->GetOutputDataObject(dataConnection->GetIndex()));
+		AddNodeVectors(*slice, plane, parent);
 	}
 	else if (visData->GetSelectedVisType() == PropertiesVisUnstructuredVector::VisualizationType::Contour2D)
 	{
@@ -418,16 +416,34 @@ vtkAlgorithmOutput * VtkDriverUnstructuredVectorVolume::SetScalarValues()
 	return nullptr;
 }
 
-void VtkDriverUnstructuredVectorVolume::AddNodeVectors(vtkAlgorithmOutput *input, osg::Node* parent)
+void VtkDriverUnstructuredVectorVolume::AddNodeVectors(vtkDataSet& footprint, vtkPlane* plane, osg::Node* parent)
 {
-	vtkNew<vtkMaskPoints> downSampling;
-	downSampling->SetInputConnection(input);
-	downSampling->SetMaximumNumberOfPoints(std::max(1, visData->getMaxArrows()));
-	downSampling->RandomModeOn();
-	downSampling->SetRandomModeType(5);
-	downSampling->Update();
+	auto* grid = dataSource->GetVtkGrid();
+	auto* vectors = footprint.GetPointData()->GetVectors();
+	if (vectors == nullptr) vectors = footprint.GetCellData()->GetVectors();
 
+	arrowScalarRange[0] = 0.0;
+	arrowScalarRange[1] = 0.0;
+	if (vectors != nullptr && vectors->GetNumberOfTuples() != 0)
+	{
+		vectors->GetFiniteRange(arrowScalarRange, -1);
+	}
+	scalarRange = arrowScalarRange;
+
+	const auto samples = ot::sampleVectorGlyphs(*grid, footprint, plane, visData->getMaxArrows());
 	vtkNew<vtkPolyDataMapper> vectorFieldMapper;
+	SetColouring(vectorFieldMapper, true);
+	if (samples->GetNumberOfPoints() == 0) return;
+
+	const bool useLogarithmicScaling = scalingData->GetScalingFunction() == ScalingProperties::ScalingFunction::logScale;
+	double normalization = std::abs(scalarRange[1]);
+	if (useLogarithmicScaling)
+	{
+		const double* range = vectorFieldMapper->GetLookupTable()->GetRange();
+		ot::scaleGlyphVectorsLogarithmically(*samples, range[0], range[1]);
+		normalization = 1.0;
+	}
+
 	vtkNew<vtkGlyph3D> glyph;
 	vtkNew<vtkHedgeHog> hedgehog;
 
@@ -435,18 +451,18 @@ void VtkDriverUnstructuredVectorVolume::AddNodeVectors(vtkAlgorithmOutput *input
 		|| visData->GetSelectedArrowType() == PropertiesVisUnstructuredVector::VisualizationArrowType::ARROW_SHADED)
 	{
 		glyph->SetSourceConnection(GetArrowSource());
-		glyph->SetInputConnection(downSampling->GetOutputPort());
+		glyph->SetInputData(samples);
 		glyph->ScalingOn();
 		glyph->SetColorModeToColorByScalar();
-		glyph->SetScaleModeToScaleByScalar();
+		if (useLogarithmicScaling) glyph->SetScaleModeToScaleByVector();
+		else glyph->SetScaleModeToScaleByScalar();
 		glyph->SetVectorModeToUseVector();
-		double normalization = std::abs(scalarRange[1]);
 
 		double dx = dataSource->GetVtkGrid()->GetBounds()[1] - dataSource->GetVtkGrid()->GetBounds()[0];
 		double dy = dataSource->GetVtkGrid()->GetBounds()[3] - dataSource->GetVtkGrid()->GetBounds()[2];
 		double dz = dataSource->GetVtkGrid()->GetBounds()[5] - dataSource->GetVtkGrid()->GetBounds()[4];
 
-		double pointRadius = 0.1 * sqrt(dx * dx + dy * dy + dz * dz);
+		double pointRadius = 0.08 * sqrt(dx * dx + dy * dy + dz * dz);
 
 		if (normalization != 0)
 		{
@@ -463,9 +479,8 @@ void VtkDriverUnstructuredVectorVolume::AddNodeVectors(vtkAlgorithmOutput *input
 	}
 	else if (visData->GetSelectedArrowType() == PropertiesVisUnstructuredVector::VisualizationArrowType::HEDGHEHOG)
 	{
-		hedgehog->SetInputConnection(downSampling->GetOutputPort());
+		hedgehog->SetInputData(samples);
 		hedgehog->SetVectorModeToUseVector();
-		double normalization = std::abs(scalarRange[1]);
 
 		double dx = dataSource->GetVtkGrid()->GetBounds()[1] - dataSource->GetVtkGrid()->GetBounds()[0];
 		double dy = dataSource->GetVtkGrid()->GetBounds()[3] - dataSource->GetVtkGrid()->GetBounds()[2];
@@ -490,7 +505,6 @@ void VtkDriverUnstructuredVectorVolume::AddNodeVectors(vtkAlgorithmOutput *input
 		assert(0); // Unknown arrow type
 	}
 
-	SetColouring(vectorFieldMapper);
 	vectorFieldMapper->UseLookupTableScalarRangeOn();
 	vectorFieldMapper->SetScalarModeToUsePointData();
 	vectorFieldMapper->SetColorModeToMapScalars();

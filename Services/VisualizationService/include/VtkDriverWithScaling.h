@@ -35,10 +35,10 @@ public:
 	void getColorRampData(std::string& colorRampData);
 
 protected:
-	void SetColouring(vtkPolyDataMapper* mapper);
+	void SetColouring(vtkPolyDataMapper* mapper, bool preserveColorRampEndpoints = false);
 	void getMinMaxScaling(double& minVal, double& maxVal);
 	virtual void DeletePropertyData(void);
-	void extractColorRampFromLookupTable(vtkLookupTable* lut);
+	void extractColorRampFromLookupTable(vtkLookupTable* lut, const double* colorRampEndpoints = nullptr);
 
 	PropertyBundleDataHandleScaling* scalingData = nullptr;
 	double* scalarRange = nullptr;
