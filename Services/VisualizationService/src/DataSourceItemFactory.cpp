@@ -26,6 +26,7 @@
 #include "DataSourceResult3D.h"
 #include "DataSourceUnstructuredMesh.h"
 #include "DataSourceVtkComplex.h"
+#include "DataSourceVtkScalar.h"
 #include "DataSourceVtkTime.h"
 #include "DataSourceVtkFarfield.h"
 #include "OTCore/Logging/Logger.h"
@@ -52,6 +53,10 @@ DataSourceManagerItem *DataSourceItemFactory::createSourceItem(EntityBase *resul
 	{
 		return new DataSourceVtkComplex;
 	}	
+	else if (resultEntity->getClassName() == "EntityResultVtkScalar")
+	{
+		return new DataSourceVtkScalar;
+	}
 	else if (resultEntity->getClassName() == "EntityResultVtkTime")
 	{
 		return new DataSourceVtkTime;

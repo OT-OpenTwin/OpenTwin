@@ -19,5 +19,27 @@
 
 #include "OTModelEntities/EntityVisVtkScalarVolume.h"
 #include "OTModelEntities/DataBase.h"
+#include "OTCommunication/ActionTypes.h"
 
 static EntityFactoryRegistrar<EntityVisVtkScalarVolume> registrar("EntityVisVtkScalarVolume");
+
+void EntityVisVtkScalarVolume::createProperties(void)
+{
+	setResultType(EntityResultBase::CARTESIAN_NODE);
+	EntityVisUnstructuredScalarVolume::createProperties();
+	registerCallbacks(Callback::Properties | Callback::Selection | Callback::DataNotify, OT_INFO_SERVICE_TYPE_VisualizationService);
+}
+
+void EntityVisVtkScalarVolume::readSpecificDataFromDataBase(const bsoncxx::document::view& docView, std::map<ot::UID, EntityBase*>& entityMap)
+{
+	EntityVisUnstructuredScalarVolume::readSpecificDataFromDataBase(docView, entityMap);
+	setResultType(EntityResultBase::CARTESIAN_NODE);
+
+	// Results saved before scalar visualization was added have no visualization properties.
+	PropertiesVisUnstructuredScalar properties;
+	if (getProperties().getProperty(properties.GetNameVisType()) == nullptr)
+	{
+		createProperties();
+		resetModified();
+	}
+}

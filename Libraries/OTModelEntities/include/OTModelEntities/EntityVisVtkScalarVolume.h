@@ -19,12 +19,16 @@
 
 #pragma once
 
-#include "OTModelEntities/EntityVis2D3D.h"
+#include "OTModelEntities/EntityVisUnstructuredScalarVolume.h"
 
-class __declspec(dllexport) EntityVisVtkScalarVolume : public EntityVis2D3D
+class __declspec(dllexport) EntityVisVtkScalarVolume : public EntityVisUnstructuredScalarVolume
 {
 public:
-	using EntityVis2D3D::EntityVis2D3D;
+	using EntityVisUnstructuredScalarVolume::EntityVisUnstructuredScalarVolume;
 
 	std::string getClassName(void) const override { return "EntityVisVtkScalarVolume"; }
+	void createProperties(void) override;
+
+protected:
+	void readSpecificDataFromDataBase(const bsoncxx::document::view& docView, std::map<ot::UID, EntityBase*>& entityMap) override;
 };

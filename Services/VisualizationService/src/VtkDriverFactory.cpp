@@ -46,7 +46,8 @@ VtkDriver *VtkDriverFactory::createDriver(EntityVis2D3D *visEntity)
 	{
 		return new VtkDriverUnstructuredScalarSurface;
 	}
-	else if (visEntity->getClassName() == "EntityVisUnstructuredScalarVolume") 
+	else if (visEntity->getClassName() == "EntityVisUnstructuredScalarVolume" ||
+		visEntity->getClassName() == "EntityVisVtkScalarVolume")
 	{
 		return new VtkDriverUnstructuredScalarVolume;
 	}

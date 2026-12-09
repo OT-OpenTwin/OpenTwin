@@ -2798,6 +2798,7 @@ void FDTDSolver::convertAndStoreScalarFrequencyDomainDump(const std::string& fil
 	topology.setName(solverEntity->getName() + "/Results/3D Results/" + resultName);
 	topology.setTreeItemEditable(true);
 	topology.setInitiallyHidden(true);
+	topology.createProperties();
 	topology.setSource(vtkResult.getEntityID(), vtkResult.getEntityStorageVersion());
 	topology.setUnit(unit);
 	topology.storeToDataBase();

@@ -21,12 +21,10 @@
 
 #include "VisualizationServiceTypes.h"
 #include "VtkDriverWithScaling.h"
-#include "vtkRectilinearGrid.h"
 #include "OTModelEntities/EntityResultBase.h"
 #include "OTModelEntities/Properties/Bundle/PropertyBundleDataHandlePlane.h"
 #include "OTModelEntities/Properties/Bundle/PropertyBundleDataHandleScaling.h"
 #include "OTModelEntities/Properties/Bundle/PropertyBundleDataHandleVisUnstructuredScalar.h"
-#include "DataSourceUnstructuredMesh.h"
 
 #include <string>
 #include <ctime>
@@ -38,6 +36,9 @@
 namespace osg {
 	class Node;
 }
+
+class vtkDataSet;
+class vtkPlane;
 
 class VtkDriverUnstructuredScalarVolume : public VtkDriverWithScaling {
 public:
@@ -63,8 +64,10 @@ private:
 	void CheckForModelUpdates();
 	virtual void DeletePropertyData(void) override;
 
-	DataSourceUnstructuredMesh* dataSource;
-	vtkAlgorithmOutput* dataConnection;
+	vtkDataSet* grid = nullptr;
+	vtkAlgorithmOutput* dataConnection = nullptr;
+	bool rectilinearScalar = false;
+	bool flatGrid = false;
 
 	std::list<vtkObject*> objectsToDelete;
 };

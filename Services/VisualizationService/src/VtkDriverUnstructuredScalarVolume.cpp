@@ -21,6 +21,7 @@
 #include "DataSourceManager.h"
 #include "DataSourceManagerItem.h"
 #include "DataSourceUnstructuredMesh.h"
+#include "DataSourceVtkScalar.h"
 
 #include "OTModelEntities/EntityVis2D3D.h"
 #include "OTModelEntities/Properties/PlaneProperties.h"
@@ -74,6 +75,9 @@
 #include <vtkContourFilter.h>
 #include <vtkPlanes.h>
 #include <vtkDataArray.h>
+#include <vtkRectilinearGrid.h>
+
+#include <algorithm>
 
 VtkDriverUnstructuredScalarVolume::VtkDriverUnstructuredScalarVolume() {}
 
@@ -123,19 +127,36 @@ std::string VtkDriverUnstructuredScalarVolume::buildSceneNode(DataSourceManagerI
 	std::time_t timer = time(nullptr);
 	reportTime("VTK image creation started", timer);
 
-	osg::Node* node = new osg::Switch;
+	osg::ref_ptr<osg::Switch> node = new osg::Switch;
 
-	dataSource = dynamic_cast<DataSourceUnstructuredMesh*>(dataItem);
+	grid = nullptr;
+	rectilinearScalar = false;
+	flatGrid = false;
+	bool hasCellScalar = false;
+	if (auto* dataSource = dynamic_cast<DataSourceUnstructuredMesh*>(dataItem))
+	{
+		grid = dataSource->GetVtkGrid();
+		hasCellScalar = dataSource->GetHasCellScalar();
+	}
+	else if (auto* scalarSource = dynamic_cast<DataSourceVtkScalar*>(dataItem))
+	{
+		auto* rectilinearGrid = scalarSource->GetVtkGrid();
+		grid = rectilinearGrid;
+		hasCellScalar = scalarSource->GetHasCellScalar();
+		rectilinearScalar = true;
+		const int* dims = rectilinearGrid->GetDimensions();
+		flatGrid = dims[0] == 1 || dims[1] == 1 || dims[2] == 1;
+	}
 
-	if (dataSource != nullptr)
+	if (grid != nullptr)
 	{
 		vtkNew<vtkCellDataToPointData> cellToPoint;
 
 		dataConnection = nullptr;
 
-		if (dataSource->GetHasCellScalar())
+		if (hasCellScalar)
 		{
-			cellToPoint->SetInputData(dataSource->GetVtkGrid());
+			cellToPoint->SetInputData(grid);
 			cellToPoint->ProcessAllArraysOn();
 			cellToPoint->Update();
 
@@ -145,22 +166,26 @@ std::string VtkDriverUnstructuredScalarVolume::buildSceneNode(DataSourceManagerI
 		}
 		else
 		{
-			scalarRange = dataSource->GetVtkGrid()->GetScalarRange();
+			scalarRange = grid->GetScalarRange();
 		}
 
 		if (visData->GetSelectedVisType() == PropertiesVisUnstructuredScalar::VisualizationType::Isosurface
 			|| visData->GetSelectedVisType() == PropertiesVisUnstructuredScalar::VisualizationType::Points)
 		{
-			Assemble3DNode(node);
+			Assemble3DNode(node.get());
 		}
 		else
 		{
-			Assemble2DNode(node);
+			Assemble2DNode(node.get());
 		}
 
 		getColorRampData(colorRamp);
 
-		CheckForModelUpdates();
+		// The scalar VTK range comes from the full grid. Keep the user's manual range intact.
+		if (!rectilinearScalar)
+		{
+			CheckForModelUpdates();
+		}
 	}
 
 	for (auto item : objectsToDelete)
@@ -176,7 +201,8 @@ std::string VtkDriverUnstructuredScalarVolume::buildSceneNode(DataSourceManagerI
 
 	if (readerWriter != nullptr)
 	{
-		readerWriter->writeNode(*node, dataOut, new osgDB::Options("Compressor=zlib"));
+		osg::ref_ptr<osgDB::Options> options = new osgDB::Options("Compressor=zlib");
+		readerWriter->writeNode(*node, dataOut, options.get());
 	}
 
 	reportTime("VTK data serialized", timer);
@@ -223,42 +249,59 @@ void VtkDriverUnstructuredScalarVolume::SetPlaneProperties(vtkPlane* plane)
 	}
 
 	plane->SetNormal(normalX, normalY, normalZ);
-	double x(0), y(0), z(0);
+	const double* bounds = grid->GetBounds();
+	double origin[] = { planeData->GetCenterValueX(), planeData->GetCenterValueY(), planeData->GetCenterValueZ() };
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		const double min = bounds[2 * axis];
+		const double max = bounds[2 * axis + 1];
+		origin[axis] = std::clamp(origin[axis], min, max);
+	}
 
-	planeData->GetCenterValueX() < dataSource->GetXMinCoordinate() ? x = dataSource->GetXMinCoordinate() :
-		planeData->GetCenterValueX() > dataSource->GetXMaxCoordinate() ? x = dataSource->GetXMaxCoordinate() :
-		x = planeData->GetCenterValueX();
-	planeData->GetCenterValueY() < dataSource->GetYMinCoordinate() ? y = dataSource->GetYMinCoordinate() :
-		planeData->GetCenterValueY() > dataSource->GetYMaxCoordinate() ? y = dataSource->GetYMaxCoordinate() :
-		y = planeData->GetCenterValueY();
-	planeData->GetCenterValueZ() < dataSource->GetZMinCoordinate() ? z = dataSource->GetZMinCoordinate() :
-		planeData->GetCenterValueZ() > dataSource->GetZMaxCoordinate() ? z = dataSource->GetZMaxCoordinate() :
-		z = planeData->GetCenterValueZ();
-
-	plane->SetOrigin(x, y, z);
+	// A cut exactly on the outer face can be empty, including at the default plane origin.
+	if (rectilinearScalar && planeData->GetNormalDescription() != PlaneProperties::Free)
+	{
+		const int axis = normalX != 0.0 ? 0 : (normalY != 0.0 ? 1 : 2);
+		const double min = bounds[2 * axis];
+		const double max = bounds[2 * axis + 1];
+		const double offset = (max - min) * 1.0e-8;
+		origin[axis] = std::clamp(origin[axis], min + offset, max - offset);
+	}
+	plane->SetOrigin(origin);
 }
 
 vtkAlgorithmOutput* VtkDriverUnstructuredScalarVolume::ApplyCutplane(osg::Node* parent)
 {
-	vtkNew<vtkPlane> plane;
-	SetPlaneProperties(plane);
+	vtkPolyDataAlgorithm* slice = nullptr;
+	if (flatGrid)
+	{
+		// A planar dump already lies on the display plane. Cutting it would produce lines or no cells.
+		slice = vtkGeometryFilter::New();
+	}
+	else
+	{
+		vtkNew<vtkPlane> plane;
+		SetPlaneProperties(plane);
+		auto* cutter = vtkCutter::New();
+		cutter->SetCutFunction(plane);
+		slice = cutter;
+	}
+	objectsToDelete.push_back(slice);
 
-	vtkCutter* planeCut = vtkCutter::New();
-	objectsToDelete.push_back(planeCut);
+	if (dataConnection != nullptr) slice->SetInputConnection(dataConnection);
+	else slice->SetInputData(grid);
+	slice->Update();
 
-	if (dataConnection != nullptr) planeCut->SetInputConnection(dataConnection);
-	else planeCut->SetInputData(dataSource->GetVtkGrid());
-
-	planeCut->SetCutFunction(plane);
-	planeCut->Update();
-
-	scalarRange = planeCut->GetOutput()->GetScalarRange();
+	if (!rectilinearScalar)
+	{
+		scalarRange = slice->GetOutput()->GetScalarRange();
+	}
 
 	// Create the mesh visualization
 	if (visData->GetShow2dMesh())
 	{
 		vtkNew<vtkFeatureEdges> edges;
-		edges->SetInputConnection(planeCut->GetOutputPort());
+		edges->SetInputConnection(slice->GetOutputPort());
 		edges->BoundaryEdgesOn();
 		edges->ColoringOff();
 
@@ -274,12 +317,7 @@ vtkAlgorithmOutput* VtkDriverUnstructuredScalarVolume::ApplyCutplane(osg::Node* 
 		dynamic_cast<osg::Switch*>(parent)->addChild(planeNode);
 	}
 
-	planeCut->Update();
-	int arrays = planeCut->GetOutput()->GetPointData()->GetNumberOfArrays();
-	vtkDataArray* data1 = planeCut->GetOutput()->GetPointData()->GetScalars();
-	vtkDataArray* data2 = planeCut->GetOutput()->GetPointData()->GetScalars("energy_density");
-
-	return planeCut->GetOutputPort();
+	return slice->GetOutputPort();
 }
 
 vtkAlgorithmOutput* VtkDriverUnstructuredScalarVolume::GetPointSource(void)
@@ -321,6 +359,27 @@ void VtkDriverUnstructuredScalarVolume::Assemble2DNode(osg::Node* parent)
 {
 	vtkAlgorithmOutput *scalar = ApplyCutplane(parent);
 
+	if (rectilinearScalar)
+	{
+		auto* slice = vtkPolyDataAlgorithm::SafeDownCast(scalar->GetProducer())->GetOutput();
+		double sliceRange[2];
+		slice->GetScalarRange(sliceRange);
+		if (sliceRange[0] == sliceRange[1] || slice->GetNumberOfPolys() == 0)
+		{
+			// A constant field or a line has no contour bands, but can still be colored.
+			vtkNew<vtkPolyDataMapper> mapper;
+			mapper->SetInputConnection(scalar);
+			SetColouring(mapper);
+			mapper->UseLookupTableScalarRangeOn();
+			mapper->SetScalarModeToUsePointData();
+
+			vtkNew<vtkActor> actor;
+			actor->SetMapper(mapper);
+			dynamic_cast<osg::Switch*>(parent)->addChild(VTKActorToOSG(actor));
+			return;
+		}
+	}
+
 	vtkNew<vtkBandedPolyDataContourFilter> bf;
 	bf->SetInputConnection(scalar);
 	bf->SetGenerateContourEdges(true);
@@ -360,14 +419,17 @@ void VtkDriverUnstructuredScalarVolume::AddNodePoints(osg::Node* parent)
 	vtkNew<vtkMaskPoints> downSampling;
 
 	if (dataConnection != nullptr) downSampling->SetInputConnection(dataConnection);
-	else downSampling->SetInputData(dataSource->GetVtkGrid());
+	else downSampling->SetInputData(grid);
 
 	downSampling->SetMaximumNumberOfPoints(std::max(1, visData->GetMaxPoints()));
 	downSampling->RandomModeOn();
 	downSampling->SetRandomModeType(5);
 	downSampling->Update();
 
-	scalarRange = downSampling->GetOutput()->GetScalarRange();
+	if (!rectilinearScalar)
+	{
+		scalarRange = downSampling->GetOutput()->GetScalarRange();
+	}
 
 	vtkNew<vtkPolyDataMapper> scalarFieldMapper;
 	vtkNew<vtkGlyph3D> glyph;
@@ -379,9 +441,10 @@ void VtkDriverUnstructuredScalarVolume::AddNodePoints(osg::Node* parent)
 	glyph->SetScaleModeToScaleByScalar();
 	double normalization = std::abs(scalarRange[1]);
 
-	double dx = dataSource->GetVtkGrid()->GetBounds()[1] - dataSource->GetVtkGrid()->GetBounds()[0];
-	double dy = dataSource->GetVtkGrid()->GetBounds()[3] - dataSource->GetVtkGrid()->GetBounds()[2];
-	double dz = dataSource->GetVtkGrid()->GetBounds()[5] - dataSource->GetVtkGrid()->GetBounds()[4];
+	const double* bounds = grid->GetBounds();
+	double dx = bounds[1] - bounds[0];
+	double dy = bounds[3] - bounds[2];
+	double dz = bounds[5] - bounds[4];
 
 	double pointRadius = 0.1 * sqrt(dx * dx + dy * dy + dz * dz);
 
@@ -415,7 +478,7 @@ void VtkDriverUnstructuredScalarVolume::AddIsosurfaces(osg::Node* parent)
 	vtkNew<vtkContourFilter> contourFilter;
 
 	if (dataConnection != nullptr) contourFilter->SetInputConnection(dataConnection);
-	else contourFilter->SetInputData(dataSource->GetVtkGrid());
+	else contourFilter->SetInputData(grid);
 
 	double minVal, maxVal;
 	getMinMaxScaling(minVal, maxVal);
