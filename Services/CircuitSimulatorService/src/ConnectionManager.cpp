@@ -297,6 +297,15 @@ void ConnectionManager::handleMessageType(QString& _actionType, const QJsonValue
                 return;
             }
         }
+        else if (_actionType.toStdString() == "Timing") {
+            if (data.isString()) {
+                SimulationResults::getInstance()->handleCircuitExecutionTiming(QDateTime::currentDateTime(), data.toString().toStdString());
+            }
+            else {
+                OT_LOG_E("JSON array entry is not a string");
+                return;
+            }
+        }
         else if (_actionType.toStdString() == "SendResults") {
 		    disconnectSubprocess();
 		    SimulationResults::getInstance()->handleCircuitExecutionTiming(QDateTime::currentDateTime(), "finishedCircuitExecutionTime");

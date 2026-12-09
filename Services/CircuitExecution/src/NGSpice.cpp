@@ -184,7 +184,9 @@ void NGSpice::init(std::list<std::string> _netlist) {
 
 	
 	//Executing run from NGSpice
+	SimulationResults::getInstance()->triggerCallback("Timing", "startingNgSpiceTime");
 	runSimulation(_netlist);
+	SimulationResults::getInstance()->triggerCallback("Timing", "finishedNgSpiceTime");
 
 	auto& results = SimulationResults::getInstance()->getResultMap();
 	if (!results.empty()) {

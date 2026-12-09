@@ -184,8 +184,22 @@ void SimulationResults::handleCircuitExecutionTiming(const QDateTime& _timePoint
         
         timeMessage << "[" << ot::StyledText::Bold << ot::StyledText::Highlight << "Starting Initialization Time of CircuitExecution: " << ot::StyledText::ClearStyle
             << _timePoint.toString("yyyy-MM-dd HH:mm:ss.zzz").toStdString();  
+    } else if (timeType == "startingNetlistTime") {
+        timeMessage << "[" << ot::StyledText::Bold << ot::StyledText::Highlight << "Starting Netlist Generation Time: " << ot::StyledText::ClearStyle
+            << _timePoint.toString("yyyy-MM-dd HH:mm:ss.zzz").toStdString();
+    } else if (timeType == "finishedNetlistTime") {
+        timeMessage << "[" << ot::StyledText::Bold << ot::StyledText::Highlight << "Finished Netlist Generation Time: " << ot::StyledText::ClearStyle
+            << _timePoint.toString("yyyy-MM-dd HH:mm:ss.zzz").toStdString();
     } else if (timeType == "finishedInitTime") {
         timeMessage << "[" << ot::StyledText::Bold << ot::StyledText::Highlight << "Finished Initialization Time of CircuitExecution: " << ot::StyledText::ClearStyle
+            << _timePoint.toString("yyyy-MM-dd HH:mm:ss.zzz").toStdString();
+    }
+    else if (timeType == "startingNgSpiceTime") {
+        timeMessage << "[" << ot::StyledText::Bold << ot::StyledText::Highlight << "Starting NGSpice Simulation Time: " << ot::StyledText::ClearStyle
+            << _timePoint.toString("yyyy-MM-dd HH:mm:ss.zzz").toStdString();
+    }
+    else if (timeType == "finishedNgSpiceTime") {
+        timeMessage << "[" << ot::StyledText::Bold << ot::StyledText::Highlight << "Finished NGSpice Simulation Time: " << ot::StyledText::ClearStyle
             << _timePoint.toString("yyyy-MM-dd HH:mm:ss.zzz").toStdString();
     }
     else if (timeType == "finishedCircuitExecutionTime") {

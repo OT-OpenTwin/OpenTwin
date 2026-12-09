@@ -386,6 +386,7 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::string& mo
 	m_blockEntityHandler.setPackageName(name);
 
 	// Get all Entities
+	SimulationResults::getInstance()->handleCircuitExecutionTiming(QDateTime::currentDateTime(), "startingNetlistTime");
 
 	auto allEntitiesByBlockID = m_blockEntityHandler.findAllBlockEntitiesByBlockID(circuitName->getValueName());
 	auto allConnectionEntitiesByID = m_blockEntityHandler.findAllEntityBlockConnections(circuitName->getValueName());
@@ -419,6 +420,7 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::string& mo
 		finishFailedSimulation();
 		return;
 	}
+	SimulationResults::getInstance()->handleCircuitExecutionTiming(QDateTime::currentDateTime(), "finishedNetlistTime");
 
 	// Capture netlist in SimulationResults (generated before simulation, stored with results)
 	{
