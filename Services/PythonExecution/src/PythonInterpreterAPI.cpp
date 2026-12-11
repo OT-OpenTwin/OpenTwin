@@ -127,7 +127,12 @@ void PythonInterpreterAPI::execute(std::list<std::string>& _scripts, std::list<P
 			PythonParameter& parametersForScript = *currentParameters;
 
 			std::string executorName = parametersForScript.getCallingEntity(); // May be empty string if nothing was set on the requesting side. 
-			CPythonObjectNew args(PyTuple_Pack(1, pyObBuilder.setString(executorName)));
+			CPythonObjectNew executor = pyObBuilder.setString(executorName);
+			if (!executor)
+				throw PythonException();
+			CPythonObjectNew args(PyTuple_Pack(1, static_cast<PyObject *>(executor)));
+			if (!args)
+				throw PythonException();
 			
 			CPythonObjectNew kwargs (parametersForScript.getAdditionalParameter().ObjectEmpty() ? nullptr : pyObBuilder.ConvertKwargsMap(parametersForScript));
 
@@ -135,7 +140,7 @@ void PythonInterpreterAPI::execute(std::list<std::string>& _scripts, std::list<P
 			CPythonObjectNew pReturnValue = m_wrapper.executeFunction(entryPoint, args,kwargs, moduleName);
 			try
 			{
-				if (pReturnValue)
+				if (PyUnicode_Check(pReturnValue))
 				{
 					const std::string returnString = pyObBuilder.getStringValue(pReturnValue, "");
 					DataBuffer::instance().addReturnData(scriptEntity.getEntityName(),returnString);

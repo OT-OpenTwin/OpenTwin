@@ -112,16 +112,7 @@ const ot::JsonValue* DataBuffer::findPortMetadata(const std::string &_portName)
 const ot::JsonValue *DataBuffer::findPortData(const std::string &_portName)
 {
 	auto portEntry = m_portData.find(_portName);
-	PortData &portData = portEntry->second;
-	if (portEntry != m_portData.end())
-	{
-		const ot::JsonValue &metaData = portData.getData();
-		return &metaData;
-	}
-	else
-	{
-		return nullptr;
-	}
+	return portEntry != m_portData.end() ? &portEntry->second.getData() : nullptr;
 }
 
 std::list<PortData*> DataBuffer::getModifiedPortData()

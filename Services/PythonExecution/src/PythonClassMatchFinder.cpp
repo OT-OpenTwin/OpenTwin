@@ -20,99 +20,73 @@ static PyObject *findMatchingDataPoint(PythonClassMatchFinder *_self, PyObject *
 		throw PythonException("Search port has not been set. Call setSearchPort() first.");
 	}
 	
-	std::list<std::pair<std::string, ot::Variable>> dataPointParameterFields;
-	std::string quantityName, seriesName;
-	ot::Variable quantityValue;
+	const ot::JsonValue *data = DataBuffer::instance().findPortData(_self->m_searchPort);
+	if (!data || !data->IsArray())
+	{
+		throw PythonException("Search port '" + _self->m_searchPort + "' does not contain a datapoint array.");
+	}
 
 	PythonObjectBuilder builder;
-	if (PyDict_Check(_dataPoint))
+	std::list<std::pair<std::string, ot::Variable>> parameters;
+	PyObject *key, *fieldValue;
+	Py_ssize_t pos = 0;
+	while (PyDict_Next(_dataPoint, &pos, &key, &fieldValue))
 	{
+		const std::string name = builder.getStringValue(CPythonObjectBorrowed(key), "Datapoint dict key");
+		if (name == "Quantity" || name == "Values" || name == "Series")
+			continue;
 
-		PyObject *key, *value; // borrowed
-		Py_ssize_t pos = 0;
-		while (PyDict_Next(_dataPoint, &pos, &key, &value))
-		{
-			const std::string fieldKey = builder.getStringValue(key, "Datapoint dict key");
-
-			if (fieldKey == "Quantity")
-			{
-				quantityName = builder.getStringValue(value, "Datapoint Quantity field");
-			}
-			else if (fieldKey == "Values")
-			{
-				std::optional<ot::Variable> fieldValue = builder.getVariable(value);
-				if (fieldValue.has_value())
-				{
-					quantityValue = fieldValue.value();
-				}
-			}
-			else if (fieldKey == "Series")
-			{
-				seriesName = builder.getStringValue(value, "Datapoint series field");
-			}
-			else
-			{
-				std::optional<ot::Variable> fieldValue = builder.getVariable(value);
-				if (fieldValue.has_value())
-				{
-					dataPointParameterFields.emplace_back(fieldKey, fieldValue.value());
-				}
-			}
-		}
+		const auto parameter = builder.getVariable(CPythonObjectBorrowed(fieldValue));
+		if (PyErr_Occurred())
+			return nullptr;
+		if (parameter)
+			parameters.emplace_back(name, *parameter);
 	}
-	int numberOfEntriesExpected = dataPointParameterFields.size() + 3;
 
-	
-	const ot::JsonValue* data = DataBuffer::instance().findPortData(_self->m_searchPort);
-	ot::ConstJsonArray dataArray = data->GetArray();
 	ot::JSONToVariableConverter converter;
-	std::list<ot::Variable> matchingDataPoints;
-
-	for (size_t i = 0; i < dataArray.Size(); i++)
+	for (const ot::JsonValue &entry : data->GetArray())
 	{
-		ot::ConstJsonObject entry = ot::json::getObject(dataArray, i);
+		if (!entry.IsObject() || !entry.HasMember("Values") ||
+		    !entry.HasMember("Series") || !entry.HasMember("Quantity") ||
+		    (_matchExactly && entry.MemberCount() != parameters.size() + 3))
+			continue;
+
 		bool match = true;
-		if (entry.MemberCount() == numberOfEntriesExpected)
+		for (const auto &[name, value] : parameters)
 		{
-			for (auto& parameterWithValue : dataPointParameterFields)
+			const auto member = entry.FindMember(name.c_str());
+			if (member == entry.MemberEnd() || member->value.IsArray() || member->value.IsObject())
 			{
-				if (!entry.HasMember(parameterWithValue.first.c_str()))
-				{
-					match = false;
-					break;
-				}
-				const ot::JsonValue& jsonValue = entry[parameterWithValue.first.c_str()];
-				std::optional<ot::Variable> entryValue = converter(jsonValue);
-				if (entryValue.has_value())
-				{
-					bool entryMatches = entryValue.value() == parameterWithValue.second;
-					if (!entryMatches)
-					{
-						match = false;
-						break;
-					}
-				}
-				else
-				{
-					match = false;
-					break;
-				}
+				match = false;
+				break;
 			}
-			if (match && entry.HasMember("Values"))
+
+			const auto &field = member->value;
+			// Python exposes integers as int64 and floats as double through getVariable.
+			const ot::Variable candidate = field.IsInt64() ? ot::Variable(field.GetInt64()) :
+			                               field.IsDouble() ? ot::Variable(field.GetDouble()) : converter(field);
+			if (candidate != value)
 			{
-				std::optional<ot::Variable> currentQuantityValue  = converter(entry["Values"]);
-				if (currentQuantityValue.has_value())
-				{
-					matchingDataPoints.push_back(currentQuantityValue.value());
-				}
+				match = false;
+				break;
 			}
 		}
-		
+
+		if (match)
+		{
+			CPythonObjectNew jsonModule(PyImport_ImportModule("json"));
+			if (!jsonModule)
+				return nullptr;
+
+			CPythonObjectNew row = builder.setString(ot::json::toJson(entry));
+			if (!row)
+				return nullptr;
+
+			return PyObject_CallMethod(jsonModule, "loads", "O", static_cast<PyObject *>(row));
+		}
 	}
 
-	CPythonObjectNew matchingDataPointsP = builder.setVariableList(matchingDataPoints);
-	matchingDataPointsP.DropOwnership();
-	return matchingDataPointsP;
+	Py_RETURN_NONE;
 }
 
 // ── Methods ────────────────────────────────────────────────────────────────
@@ -138,8 +112,19 @@ static PyObject *PythonClassMatchFinder_setDatasetInfo(PythonClassMatchFinder *s
 
 static PyObject *PythonClassMatchFinder_setSearchPort(PythonClassMatchFinder *self, PyObject *arg)
 {
-	PythonObjectBuilder builder;
-	self->m_searchPort = builder.getStringValue(arg, "Search port");
+	Py_ssize_t length = 0;
+	const char *port = PyUnicode_AsUTF8AndSize(arg, &length);
+	if (!port)
+		return nullptr;
+
+	try
+	{
+		self->m_searchPort.assign(port, static_cast<size_t>(length));
+	}
+	catch (const std::bad_alloc &)
+	{
+		return PyErr_NoMemory();
+	}
 	Py_RETURN_NONE;
 }
 
@@ -147,14 +132,26 @@ static PyObject *PythonClassMatchFinder_getMatchingDataPoint(PythonClassMatchFin
 {
 	static const char *kwlist[] = {"dataPoint", "matchExactly", nullptr};
 	PyObject *dataPoint = nullptr;
-	int matchExactly = 0;
+	int matchExactly = 1;
 
-	if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O!p", const_cast<char **>(kwlist),
+	if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O!|p", const_cast<char **>(kwlist),
 	                                 &PyDict_Type, &dataPoint, &matchExactly))
 		return nullptr;
 
-	
-	return findMatchingDataPoint(self, dataPoint, matchExactly != 0);
+	try
+	{
+		return findMatchingDataPoint(self, dataPoint, matchExactly != 0);
+	}
+	catch (const std::bad_alloc &)
+	{
+		return PyErr_NoMemory();
+	}
+	catch (const std::exception &error)
+	{
+		if (!PyErr_Occurred())
+			PyErr_SetString(PyExc_RuntimeError, error.what());
+		return nullptr;
+	}
 }
 
 // ── Methods table ──────────────────────────────────────────────────────────
@@ -165,7 +162,7 @@ static PyMethodDef PythonClassMatchFinder_methods[] = {
     {"setSearchPort", (PyCFunction)PythonClassMatchFinder_setSearchPort, METH_O,
      "setSearchPort(portLabel: str) -> None"},
     {"getMatchingDataPoint", (PyCFunction)(void (*)(void))PythonClassMatchFinder_getMatchingDataPoint, METH_VARARGS | METH_KEYWORDS,
-     "getMatchingDataPoint(dataPoint: dict, matchExactly: bool) -> dict | None"},
+     "getMatchingDataPoint(dataPoint: dict, matchExactly: bool = True) -> dict | None"},
     {nullptr}};
 
 // ── Lifecycle ──────────────────────────────────────────────────────────────
