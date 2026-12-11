@@ -439,26 +439,34 @@ PyObject *PythonExtensions::OT_GetDatasetInfosForPort(PyObject *_self, PyObject 
 						datasetInfo.m_quantityUnit = datasetInfo.m_quantityUnit.substr(0, datasetInfo.m_quantityUnit.size() - 2);
 					}
 				}
+				datasetInfoDatas.push_back(datasetInfo);
 
 			}
+		
+			
 		}
-
-
-		const ot::JsonValue *portData = DataBuffer::instance().findPortData(portName);
 
 	}
 	else
 	{
 		throw PythonException("Port " + portName + " does not exist or has no metadata.");
 	}
-	PyObject* listOfDatasetInfos = PyList_New(datasetInfoDatas.size());
-	for (const DatasetInfoData &datasetInfoData : datasetInfoDatas)
-	{
-		PyObject *datasetInfo = PythonStructDatasetInfo_create(datasetInfoData);
-		PyList_Append(listOfDatasetInfos, datasetInfo);
-	}
 
-	return listOfDatasetInfos;
+	PyObject *list = PyList_New(0);
+	if (!list)
+		return nullptr;
+	for (const auto &info : datasetInfoDatas)
+	{
+		PyObject *item = PythonStructDatasetInfo_create(info);
+		if (!item || PyList_Append(list, item) < 0)
+		{
+			Py_XDECREF(item);
+			Py_DECREF(list);
+			return nullptr;
+		}
+		Py_DECREF(item);
+	}
+	return list;
 }
 
 PyObject *PythonExtensions::OT_CreateCurveDataset(PyObject *_self, PyObject *_args)

@@ -93,22 +93,23 @@ static void PythonStructDatasetInfo_dealloc(PythonStructDatasetInfo *self)
 // Allocates with defaults: "", "", "", [], {}
 static PyObject *PythonStructDatasetInfo_new(PyTypeObject *type, PyObject *, PyObject *)
 {
-	auto *self = reinterpret_cast<PythonStructDatasetInfo *>(type->tp_alloc(type, 0));
-	if (!self)
+	PyObject *obj = type->tp_alloc(type, 0);
+	if (!obj)
 		return nullptr;
+
+	auto *self = reinterpret_cast<PythonStructDatasetInfo *>(obj);
 	try
 	{
-		std::construct_at(&self->m_datasetInfo);
+		new (&self->m_datasetInfo) DatasetInfoData(); // default construct
 	}
 	catch (...)
 	{
-		type->tp_free(reinterpret_cast<PyObject *>(self)); // not dealloc: members not constructed
+		type->tp_free(obj);
 		PyErr_NoMemory();
 		return nullptr;
 	}
-	return reinterpret_cast<PyObject *>(self);
+	return obj;
 }
-
 
 static bool fromPyDict(PyObject *_obj, std::map<std::string, std::string> &_out)
 {
@@ -217,11 +218,51 @@ static int PythonStructDatasetInfo_init(PythonStructDatasetInfo *self, PyObject 
 
 static PyObject *PythonStructDatasetInfo_repr(PythonStructDatasetInfo *self)
 {
-	return PyUnicode_FromFormat(
-	    "DatasetInfo(series_name=%R, quantity_name=%R, quantity_unit=%R, "
-	    "depending_parameter=%R, depending_parameter_units=%R)",
-	    self->m_datasetInfo.m_seriesName, self->m_datasetInfo.m_quantityName, self->m_datasetInfo.m_quantityUnit,
-	    self->m_datasetInfo.m_dependingParameter, self->m_datasetInfo.m_dependingParameterUnits);
+	const DatasetInfoData &d = self->m_datasetInfo;
+
+	PyObject *series = PyUnicode_FromStringAndSize(d.m_seriesName.data(), d.m_seriesName.size());
+	PyObject *qName = PyUnicode_FromStringAndSize(d.m_quantityName.data(), d.m_quantityName.size());
+	PyObject *qUnit = PyUnicode_FromStringAndSize(d.m_quantityUnit.data(), d.m_quantityUnit.size());
+
+	PyObject *params = PyList_New(0);
+	for (const auto &p : d.m_dependingParameter)
+	{
+		PyObject *s = PyUnicode_FromStringAndSize(p.data(), p.size());
+		if (!s)
+		{
+			Py_DECREF(params);
+			params = nullptr;
+			break;
+		}
+		PyList_Append(params, s); // does not steal the reference
+		Py_DECREF(s);
+	}
+
+	PyObject *units = PyDict_New();
+	for (const auto &kv : d.m_dependingParameterUnits)
+	{
+		PyObject *k = PyUnicode_FromStringAndSize(kv.first.data(), kv.first.size());
+		PyObject *v = PyUnicode_FromStringAndSize(kv.second.data(), kv.second.size());
+		if (k && v)
+			PyDict_SetItem(units, k, v); // does not steal references
+		Py_XDECREF(k);
+		Py_XDECREF(v);
+	}
+
+	PyObject *result = nullptr;
+	if (series && qName && qUnit && params && units)
+	{
+		result = PyUnicode_FromFormat(
+		    "DatasetInfo(series_name=%R, quantity_name=%R, quantity_unit=%R, "
+		    "depending_parameter=%R, depending_parameter_units=%R)",
+		    series, qName, qUnit, params, units);
+	}
+	Py_XDECREF(series);
+	Py_XDECREF(qName);
+	Py_XDECREF(qUnit);
+	Py_XDECREF(params);
+	Py_XDECREF(units);
+	return result;
 }
 
 // ── Type object ────────────────────────────────────────────────────────────
@@ -259,25 +300,17 @@ bool PythonStructDatasetInfo_registerType(PyObject *module)
 
 PyObject *PythonStructDatasetInfo_create(const DatasetInfoData &_datasetInfoData)
 {
-	if (!PythonStructDatasetInfoType.tp_new)
-	{
-		PyErr_SetString(PyExc_RuntimeError,
-		                "PythonStructDatasetInfoType is not initialized - was registerType called?");
-		return nullptr;
-	}
-
-	PyObject *obj = PythonStructDatasetInfoType.tp_new(&PythonStructDatasetInfoType, nullptr, nullptr);
+	PyObject *obj = PythonStructDatasetInfoType.tp_alloc(&PythonStructDatasetInfoType, 0);
 	if (!obj)
 		return nullptr;
-
 	auto *self = reinterpret_cast<PythonStructDatasetInfo *>(obj);
 	try
 	{
-		self->m_datasetInfo = _datasetInfoData;
+		new (&self->m_datasetInfo) DatasetInfoData(_datasetInfoData); // copy from the argument
 	}
 	catch (...)
 	{
-		Py_DECREF(obj); // safe: members were constructed in tp_new
+		PythonStructDatasetInfoType.tp_free(obj);
 		PyErr_NoMemory();
 		return nullptr;
 	}
