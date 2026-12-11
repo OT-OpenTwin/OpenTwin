@@ -427,6 +427,7 @@ PyObject *PythonExtensions::OT_GetDatasetInfosForPort(PyObject *_self, PyObject 
 			{
 				DatasetInfoData datasetInfo = datasetInfoBase;
 				datasetInfo.m_quantityName = quantity.quantityLabel;
+				datasetInfo.m_quantityTupleDescription = quantity.m_tupleDescription;
 				if (quantity.m_tupleDescription.getTupleUnits().size() == 1)
 				{
 					datasetInfo.m_quantityUnit = quantity.m_tupleDescription.getTupleUnits().front();
@@ -499,21 +500,29 @@ PyObject *PythonExtensions::OT_CreateCurveDataset(PyObject *_self, PyObject *_ar
 		MetadataParameter newParameter;
 		newParameter.parameterName = parameterWithUnit.first;
 		newParameter.parameterLabel = parameterWithUnit.first;
+		newParameter.unit = parameterWithUnit.second;
 		newSeries.addParameter(newParameter);
 	}
 	MetadataQuantity newQuantity;
 	newQuantity.quantityName = datasetInfoData->m_quantityName;
-	newQuantity.m_tupleDescription.setTupleUnits({datasetInfoData->m_quantityUnit});
+	newQuantity.quantityLabel = datasetInfoData->m_quantityName;
+	newQuantity.m_tupleDescription = datasetInfoData->m_quantityTupleDescription;
+	if (newQuantity.m_tupleDescription.isSingle())
+	{
+		newQuantity.m_tupleDescription.setTupleUnits({datasetInfoData->m_quantityUnit});
+	}
 	newSeries.addQuantity(newQuantity);
+
 	MetadataCampaign newCampaign;
 	newCampaign.addSeriesMetadata(std::move(newSeries));
+
 	ot::JsonDocument metaData;
-	ot::JsonValue serialisedCampaign;
+	ot::JsonObject serialisedCampaign;
 	newCampaign.addToJsonObject(serialisedCampaign, metaData.GetAllocator());
 	metaData.AddMember("Selected Campaign", serialisedCampaign, metaData.GetAllocator());
-
+	
 	DataBuffer::instance().overridePortData(portName, std::move(dataPoints));
 	DataBuffer::instance().overridePortMetaData(portName, ot::json::toJson(metaData));
 
-	return nullptr;
+	Py_RETURN_NONE;
 }
