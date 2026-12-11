@@ -845,88 +845,70 @@ void FDTDSolver::addMicrostripPorts(std::stringstream& runCommand)
 		double feedShift = 0.0;
 		double measurementShift = 0.0;
 
-		bool portToShortError = false;
-		bool pmlBoundaryMissing = false;
-
-		double feedRatio = 0.5;
-		double measurementRatio = 0.75;
-
-		// If the up direction points into the positive coordinate direction, the start is at the upper coordinate bound
-		if (propagationDirection == "+X")
+		const std::string propagationAxis = directionToAxis(propagationDirection);
+		const bool positiveDirection = propagationDirection.front() == '+';
+		const auto setPortShifts = [&](const std::vector<double>& meshLines, double& lower, double& upper,
+			const std::string& lowerBoundary, const std::string& upperBoundary)
 		{
-			double feedPos = snapToMeshLine(feedRatio * (xmax - xmin) + xmin, xLines);
-			if (feedPos < xLines[10]) portToShortError = true;
+			constexpr size_t pmlCells = 8;
+			constexpr double measurementRatio = 0.75;
+			constexpr int measurementOffsetCells = 4;
 
-			feedShift = feedPos - xmin;
-			measurementShift = snapToMeshLine(measurementRatio * (xmax - xmin) + xmin, xLines) - xmin;
+			// Leave room for the PML, the feed and all three voltage probes.
+			if (meshLines.size() < pmlCells + 5)
+			{
+				throw std::string("Insufficient length of microstrip port in propagation direction: " + port->getName());
+			}
 
-			if (xminBoundary != "PML_8" || xmin > xLines[0] + tolerance) pmlBoundaryMissing = true;
+			const double direction = positiveDirection ? 1.0 : -1.0;
+			const double start = positiveDirection ? lower : upper;
+			const double stop = positiveDirection ? upper : lower;
+			const double boundaryPosition = positiveDirection ? meshLines.front() : meshLines.back();
+			const std::string& boundary = positiveDirection ? lowerBoundary : upperBoundary;
+
+			if (boundary != "PML_8" || std::abs(start - boundaryPosition) > tolerance)
+			{
+				throw std::string("The port is not backed by a PML boundary condition: " + port->getName());
+			}
+
+			// Skip the PML interface as well as the lines inside the PML.
+			const size_t feedIndex = positiveDirection ? pmlCells + 1 : meshLines.size() - pmlCells - 2;
+			const double feedPosition = meshLines[feedIndex];
+			const double baseMeasurementPosition = snapToMeshLine(start + measurementRatio * (stop - start), meshLines);
+			const auto baseMeasurementIndex = std::lower_bound(meshLines.begin(), meshLines.end(), baseMeasurementPosition) - meshLines.begin();
+			const auto stopIndex = std::lower_bound(meshLines.begin(), meshLines.end(), stop) - meshLines.begin();
+
+			// openEMS places voltage probes one grid line on either side of the measurement plane.
+			const auto measurementIndex = positiveDirection
+				? std::min(baseMeasurementIndex + measurementOffsetCells, stopIndex - 1)
+				: std::max(baseMeasurementIndex - measurementOffsetCells, stopIndex + 1);
+			const auto signedFeedIndex = static_cast<std::vector<double>::difference_type>(feedIndex);
+			const auto nextIndex = positiveDirection ? signedFeedIndex + 1 : signedFeedIndex - 1;
+			if (positiveDirection ? measurementIndex <= nextIndex : measurementIndex >= nextIndex)
+			{
+				throw std::string("Insufficient length of microstrip port in propagation direction: " + port->getName());
+			}
+
+			feedShift = direction * (feedPosition - start);
+			measurementShift = direction * (meshLines[measurementIndex] - start);
+
+			if (!positiveDirection)
+			{
+				std::swap(lower, upper);
+			}
+		};
+
+		if (propagationAxis == "x")
+		{
+			setPortShifts(xLines, xmin, xmax, xminBoundary, xmaxBoundary);
 		}
-		else if (propagationDirection == "+Y")
+		else if (propagationAxis == "y")
 		{
-			double feedPos = snapToMeshLine(feedRatio * (ymax - ymin) + ymin, yLines);
-			if (feedPos < yLines[10]) portToShortError = true;
-
-			feedShift = feedPos - ymin;
-			measurementShift = snapToMeshLine(measurementRatio * (ymax - ymin) + ymin, yLines) - ymin;
-
-			if (yminBoundary != "PML_8" || ymin > yLines[0] + tolerance) pmlBoundaryMissing = true;
+			setPortShifts(yLines, ymin, ymax, yminBoundary, ymaxBoundary);
 		}
-		else if (propagationDirection == "+Z")
+		else if (propagationAxis == "z")
 		{
-			double feedPos = snapToMeshLine(feedRatio * (zmax - zmin) + zmin, zLines);
-			if (feedPos < zLines[10]) portToShortError = true;
-
-			feedShift = feedPos - zmin;
-			measurementShift = snapToMeshLine(measurementRatio * (zmax - zmin) + zmin, zLines) - zmin;
-
-			if (zminBoundary != "PML_8" || zmin > zLines[0] + tolerance) pmlBoundaryMissing = true;
-		}
-		else if (propagationDirection == "-X")
-		{
-			double feedPos = snapToMeshLine(xmax - feedRatio * (xmax - xmin), xLines);
-			if (feedPos > xLines[xLines.size()-10-1]) portToShortError = true;
-
-			feedShift = xmax - feedPos;
-			measurementShift = xmax - snapToMeshLine(xmax - measurementRatio * (xmax - xmin), xLines);
-
-			if (xmaxBoundary != "PML_8" || xmax < xLines[xLines.size() - 1] - tolerance) pmlBoundaryMissing = true;
-
-			std::swap(xmin, xmax);
-		}
-		else if (propagationDirection == "-Y")
-		{
-			double feedPos = snapToMeshLine(ymax - feedRatio * (ymax - ymin), yLines);
-			if (feedPos > yLines[yLines.size() - 10 - 1]) portToShortError = true;
-
-			feedShift = ymax - feedPos;
-			measurementShift = ymax - snapToMeshLine(ymax - measurementRatio * (ymax - ymin), yLines);
-
-			if (ymaxBoundary != "PML_8" || ymax < yLines[yLines.size() - 1] - tolerance) pmlBoundaryMissing = true;
-
-			std::swap(ymin, ymax);
-		}
-		else if (propagationDirection == "-Z")
-		{
-			double feedPos = snapToMeshLine(zmax - feedRatio * (zmax - zmin), zLines);
-			if (feedPos > zLines[zLines.size() - 10 - 1]) portToShortError = true;
-
-			feedShift = zmax - feedPos;
-			measurementShift = zmax - snapToMeshLine(zmax - measurementRatio * (zmax - zmin), zLines);
-
-			if (zmaxBoundary != "PML_8" || zmax < zLines[zLines.size() - 1] - tolerance) pmlBoundaryMissing = true;
-
-			std::swap(zmin, zmax);
-		}
-
-		if (portToShortError)
-		{
-			throw std::string("Insufficient length of microstrip port in propagation direction: " + port->getName());
-		}
-
-		if (pmlBoundaryMissing)
-		{
-			throw std::string("The port is not backed by a PML boundary condition: " + port->getName());
+			setPortShifts(zLines, zmin, zmax, zminBoundary, zmaxBoundary);
 		}
 
 		runCommand
@@ -935,7 +917,7 @@ void FDTDSolver::addMicrostripPorts(std::stringstream& runCommand)
 			<< "    metal_prop = pec,\n"
 			<< "    start=[" << xmin << ", " << ymin << ", " << zmin << "],\n"
 			<< "    stop=[" << xmax << ", " << ymax << ", " << zmax << "],\n"
-			<< "    prop_dir='" << directionToAxis(propagationDirection) << "',\n"
+			<< "    prop_dir='" << propagationAxis << "',\n"
 			<< "    exc_dir='" << directionToAxis(upDirection) << "',\n"
 			<< "    priority = " << maximumObjectPriority + 1 << ",\n"
 			<< "    FeedShift = " << feedShift << ",\n"
