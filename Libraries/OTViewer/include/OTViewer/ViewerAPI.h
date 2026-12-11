@@ -69,6 +69,7 @@ namespace ViewerAPI {
 
 	__declspec(dllexport) void resetAllViews3D(ot::UID _osgModelID);
 	__declspec(dllexport) void refreshAllViews(ot::UID _osgModelID);
+	__declspec(dllexport) void updateSurfaceLabelScale(ot::UID _osgModelID);
 	__declspec(dllexport) void clearSelection(ot::UID _osgModelID);
 	__declspec(dllexport) void refreshSelection(ot::UID _osgModelID);
 	__declspec(dllexport) void selectObject(ot::UID _osgModelID, const std::string &name);

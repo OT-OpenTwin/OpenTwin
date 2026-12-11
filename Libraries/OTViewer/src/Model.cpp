@@ -278,6 +278,7 @@ void Model::activateModel()
 	{
 		m_isActive = true;
 		fillTree();
+		updateSurfaceLabelScale();
 
 		std::list<ot::UID> selectedTreeItemID;
 		getSelectedTreeItemIDs(selectedTreeItemID);
@@ -4687,6 +4688,24 @@ void Model::setHighlightLineWidth(double lineWidthValue)
 	};
 
 	setHighlightLineWidthRecursive(m_sceneNodesRoot, setHighlightLineWidthRecursive);
+}
+
+void Model::updateSurfaceLabelScale()
+{
+	auto updateLabels = [](SceneNodeBase* node, auto&& recurse) -> void
+	{
+		if (auto* geometryNode = dynamic_cast<SceneNodeGeometry*>(node))
+		{
+			geometryNode->updateSurfaceLabelScale();
+		}
+
+		for (auto* child : node->getChildren())
+		{
+			recurse(child, recurse);
+		}
+	};
+
+	updateLabels(m_sceneNodesRoot, updateLabels);
 }
 
 void Model::updateEdgeColorMode()

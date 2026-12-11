@@ -242,6 +242,13 @@ void ViewerAPI::refreshAllViews(ot::UID osgModelID)
 	getModelFromID(osgModelID)->refreshAllViews();
 }
 
+void ViewerAPI::updateSurfaceLabelScale(ot::UID osgModelID)
+{
+	Model* model = getModelFromID(osgModelID);
+	model->updateSurfaceLabelScale();
+	model->refreshAllViews();
+}
+
 void ViewerAPI::clearSelection(ot::UID osgModelID)
 {
 	getModelFromID(osgModelID)->clearSelection();

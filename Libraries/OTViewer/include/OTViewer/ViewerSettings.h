@@ -71,6 +71,9 @@ public:
 	double geometrySelectionTransparency;
 	ot::Color geometryHighlightColor;
 	double geometryHighlightLineWidth;
+	static constexpr double minSurfaceLabelScale = 0.01;
+	static constexpr double maxSurfaceLabelScale = 100.0;
+	double surfaceLabelScale = 1.0;
 	ot::Color geometryEdgeColor;
 	std::string geometryLightSourceDistance;
 

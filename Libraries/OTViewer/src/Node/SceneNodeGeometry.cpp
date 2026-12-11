@@ -17,6 +17,7 @@
 // limitations under the License.
 // @otlicense-end
 
+#include "OTViewer/GlobalFontPath.h"
 #include "OTViewer/Model.h"
 #include "OTViewer/ViewerSettings.h"
 #include "OTViewer/TextureMapManager.h"
@@ -573,15 +574,36 @@ void SceneNodeGeometry::initializeFromFacetData(std::vector<Geometry::Node> &nod
 	m_needsInitialization = false;
 }
 
+void SceneNodeGeometry::updateSurfaceLabelScale()
+{
+	constexpr float baseCharacterSizePixels = 16.0f;
+	if (m_surfaceLabel)
+	{
+		const float characterSize = baseCharacterSizePixels * static_cast<float>(ViewerSettings::instance()->surfaceLabelScale);
+		// Share a small set of glyph resolutions across labels and scale settings.
+		constexpr unsigned int maxGlyphResolution = 512;
+		unsigned int glyphResolution = 32;
+		while (glyphResolution < characterSize && glyphResolution < maxGlyphResolution)
+		{
+			glyphResolution *= 2;
+		}
+		if (glyphResolution != m_surfaceLabel->getFontWidth() || glyphResolution != m_surfaceLabel->getFontHeight())
+		{
+			m_surfaceLabel->setFontResolution(glyphResolution, glyphResolution);
+		}
+		m_surfaceLabel->setCharacterSize(characterSize);
+	}
+}
+
 void SceneNodeGeometry::attachText(osg::Node* triangleNode)
 {
+	m_surfaceLabel = nullptr;
 	if (triangleNode == nullptr || textString.empty())
 	{
 		return;
 	}
 
 	constexpr double epsilon = 1.0e-12;
-	constexpr float characterSize = 1.0f;
 	const double surfaceOffset = 1.0e-4;
 
 	osg::Vec3d normal = textNormal;
@@ -627,8 +649,12 @@ void SceneNodeGeometry::attachText(osg::Node* triangleNode)
 
 	osg::ref_ptr<osgText::Text> text = new osgText::Text;
 
+	static const osg::ref_ptr<osgText::Font> surfaceLabelFont = osgText::readRefFontFile(GlobalFontPath::instance());
+	text->setFont(surfaceLabelFont.get());
 	text->setText(textString);
-	text->setCharacterSize(characterSize);
+	text->setCharacterSizeMode(osgText::TextBase::SCREEN_COORDS);
+	m_surfaceLabel = text;
+	updateSurfaceLabelScale();
 	text->setAlignment(osgText::TextBase::CENTER_CENTER);
 	text->setColor(osg::Vec4(0.0f, 0.0f, 0.0f, 1.0f));
 

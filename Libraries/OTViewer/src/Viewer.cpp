@@ -80,6 +80,8 @@
 #include <osgViewer/CompositeViewer>
 #include <osgUtil/Optimizer>
 
+#include <algorithm>
+
 Viewer::Viewer(ot::UID modelID, ot::UID viewerID, double sw, double sh, int backgroundR, int backgroundG, int backgroundB, int overlayTextR, int overlayTextG, int overlayTextB, QWidget* _parent) :
 	QOpenGLWidget(_parent),
 	viewerUID(viewerID),
@@ -1298,6 +1300,14 @@ bool Viewer::geometrySettingsItemChanged(const std::string& _logicalName, const 
 		refresh();
 		return true;
 	}
+	else if (_logicalName == "Geometry/Surface Label Scale") {
+		const auto* actualItem = dynamic_cast<const ot::PropertyDouble*>(_item);
+		if (actualItem == nullptr) { OTAssert(0, "Cast item failed"); return true; }
+		settings->surfaceLabelScale = std::clamp(actualItem->getValue(), ViewerSettings::minSurfaceLabelScale, ViewerSettings::maxSurfaceLabelScale);
+		getModel()->updateSurfaceLabelScale();
+		getModel()->refreshAllViews();
+		return true;
+	}
 	else if (_logicalName == "Geometry/Edge Color Mode") {
 		const ot::PropertyStringList * actualItem = dynamic_cast<const ot::PropertyStringList *>(_item);
 		if (actualItem == nullptr) {
@@ -1487,6 +1497,7 @@ void Viewer::settingsSynchronized(const ot::PropertyGridCfg& _dataset) {
 	const ot::PropertyDouble* geometrySelectionTransparency = dynamic_cast<const ot::PropertyDouble*>(_dataset.findPropertyByPath("Geometry/Selection Transparency"));
 	const ot::PropertyColor* geometryHighlightColor = dynamic_cast<const ot::PropertyColor*>(_dataset.findPropertyByPath("Geometry/Highlight Color"));
 	const ot::PropertyDouble* geometryHighlightLineWidth = dynamic_cast<const ot::PropertyDouble*>(_dataset.findPropertyByPath("Geometry/Highlight Line Width"));
+	const auto* surfaceLabelScale = dynamic_cast<const ot::PropertyDouble*>(_dataset.findPropertyByPath("Geometry/Surface Label Scale"));
 	const ot::PropertyStringList *geometryEdgeColorMode = dynamic_cast<const ot::PropertyStringList *>(_dataset.findPropertyByPath("Geometry/Edge Color Mode"));
 	const ot::PropertyColor* geometryEdgeColor = dynamic_cast<const ot::PropertyColor*>(_dataset.findPropertyByPath("Geometry/Edge Color"));
 	const ot::PropertyStringList *geometryLightSourceDistance = dynamic_cast<const ot::PropertyStringList *>(_dataset.findPropertyByPath("Geometry/Light Source Distance"));
@@ -1534,6 +1545,9 @@ void Viewer::settingsSynchronized(const ot::PropertyGridCfg& _dataset) {
 	if (geometrySelectionTransparency) { settings->geometrySelectionTransparency = geometrySelectionTransparency->getValue(); }
 	if (geometryHighlightColor) { settings->geometryHighlightColor = geometryHighlightColor->getValue(); }
 	if (geometryHighlightLineWidth) { settings->geometryHighlightLineWidth = geometryHighlightLineWidth->getValue(); }
+	if (surfaceLabelScale) {
+		settings->surfaceLabelScale = std::clamp(surfaceLabelScale->getValue(), ViewerSettings::minSurfaceLabelScale, ViewerSettings::maxSurfaceLabelScale);
+	}
 	if (geometryEdgeColorMode) { settings->geometryEdgeColorMode = geometryEdgeColorMode->getCurrent(); }
 	if (geometryEdgeColor) { settings->geometryEdgeColor = geometryEdgeColor->getValue(); }
 	if (geometryLightSourceDistance) { settings->geometryLightSourceDistance = geometryLightSourceDistance->getCurrent(); }
@@ -1725,6 +1739,8 @@ ot::PropertyGridCfg Viewer::createSettings(void) {
 		geometry->addProperty(geometrySelectionTransparency);
 		geometry->addProperty(geometryHightlightColor);
 		geometry->addProperty(geometryHightlightLineWidth);
+		geometry->addProperty(new PropertyDouble("Surface Label Scale", settings->surfaceLabelScale,
+			ViewerSettings::minSurfaceLabelScale, ViewerSettings::maxSurfaceLabelScale));
 		geometry->addProperty(geometryEdgeColorMode);
 		geometry->addProperty(geometryEdgeColor);
 		geometry->addProperty(geometryLightSourceDistance);

@@ -132,6 +132,7 @@ public:
 
 	void setHighlightColor(const ot::Color & colorValue);
 	void setHighlightLineWidth(double lineWidth);
+	void updateSurfaceLabelScale();
 	void updateEdgeColorMode();
 
 	void selectFace(int faceId, bool flag);
@@ -189,6 +190,7 @@ private:
 	osg::ref_ptr<osg::Geometry> m_cutCapGeometryEdges;
 	bool m_enableEdgesDisplay;
 	std::string textString;
+	osg::ref_ptr<osgText::Text> m_surfaceLabel;
 	osg::Vec3d textPosition;
 	osg::Vec3d textNormal;
 	osg::Vec3d textDirU;
