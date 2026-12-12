@@ -376,26 +376,13 @@ void ot::PlotDataset::setSelected(bool _isSelected)
 
 void ot::PlotDataset::setHighlighted(bool _hasHighlight)
 {
-	double zVal = PlotBase::ItemZOrder::visibleCurves();
-
-	if (!m_isSelected)
+	if (m_isHighlighted == _hasHighlight)
 	{
-		zVal = PlotBase::ItemZOrder::dimmedCurves();
+		return;
 	}
 
-	if (_hasHighlight)
-	{
-		zVal = PlotBase::ItemZOrder::highlightedCurves();
-	}
-
-	if (m_cartesianCurve)
-	{
-		m_cartesianCurve->setZ(zVal);
-	}
-	if (m_polarCurve)
-	{
-		m_polarCurve->setZ(zVal);
-	}
+	m_isHighlighted = _hasHighlight;
+	this->updateCurveVisualization();
 }
 
 void ot::PlotDataset::setOtherHasHighlight(bool _otherHasHighlight)
@@ -415,6 +402,23 @@ void ot::PlotDataset::setOtherHasHighlight(bool _otherHasHighlight)
 
 void ot::PlotDataset::updateCurveVisualization()
 {
+	const bool isDimmed = !m_isHighlighted && (m_config.getDimmed() || m_otherHasHighlight);
+
+	bool hasOtherInactiveCurve = false;
+	if (!m_isHighlighted && m_isSelected && !isDimmed && m_ownerPlot)
+	{
+		for (const PlotDataset* dataset : m_ownerPlot->getAllDatasets())
+		{
+			if (dataset != this && (!dataset->isSelected() || dataset->getConfig().getDimmed()))
+			{
+				hasOtherInactiveCurve = true;
+				break;
+			}
+		}
+	}
+
+	const bool isEmphasized = m_isHighlighted || hasOtherInactiveCurve;
+
 	PenFCfg linePenCfg(m_config.getLinePen());
 	
 	QPen linePen = QtFactory::toQPen(linePenCfg);
@@ -426,7 +430,14 @@ void ot::PlotDataset::updateCurveVisualization()
 
 	QPen dimmedPen = linePen;
 	dimmedPen.setBrush(dimmedBrush);
-	dimmedPen.setWidthF(linePen.width());
+	dimmedPen.setWidthF(linePen.widthF());
+
+	if (isEmphasized)
+	{
+		constexpr double highlightWidthFactor = 2.0;
+		const double baseWidth = (linePen.widthF() > 0.0) ? linePen.widthF() : 1.0;
+		linePen.setWidthF(baseWidth * highlightWidthFactor);
+	}
 
 	QPen invisPen(QBrush(), 0., Qt::NoPen);
 
@@ -460,7 +471,11 @@ void ot::PlotDataset::updateCurveVisualization()
 
 	double zVal = PlotBase::ItemZOrder::visibleCurves();
 
-	if (!m_isSelected || m_otherHasHighlight)
+	if (m_isHighlighted)
+	{
+		zVal = PlotBase::ItemZOrder::highlightedCurves();
+	}
+	else if (isDimmed || !m_isSelected)
 	{
 		zVal = PlotBase::ItemZOrder::dimmedCurves();
 	}
@@ -477,9 +492,9 @@ void ot::PlotDataset::updateCurveVisualization()
 	// Setup curve pen
 	if (m_config.getVisible())
 	{
-		if (m_config.getDimmed() || m_otherHasHighlight)
+		if (isDimmed)
 		{
-			// Dimmend curve pen
+			// Dimmed curve pen
 			if (m_cartesianCurve)
 			{
 				m_cartesianCurve->setPen(dimmedPen);
@@ -518,7 +533,7 @@ void ot::PlotDataset::updateCurveVisualization()
 	// Setup points
 	if (pointSymbol != Plot1DCurveCfg::NoSymbol)
 	{
-		if (m_config.getDimmed() || m_otherHasHighlight)
+		if (isDimmed)
 		{
 			if (m_config.getLinePen().getStyle() == LineStyle::NoLine)
 			{

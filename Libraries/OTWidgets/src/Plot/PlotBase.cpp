@@ -366,7 +366,8 @@ void ot::PlotBase::clear(bool _clearCache)
 
 void ot::PlotBase::setSelectedCurves(const UIDList& _selectedCurves) 
 {
-	for (PlotDataset* dataset : this->getAllDatasets()) 
+	const auto datasets = this->getAllDatasets();
+	for (PlotDataset* dataset : datasets) 
 	{
 		if (std::find(_selectedCurves.begin(), _selectedCurves.end(), dataset->getEntityID()) != _selectedCurves.end()) 
 		{
@@ -375,6 +376,14 @@ void ot::PlotBase::setSelectedCurves(const UIDList& _selectedCurves)
 		else 
 		{
 			dataset->setSelected(false);
+		}
+	}
+
+	for (PlotDataset* dataset : datasets)
+	{
+		if (dataset->isSelected())
+		{
+			dataset->updateCurveVisualization();
 		}
 	}
 }

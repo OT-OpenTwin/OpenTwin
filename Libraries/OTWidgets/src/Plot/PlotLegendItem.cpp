@@ -149,12 +149,14 @@ void ot::PlotLegendItem::slotHovered()
 	auto plot = m_legend->getPlot();
 	OTAssertNullptr(plot);
 
+	m_dataset->setOtherHasHighlight(false);
 	m_dataset->setHighlighted(true);
 
-	for (auto dataset : m_legend->getPlot()->getAllDatasets())
+	for (auto dataset : plot->getAllDatasets())
 	{
 		if (dataset != m_dataset)
 		{
+			dataset->setHighlighted(false);
 			dataset->setOtherHasHighlight(true);
 		}
 	}
@@ -167,12 +169,17 @@ void ot::PlotLegendItem::slotUnhovered()
 	OTAssertNullptr(m_legend);
 	OTAssertNullptr(m_dataset);
 
+	if (!m_dataset->isHighlighted())
+	{
+		return;
+	}
+
 	auto plot = m_legend->getPlot();
 	OTAssertNullptr(plot);
 
 	m_dataset->setHighlighted(false);
 
-	for (auto dataset : m_legend->getPlot()->getAllDatasets())
+	for (auto dataset : plot->getAllDatasets())
 	{
 		if (dataset != m_dataset)
 		{

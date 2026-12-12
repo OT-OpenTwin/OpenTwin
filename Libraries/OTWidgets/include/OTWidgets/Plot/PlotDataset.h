@@ -149,6 +149,7 @@ namespace ot {
 		bool isSelected() const { return m_isSelected; };
 
 		void setHighlighted(bool _hasHighlight);
+		bool isHighlighted() const { return m_isHighlighted; };
 		void setOtherHasHighlight(bool _otherHasHighlight);
 
 		void setNavigationId(UID _id) { m_config.setNavigationId(_id); };
@@ -198,6 +199,7 @@ namespace ot {
 
 		bool m_isAttatched = false;
 		bool m_isSelected = true;
+		bool m_isHighlighted = false;
 		bool m_otherHasHighlight = false;
 		
 		PlotDatasetData m_data;
