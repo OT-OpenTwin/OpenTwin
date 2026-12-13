@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: ResultCollectionExtender.cpp
 // 
 // License:
@@ -32,6 +32,20 @@
 #include <set>
 #include <cassert>
 #include <algorithm>
+
+namespace
+{
+	template <typename Metadata>
+	std::string findAvailableLabel(const std::map<std::string, Metadata*>& _metadataByLabel, const std::string& _name)
+	{
+		std::string label = _name;
+		for (size_t suffix = 1; _metadataByLabel.find(label) != _metadataByLabel.end(); ++suffix)
+		{
+			label = _name + "_" + std::to_string(suffix);
+		}
+		return label;
+	}
+}
 
 ResultCollectionExtender::ResultCollectionExtender(const std::string& _collectionName, ot::components::ModelComponent& _modelComponent)
 	: ResultCollectionMetadataAccess(_collectionName,&_modelComponent), m_requiresUpdateMetadataCampaign(false)
@@ -227,43 +241,23 @@ ot::UIDList ResultCollectionExtender::addCampaignContextDataToParameters(Dataset
 		//Parameter was not dealt with. They are held within a shared_ptr and may occur in multiple dataDescriptions, so the second time they appear, they have an uid.
 		if (newParameter.parameterUID == 0)
 		{
-			std::map<std::string, MetadataParameter*> parameterToConsiderByLabel = parametersInCampaignByLabel;
-			parameterToConsiderByLabel.merge(m_parameterUpForStorageByLabel);
+			auto parametersByLabel = parametersInCampaignByLabel;
+			parametersByLabel.insert(m_parameterUpForStorageByLabel.begin(), m_parameterUpForStorageByLabel.end());
 
-			// First we try the parameter name as label and see if such a parameter already exists
-			std::string parameterLabel = newParameter.parameterName;
-			auto existingParameterByLabel = parameterToConsiderByLabel.find(parameterLabel);
-			if(existingParameterByLabel != parameterToConsiderByLabel.end())
+			const auto existing = std::find_if(parametersByLabel.begin(), parametersByLabel.end(),
+				[&newParameter](const auto& entry) { return *entry.second == newParameter; });
+			if (existing != parametersByLabel.end())
 			{
-				// Now we check if the found parameter is identical with the new parameter
-				if (*existingParameterByLabel->second != newParameter)
-				{
-					// Here we have a new parameter with the same label, so we search for a new, free label
-					int counter = 1;
-					while (existingParameterByLabel != parameterToConsiderByLabel.end())
-					{
-						parameterLabel = newParameter.parameterName + "_" + std::to_string(counter);
-						counter++;
-						existingParameterByLabel = parameterToConsiderByLabel.find(parameterLabel);
-					}
-					m_logger.log("Parameter " + newParameter.parameterName + " stored as new parameter with label: " + parameterLabel);
-					newParameter.parameterUID = findNextFreeParameterIndex(); // New parameter get a new UID
-					m_parameterUpForStorageByLabel[newParameter.parameterName] = (&newParameter);
-				}
-				else
-				{
-					newParameter.parameterUID = existingParameterByLabel->second->parameterUID; // Here the parameter are identical. Thus we take the already existing UID
-					// Label ramains the name
-				}
+				newParameter.parameterUID = existing->second->parameterUID;
+				newParameter.parameterLabel = existing->first;
 			}
 			else
 			{
-				// Here we introduce a new parameter, whichs label is not in use yet
-				newParameter.parameterUID = findNextFreeParameterIndex(); // New parameter get a new UID
-				m_parameterUpForStorageByLabel[newParameter.parameterName] = (&newParameter);
-				// Label ramains the name
+				newParameter.parameterLabel = findAvailableLabel(parametersByLabel, newParameter.parameterName);
+				newParameter.parameterUID = findNextFreeParameterIndex();
+				m_parameterUpForStorageByLabel.emplace(newParameter.parameterLabel, &newParameter);
+				m_logger.log("Parameter " + newParameter.parameterName + " stored as new parameter with label: " + newParameter.parameterLabel);
 			}
-			newParameter.parameterLabel = parameterLabel; // This is either the newly found unique label or the name
 		}
 		
 		dependingParameterIDs.push_back(newParameter.parameterUID);
@@ -277,43 +271,23 @@ void ResultCollectionExtender::addCampaignContextDataToQuantities(DatasetDescrip
 	assert(quantityDescription != nullptr);
 	MetadataQuantity& newQuantity = quantityDescription->getMetadataQuantity();
 	
-	std::map<std::string,MetadataQuantity*> quantitiesToConsiderByLabel  =  getMetadataCampaign().getMetadataQuantitiesByLabel();
-	m_quantitiesUpForStorageByLabel.merge(m_quantitiesUpForStorageByLabel);
+	auto quantitiesByLabel = getMetadataCampaign().getMetadataQuantitiesByLabel();
+	quantitiesByLabel.insert(m_quantitiesUpForStorageByLabel.begin(), m_quantitiesUpForStorageByLabel.end());
 
-	std::string quantityLabel = newQuantity.quantityName;
-	auto existingQuantityByLabel = quantitiesToConsiderByLabel.find(quantityLabel);
-	if (existingQuantityByLabel != quantitiesToConsiderByLabel.end())
+	const auto existing = std::find_if(quantitiesByLabel.begin(), quantitiesByLabel.end(),
+		[&newQuantity](const auto& entry) { return *entry.second == newQuantity; });
+	if (existing != quantitiesByLabel.end())
 	{
-		// Now we check if the found quantity is identical with the new quantity
-		if (*existingQuantityByLabel->second != newQuantity)
-		{
-			// Here we have a new quantity with the same label, so we search for a new, free label
-			int counter = 1;
-			while (existingQuantityByLabel != quantitiesToConsiderByLabel.end())
-			{
-				quantityLabel = newQuantity.quantityName+ "_" + std::to_string(counter);
-				counter++;
-				existingQuantityByLabel = quantitiesToConsiderByLabel.find(quantityLabel);
-			}
-			m_logger.log("Quantity " + newQuantity.quantityName+ " stored as new quantity with label: " + quantityLabel);
-			newQuantity.quantityIndex = findNextFreeParameterIndex(); // New quantity get a new UID
-			m_quantitiesUpForStorageByLabel[newQuantity.quantityName] = (&newQuantity);
-		}
-		else
-		{
-			newQuantity.quantityIndex= existingQuantityByLabel->second->quantityIndex; // Here the quantities are identical. Thus we take the already existing UID
-			newQuantity.quantityLabel = existingQuantityByLabel->second->quantityLabel;
-			newQuantity.m_tupleDescription = existingQuantityByLabel->second->m_tupleDescription;
-			newQuantity.dataDimensions = existingQuantityByLabel->second->dataDimensions;
-			// Label ramains the name
-		}
+		newQuantity.quantityIndex = existing->second->quantityIndex;
+		newQuantity.quantityLabel = existing->first;
 	}
 	else
 	{
-		newQuantity.quantityIndex = findNextFreeParameterIndex(); // New quantity get a new UID
-		m_quantitiesUpForStorageByLabel[newQuantity.quantityName] = (&newQuantity);
+		newQuantity.quantityLabel = findAvailableLabel(quantitiesByLabel, newQuantity.quantityName);
+		newQuantity.quantityIndex = findNextFreeQuantityIndex();
+		m_quantitiesUpForStorageByLabel.emplace(newQuantity.quantityLabel, &newQuantity);
+		m_logger.log("Quantity " + newQuantity.quantityName + " stored as new quantity with label: " + newQuantity.quantityLabel);
 	}
-	newQuantity.quantityLabel= quantityLabel; // This is either the newly found unique label or the name
 	newQuantity.dependingParameterIds = std::vector<ot::UID>(_dependingParameterIDs.begin(), _dependingParameterIDs.end());
 	m_logger.log("Quantity depends on " + std::to_string(_dependingParameterIDs.size()) + " parameter.");
 }

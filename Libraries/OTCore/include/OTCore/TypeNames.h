@@ -37,5 +37,16 @@ namespace ot
 		static std::string getBoolTypeName() { return "bool"; };
 		static std::string getDateTimeTypeName() { return "datetime"; };
 		static std::string getNotANumberTypeName() { return "NoN"; };
+
+		static bool isNumeric(const std::string& _type)
+		{
+			return _type == getInt32TypeName() || _type == getInt64TypeName() ||
+				_type == getFloatTypeName() || _type == getDoubleTypeName();
+		}
+
+		static bool areCompatible(const std::string& _first, const std::string& _second)
+		{
+			return _first == _second || (isNumeric(_first) && isNumeric(_second));
+		}
 	};
 }

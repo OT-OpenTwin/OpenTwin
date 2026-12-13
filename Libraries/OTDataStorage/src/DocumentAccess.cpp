@@ -269,7 +269,7 @@ namespace DataStorageAPI
 				{
 					responseData += ",";
 				}
-				responseData += bsoncxx::to_json(result);
+				responseData += bsoncxx::to_json(result, bsoncxx::ExtendedJsonMode::k_relaxed);
 				isFirst = false;
 			}
 			responseData += "]}";

@@ -19,6 +19,9 @@
 
 #pragma once
 #include "OTCore/MetadataHandle/MetadataCampaign.h"
+#include "OTCore/ComplexNumbers/SerialisationKeys.h"
+#include "OTCore/Tuple/TupleDescriptionComplex.h"
+#include "OTCore/TypeNames.h"
 
 #include "PythonExtension.h"
 #include "PythonException.h"
@@ -33,6 +36,10 @@
 #include "OTModelAPI/ModelServiceAPI.h"
 
 #include "TestStruct.h"
+
+#include <algorithm>
+#include <optional>
+#include <stdexcept>
 PyObject* PythonExtensions::OT_GetPropertyValue(PyObject* _self, PyObject* _args) 
 {
     try
@@ -421,13 +428,14 @@ PyObject *PythonExtensions::OT_GetDatasetInfosForPort(PyObject *_self, PyObject 
 			{
 				datasetInfoBase.m_dependingParameter.push_back(dependingParameter.parameterLabel);
 				datasetInfoBase.m_dependingParameterUnits[dependingParameter.parameterLabel] = dependingParameter.unit;
+				datasetInfoBase.m_importedParameterNamesByLabel[dependingParameter.parameterLabel] = dependingParameter.parameterName;
 			}
 
 			for (const MetadataQuantity& quantity : series.getQuantities())
 			{
 				DatasetInfoData datasetInfo = datasetInfoBase;
 				datasetInfo.m_quantityName = quantity.quantityLabel;
-				datasetInfo.m_quantityTupleDescription = quantity.m_tupleDescription;
+				datasetInfo.m_importedQuantityName = quantity.quantityName;
 				if (quantity.m_tupleDescription.getTupleUnits().size() == 1)
 				{
 					datasetInfo.m_quantityUnit = quantity.m_tupleDescription.getTupleUnits().front();
@@ -470,59 +478,208 @@ PyObject *PythonExtensions::OT_GetDatasetInfosForPort(PyObject *_self, PyObject 
 	return list;
 }
 
+namespace
+{
+	enum class CurveValueType { Int32, Int64, Double, Boolean, String, Complex };
+
+	bool isCurveNumber(CurveValueType _type)
+	{
+		return _type == CurveValueType::Int32 || _type == CurveValueType::Int64 || _type == CurveValueType::Double;
+	}
+
+	CurveValueType inferCurveValueType(const ot::JsonValue& _value, bool _allowComplex)
+	{
+		if (_value.IsInt()) return CurveValueType::Int32;
+		if (_value.IsInt64()) return CurveValueType::Int64;
+		if (_value.IsDouble()) return CurveValueType::Double;
+		if (_value.IsBool()) return CurveValueType::Boolean;
+		if (_value.IsString()) return CurveValueType::String;
+
+		using namespace ot::ComplexNumbers::SerialisationKeys;
+		if (_allowComplex && _value.IsObject() && _value.MemberCount() == 2 &&
+			_value.HasMember(g_real.c_str()) && _value[g_real.c_str()].IsNumber() &&
+			_value.HasMember(g_imag.c_str()) && _value[g_imag.c_str()].IsNumber())
+			return CurveValueType::Complex;
+
+		throw std::invalid_argument("Unsupported curve value. Use a scalar or a quantity with numeric real and imag fields.");
+	}
+
+	std::string curveScalarTypeName(CurveValueType _type)
+	{
+		switch (_type)
+		{
+		case CurveValueType::Int32: return ot::TypeNames::getInt32TypeName();
+		case CurveValueType::Int64: return ot::TypeNames::getInt64TypeName();
+		case CurveValueType::Double: return ot::TypeNames::getDoubleTypeName();
+		case CurveValueType::Boolean: return ot::TypeNames::getBoolTypeName();
+		case CurveValueType::String: return ot::TypeNames::getStringTypeName();
+		case CurveValueType::Complex: break;
+		}
+		throw std::invalid_argument("Expected a scalar curve value.");
+	}
+
+	struct CurveColumn
+	{
+		std::optional<CurveValueType> type;
+		bool hasNull = false;
+
+		void observe(const ot::JsonValue& _value, const std::string& _name, bool _allowComplex)
+		{
+			if (_value.IsNull())
+			{
+				hasNull = true;
+				return;
+			}
+			const CurveValueType observed = inferCurveValueType(_value, _allowComplex);
+			if (!type || *type == observed)
+				type = observed;
+			else if (isCurveNumber(*type) && isCurveNumber(observed))
+				type = std::max(*type, observed);
+			else
+				throw std::invalid_argument("Inconsistent value types for '" + _name + "'.");
+		}
+
+		CurveValueType resolve(const std::string& _name) const
+		{
+			if (!type)
+				throw std::invalid_argument("Cannot infer the datatype of '" + _name + "' from null values.");
+			if (hasNull && !isCurveNumber(*type))
+				throw std::invalid_argument("Null values are only supported in numeric scalar fields.");
+			return *type;
+		}
+	};
+}
+
 PyObject *PythonExtensions::OT_CreateCurveDataset(PyObject *_self, PyObject *_args)
 {
-	CPythonObjectBorrowed args(_args);
-	auto numberOfArguments = PyTuple_Size(args);
-	const int expectedNumberOfArguments = 4;
-	if (numberOfArguments != expectedNumberOfArguments)
-	{
-		throw std::exception("OT_GetDatasetInfosForPort expects three arguments");
-	}
-	
-	PythonObjectBuilder pyObBuilder;
-	std::string dataPoints = pyObBuilder.getStringValueFromTuple(args, 0, "Parameter 0");
-	
-	CPythonObjectBorrowed datasetInfos (PyTuple_GetItem(args, 1));
-	if (datasetInfos == nullptr)
-	{
-		throw PythonException("Failed extraction of parameter 1");
-	}
-	DatasetInfoData *datasetInfoData = PythonStructDatasetInfo_getData(datasetInfos);
-	
-	std::string seriesName = pyObBuilder.getStringValueFromTuple(args, 2, "Parameter 2");
-	std::string portName = pyObBuilder.getStringValueFromTuple(args, 3, "Parameter 3");
-	
-	MetadataSeries newSeries(seriesName);
-	
-	for (auto parameterWithUnit : datasetInfoData->m_dependingParameterUnits)
-	{
-		MetadataParameter newParameter;
-		newParameter.parameterName = parameterWithUnit.first;
-		newParameter.parameterLabel = parameterWithUnit.first;
-		newParameter.unit = parameterWithUnit.second;
-		newSeries.addParameter(newParameter);
-	}
-	MetadataQuantity newQuantity;
-	newQuantity.quantityName = datasetInfoData->m_quantityName;
-	newQuantity.quantityLabel = datasetInfoData->m_quantityName;
-	newQuantity.m_tupleDescription = datasetInfoData->m_quantityTupleDescription;
-	if (newQuantity.m_tupleDescription.isSingle())
-	{
-		newQuantity.m_tupleDescription.setTupleUnits({datasetInfoData->m_quantityUnit});
-	}
-	newSeries.addQuantity(newQuantity);
+	const char *dataPoints = nullptr;
+	const char *seriesName = nullptr;
+	const char *portName = nullptr;
+	PyObject *datasetInfoArg = nullptr;
+	if (!PyArg_ParseTuple(_args, "sOss:CreateCurveDataset", &dataPoints, &datasetInfoArg, &seriesName, &portName))
+		return nullptr;
 
-	MetadataCampaign newCampaign;
-	newCampaign.addSeriesMetadata(std::move(newSeries));
+	try
+	{
+		if (PyList_Check(datasetInfoArg))
+		{
+			if (PyList_GET_SIZE(datasetInfoArg) != 1)
+				throw std::invalid_argument("Select exactly one DatasetInfo for CreateCurveDataset.");
+			datasetInfoArg = PyList_GET_ITEM(datasetInfoArg, 0);
+		}
+		const DatasetInfoData *datasetInfo = PythonStructDatasetInfo_getData(datasetInfoArg);
+		if (!datasetInfo)
+			return nullptr;
 
-	ot::JsonDocument metaData;
-	ot::JsonObject serialisedCampaign;
-	newCampaign.addToJsonObject(serialisedCampaign, metaData.GetAllocator());
-	metaData.AddMember("Selected Campaign", serialisedCampaign, metaData.GetAllocator());
-	
-	DataBuffer::instance().overridePortData(portName, std::move(dataPoints));
-	DataBuffer::instance().overridePortMetaData(portName, ot::json::toJson(metaData));
+		ot::JsonDocument rows;
+		if (!rows.fromJson(dataPoints) || !rows.IsArray() || rows.Empty())
+			throw std::invalid_argument("CreateCurveDataset requires a nonempty JSON array of datapoints.");
 
-	Py_RETURN_NONE;
+		const std::string quantityField = MetadataQuantity::getFieldName();
+		const std::string seriesField = MetadataSeries::getFieldName();
+		const std::string valuesField = "Values";
+		std::string quantityLabel;
+		CurveColumn quantityColumn;
+		std::map<std::string, CurveColumn> parameters;
+		bool firstRow = true;
+		for (const ot::JsonValue& row : rows.GetArray())
+		{
+			if (!row.IsObject() || !row.HasMember(quantityField.c_str()) || !row[quantityField.c_str()].IsString() ||
+				!row.HasMember(seriesField.c_str()) || !row[seriesField.c_str()].IsString() || !row.HasMember(valuesField.c_str()))
+				throw std::invalid_argument("Every datapoint must contain Quantity, Series and Values.");
+
+			const std::string rowQuantity = row[quantityField.c_str()].GetString();
+			if (firstRow)
+				quantityLabel = rowQuantity;
+			if (quantityLabel.empty() || rowQuantity != quantityLabel)
+				throw std::invalid_argument("CreateCurveDataset requires exactly one quantity.");
+			quantityColumn.observe(row[valuesField.c_str()], quantityLabel, true);
+
+			for (const auto& member : row.GetObject())
+			{
+				const std::string label = member.name.GetString();
+				if (label == quantityField || label == seriesField || label == valuesField)
+					continue;
+				if (firstRow)
+					parameters.try_emplace(label);
+				const auto parameter = parameters.find(label);
+				if (parameter == parameters.end())
+					throw std::invalid_argument("All datapoints must have the same parameter fields.");
+				parameter->second.observe(member.value, label, false);
+			}
+			if (row.MemberCount() != parameters.size() + 3)
+				throw std::invalid_argument("All datapoints must have the same parameter fields.");
+			firstRow = false;
+		}
+
+		MetadataSeries series(seriesName);
+		MetadataQuantity quantity;
+		quantity.quantityLabel = quantityLabel;
+		quantity.quantityName = quantityLabel;
+		if (quantityLabel == datasetInfo->m_quantityName && !datasetInfo->m_importedQuantityName.empty())
+			quantity.quantityName = datasetInfo->m_importedQuantityName;
+		quantity.dataDimensions = {1};
+
+		const CurveValueType quantityType = quantityColumn.resolve(quantityLabel);
+		const std::string& quantityUnit = datasetInfo->m_quantityUnit;
+		if (quantityType == CurveValueType::Complex)
+		{
+			quantity.m_tupleDescription.setTupleTypeName(ot::TupleDescriptionComplex::name());
+			quantity.m_tupleDescription.setTupleFormatName(ot::ComplexNumbers::getFormatString(ot::ComplexNumberFormat::Cartesian));
+			const std::string type = ot::TypeNames::getDoubleTypeName();
+			quantity.m_tupleDescription.setTupleElementDataTypes({type, type});
+			quantity.m_tupleDescription.setTupleUnits({quantityUnit, quantityUnit});
+		}
+		else
+		{
+			quantity.m_tupleDescription.setTupleElementDataTypes({curveScalarTypeName(quantityType)});
+			quantity.m_tupleDescription.setTupleUnits({quantityUnit});
+		}
+
+		ot::UID parameterID = 0;
+		for (const auto& [label, column] : parameters)
+		{
+			MetadataParameter parameter;
+			parameter.parameterName = label;
+			const auto name = datasetInfo->m_importedParameterNamesByLabel.find(label);
+			if (name != datasetInfo->m_importedParameterNamesByLabel.end() && !name->second.empty())
+				parameter.parameterName = name->second;
+			parameter.parameterLabel = label;
+			const auto unit = datasetInfo->m_dependingParameterUnits.find(label);
+			if (unit != datasetInfo->m_dependingParameterUnits.end())
+				parameter.unit = unit->second;
+			parameter.typeName = curveScalarTypeName(column.resolve(label));
+			parameter.parameterUID = ++parameterID;
+			quantity.dependingParameterIds.push_back(parameterID);
+			series.addParameter(parameter);
+		}
+		series.addQuantity(quantity);
+
+		MetadataCampaign campaign;
+		campaign.addSeriesMetadata(std::move(series));
+
+		ot::JsonDocument metadata;
+		ot::JsonObject serializedCampaign;
+		campaign.addToJsonObject(serializedCampaign, metadata.GetAllocator());
+		metadata.AddMember("Selected Campaign", serializedCampaign, metadata.GetAllocator());
+		const std::string serializedMetadata = ot::json::toJson(metadata);
+
+		DataBuffer::instance().overridePortData(portName, dataPoints);
+		DataBuffer::instance().overridePortMetaData(portName, serializedMetadata);
+		Py_RETURN_NONE;
+	}
+	catch (const std::invalid_argument& error)
+	{
+		PyErr_SetString(PyExc_ValueError, error.what());
+	}
+	catch (const std::bad_alloc&)
+	{
+		return PyErr_NoMemory();
+	}
+	catch (const std::exception& error)
+	{
+		if (!PyErr_Occurred())
+			PyErr_SetString(PyExc_RuntimeError, error.what());
+	}
+	return nullptr;
 }

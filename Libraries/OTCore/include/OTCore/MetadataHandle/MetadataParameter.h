@@ -26,6 +26,7 @@
 #include "OTCore/Variable/VariableToJSONConverter.h"
 #include "OTCore/Variable/JSONToVariableConverter.h"
 #include "OTCore/CoreAPIExport.h"
+#include "OTCore/TypeNames.h"
 
 // std header
 #include <map>
@@ -61,7 +62,7 @@ public:
 
 	bool operator==(const MetadataParameter& other) const
 	{
-		const bool equal = this->typeName == other.typeName &&
+		const bool equal = ot::TypeNames::areCompatible(this->typeName, other.typeName) &&
 			this->unit == other.unit &&
 			this->parameterName == other.parameterName;
 		return equal;

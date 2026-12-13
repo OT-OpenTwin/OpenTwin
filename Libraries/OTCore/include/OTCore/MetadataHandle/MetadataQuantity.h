@@ -26,9 +26,11 @@
 #include "OTCore/Tuple/TupleInstance.h"
 #include "OTCore/Variable/Variable.h"
 #include "OTCore/CoreAPIExport.h"
+#include "OTCore/TypeNames.h"
 
 // std header
 #include <stdint.h>
+#include <algorithm>
 #include <string>
 #include <map>
 #include <list>
@@ -75,11 +77,14 @@ public:
 	
 	const bool operator==(const MetadataQuantity& _other) const
 	{
-		//Two metadata quantities are equal, if they have the same data structure:
-		const bool isEqual  = this->quantityName == _other.quantityName && 
-			this->dataDimensions == _other.dataDimensions &&
-			(m_tupleDescription) == (_other.m_tupleDescription);
-		return isEqual;
+		const auto& otherTuple = _other.m_tupleDescription;
+		const auto& types = m_tupleDescription.getTupleElementDataTypes();
+		const auto& otherTypes = otherTuple.getTupleElementDataTypes();
+		return quantityName == _other.quantityName && dataDimensions == _other.dataDimensions &&
+			m_tupleDescription.getTupleTypeName() == otherTuple.getTupleTypeName() &&
+			m_tupleDescription.getTupleFormatName() == otherTuple.getTupleFormatName() &&
+			m_tupleDescription.getTupleUnits() == otherTuple.getTupleUnits() &&
+			std::equal(types.begin(), types.end(), otherTypes.begin(), otherTypes.end(), ot::TypeNames::areCompatible);
 	}
 
 	const bool operator!=(const MetadataQuantity& _other) const

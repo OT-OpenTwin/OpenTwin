@@ -124,10 +124,6 @@ void MetadataCampaign::updateMetadataOverview(MetadataSeries& seriesMetadata)
 			m_quantityOverviewByUID[quantity.quantityIndex] = quantity;
 			m_quantityOverviewByLabel[quantity.quantityLabel] = &m_quantityOverviewByUID[quantity.quantityIndex];
 		}
-		else
-		{
-			//assert(0); //Each quantity should only be added once.
-		}
 		
 		MetadataQuantity& quantityInOverview = m_quantityOverviewByUID[quantity.quantityIndex];
 		for (ot::UID parameterID : quantity.dependingParameterIds)
@@ -135,6 +131,13 @@ void MetadataCampaign::updateMetadataOverview(MetadataSeries& seriesMetadata)
 			auto dependingParameter = m_parameterOverviewByUID.find(parameterID);
 			if (dependingParameter != m_parameterOverviewByUID.end())
 			{
+				// A quantity UID can be shared by series with different parameter UIDs.
+				auto& overviewParameterIDs = quantityInOverview.dependingParameterIds;
+				if (std::find(overviewParameterIDs.begin(), overviewParameterIDs.end(), parameterID) == overviewParameterIDs.end())
+				{
+					overviewParameterIDs.push_back(parameterID);
+				}
+
 				if (std::find(quantity.dependingParameterLabels.begin(), quantity.dependingParameterLabels.end(), dependingParameter->second.parameterLabel) == quantity.dependingParameterLabels.end())
 				{
 					quantity.dependingParameterLabels.push_back(dependingParameter->second.parameterLabel);

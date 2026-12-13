@@ -82,7 +82,10 @@ namespace PythonExtensions {
         {"GetFolderItemNames", OT_GetFolderEntities, METH_VARARGS, "Retrieving all entities of a given folder."},
         {"GetPropertyGroups", OT_GetPropertyGroups, METH_VARARGS, "Retrieving all entities of a given folder."},
         {"GetDatasetInfosForPort", OT_GetDatasetInfosForPort, METH_VARARGS, "Getting comprised information of the datasets at the given port."},
-        {"CreateCurveDataset", OT_CreateCurveDataset, METH_VARARGS, "Creating a curve dataset for the given port."},
+        {"CreateCurveDataset", OT_CreateCurveDataset, METH_VARARGS,
+         "CreateCurveDataset(dataPoints, datasetInfo, seriesName, portName) -> None. "
+         "Units come from a DatasetInfo object or a one-element list containing it. "
+         "Datatypes and tuple shape are inferred from the rows."},
         {NULL, NULL, 0, NULL}        // Sentinel
     };
 

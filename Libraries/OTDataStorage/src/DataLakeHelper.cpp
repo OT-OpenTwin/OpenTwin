@@ -7,7 +7,25 @@
 #include "OTDataStorage/CumulativeLogMessage.h"
 #include "OTCore/JSON/JSONHelper.h"
 #include "OTCore/Units/SIUnits.h"
+#include "OTCore/TypeNames.h"
 
+namespace
+{
+	bool matchesStoredType(const ot::JsonValue& _value, const std::string& _metadataType)
+	{
+		if (ot::TypeNames::isNumeric(_metadataType))
+			return _value.IsNumber() || _value.IsNull();
+		return ot::json::isOfType(_value, _metadataType);
+	}
+
+	ot::Variable decodeStoredScalar(const ot::JsonValue& _value, ot::JSONToVariableConverter& _converter)
+	{
+		// BSON stores both float and double as double. Preserve the stored precision.
+		if (_value.IsDouble())
+			return ot::Variable(_value.GetDouble());
+		return _converter(_value);
+	}
+}
 
 const std::string DataLakeHelper::m_resultDataField = "Data";
 
@@ -109,7 +127,7 @@ ot::JsonDocument DataLakeHelper::createClearTextResult(const ot::DataLakeAccessC
 		{
 			const std::string& mongoDBFieldName = parameterDecoderByKey.first;
 			const std::string& label = parameterDecoderByKey.second.getLabel();
-			const std::vector<std::string> units = parameterDecoderByKey.second.getTupleInstance().getTupleUnits();
+			const auto& types = parameterDecoderByKey.second.getTupleInstance().getTupleElementDataTypes();
 			if (singleMongoDocument.HasMember(mongoDBFieldName.c_str()))
 			{
 				// First we convert the parameter UID into a readable label.
@@ -117,20 +135,16 @@ ot::JsonDocument DataLakeHelper::createClearTextResult(const ot::DataLakeAccessC
 				
 				//Now we do value transformations if necessary.
 				ot::JsonValue value(singleMongoDocument[mongoDBFieldName.c_str()], clearTextDoc.GetAllocator());
-				if (units.size() > 1)
+				if (types.size() == 1 && !types.front().empty() && !matchesStoredType(value, types.front()))
 				{
-					bool typeIsConsistent = ot::json::isOfType(value, units.front());
-					if (!typeIsConsistent)
-					{
-						cumulativeMessage.addLineToMessage(logPrefixDataModelInconsistency + "Value for field '" + label + "' has type '" + ot::json::getTypeName(value) + "' which is inconsistent with expected type '" + units.front());
-					}
+					cumulativeMessage.addLineToMessage(logPrefixDataModelInconsistency + "Value for field '" + label + "' has type '" + ot::json::getTypeName(value) + "' which is inconsistent with expected type '" + types.front() + "'.");
 				}
 				if (_config.hasParameterValueTransformer(mongoDBFieldName))
 				{
 					const ot::ValueProcessing& valueProcessing =_config.getParameterValueTransformer(mongoDBFieldName);
 					if (!valueProcessing.isEmpty())
 					{
-						ot::Variable temp =	jsonToVariableConverter(value);
+						ot::Variable temp = decodeStoredScalar(value, jsonToVariableConverter);
 						ot::Variable transformed = valueProcessing.execute(temp);
 						ot::JsonValue transformedEntry = variableToJSONConverter(transformed, clearTextDoc.GetAllocator());
 						clearTextEntry.AddMember(std::move(newKey), std::move(transformedEntry), clearTextDoc.GetAllocator());
@@ -199,7 +213,7 @@ ot::JsonDocument DataLakeHelper::createClearTextResult(const ot::DataLakeAccessC
 				typeName = quantityTupleInstance.getTupleTypeName();
 
 			}
-			const bool typeConsistent = ot::json::isOfType(quantityValue, typeName);
+			const bool typeConsistent = matchesStoredType(quantityValue, typeName);
 			if (!typeConsistent)
 			{
 				cumulativeMessage.addLineToMessage(logPrefixDataModelInconsistency + "Value for field '" + quantityLabel + "' has type '" + ot::json::getTypeName(quantityValue) + "' which is inconsistent with expected type '" + typeName);
@@ -217,7 +231,7 @@ ot::JsonDocument DataLakeHelper::createClearTextResult(const ot::DataLakeAccessC
 				}
 				else
 				{
-					ot::Variable temp = jsonToVariableConverter(quantityValue);
+					ot::Variable temp = decodeStoredScalar(quantityValue, jsonToVariableConverter);
 					ot::Variable transformed = singleEntryProcessing.execute(temp);
 					ot::JsonValue transformedEntry = variableToJSONConverter(transformed, clearTextDoc.GetAllocator());
 					clearTextEntry.AddMember(ot::JsonString(valuesFieldName, clearTextDoc.GetAllocator()), std::move(transformedEntry), clearTextDoc.GetAllocator());
