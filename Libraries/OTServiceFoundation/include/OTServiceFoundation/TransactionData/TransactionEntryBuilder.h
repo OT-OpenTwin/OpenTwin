@@ -5,11 +5,7 @@ namespace ot
 	class OT_SERVICEFOUNDATION_API_EXPORT TransactionEntryBuilder
 	{
 	public:
-		static TransactionEntryBuilder& INSTANCE()
-		{
-			static TransactionEntryBuilder INSTANCE;
-			return INSTANCE;
-		}
+		static TransactionEntryBuilder& INSTANCE();
 		void initiate(const std::string& _collectionName, const std::string& _userName);
 
 		void addFromEntity(ot::EntityIdentifier _entityID);
@@ -25,7 +21,7 @@ namespace ot
 		std::list<ot::EntityIdentifier> m_from;
 		std::list<ot::EntityIdentifier> m_to;
 		ot::TransactionType m_type = ot::TransactionType::UNKNOWN;
-		ot::TransactionCollectionAccess* m_logger = nullptr;
+		std::string m_collectionName;
 		std::string m_userName;
 		std::string m_description;
 	};

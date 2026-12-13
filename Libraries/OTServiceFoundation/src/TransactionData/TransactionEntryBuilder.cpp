@@ -2,14 +2,18 @@
 
 #include "OTServiceFoundation/TransactionData/TransactionEntry.h"
 
+ot::TransactionEntryBuilder& ot::TransactionEntryBuilder::INSTANCE()
+{
+	thread_local TransactionEntryBuilder builder;
+	return builder;
+}
+
 void ot::TransactionEntryBuilder::initiate(const std::string& _collectionName, const std::string& _userName)
 {
-	if (m_logger == nullptr)
-	{
-		m_logger = new ot::TransactionCollectionAccess(_collectionName);
-		m_userName = _userName;
-	}
-
+	m_collectionName = _collectionName;
+	m_userName = _userName;
+	m_type = ot::TransactionType::UNKNOWN;
+	m_description.clear();
 	m_from.clear();
 	m_to.clear();
 }
@@ -26,12 +30,11 @@ void ot::TransactionEntryBuilder::addToEntity(ot::EntityIdentifier _entityID)
 
 void ot::TransactionEntryBuilder::log()
 {
-	assert(m_logger != nullptr);
-
-	if (m_from.size() > 0 && m_to.size() > 0)
+	if (!m_from.empty() && !m_to.empty())
 	{
 		ot::TransactionEntry entry(m_userName, m_type, m_description, m_from, m_to);
-
-		m_logger->log(entry);
+		// MongoDB collection handles belong to the client of the calling thread.
+		ot::TransactionCollectionAccess logger(m_collectionName);
+		logger.log(entry);
 	}
 }

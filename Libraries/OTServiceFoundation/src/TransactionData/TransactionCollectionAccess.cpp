@@ -12,7 +12,6 @@ void ot::TransactionCollectionAccess::log(TransactionEntry& _transactionEntry)
 	BsonValue entry = toBSON(_transactionEntry);
 	BsonViewOrValue view = entry.view();
 	m_dataLakeAPI.insertDocumentToDataLakePartition(view, false, false);
-	m_dataLakeAPI.flushQueuedData();
 }
 
 std::list<ot::TransactionEntry> ot::TransactionCollectionAccess::searchEntry(TransactionType _transactionType, ot::EntityIdentifier _startVertex, EdgeDirection _edgeDirection)
