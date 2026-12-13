@@ -48,8 +48,9 @@ void EntityVisVtkVectorVolumeComplex::readSpecificDataFromDataBase(const bsoncxx
 	// We read the parent class information first 
 	EntityVis2D3D::readSpecificDataFromDataBase(doc_view, entityMap);
 
-	// Now load the data from the storage
-
+	// Add visualization properties introduced after older results were saved.
+	updatePropertyVisibilities();
+	getProperties().forceResetUpdateForAllProperties();
 	resetModified();
 }
 

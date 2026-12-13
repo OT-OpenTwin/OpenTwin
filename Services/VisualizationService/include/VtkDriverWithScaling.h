@@ -25,6 +25,9 @@
 #include <vtkPolyDataMapper.h>
 #include <vtkLookupTable.h>
 
+namespace osg { class Node; }
+class vtkAlgorithmOutput;
+
 class VtkDriverWithScaling : public VtkDriver {
 public:
 	VtkDriverWithScaling();
@@ -35,6 +38,7 @@ public:
 	void getColorRampData(std::string& colorRampData);
 
 protected:
+	void AddSurfaceContourNode(vtkAlgorithmOutput* scalar, osg::Node* parent, bool isolines, const double isolineColor[3]);
 	void SetColouring(vtkPolyDataMapper* mapper, bool preserveColorRampEndpoints = false);
 	void getMinMaxScaling(double& minVal, double& maxVal);
 	virtual void DeletePropertyData(void);

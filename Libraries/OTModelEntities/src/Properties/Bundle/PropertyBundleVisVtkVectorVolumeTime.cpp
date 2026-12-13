@@ -18,6 +18,9 @@
 // @otlicense-end
 
 #include "OTModelEntities/Properties/Bundle/PropertyBundleVisVtkVectorVolumeTime.h"
+#include "OTModelEntities/Properties/Items/EntityPropertiesEntityList.h"
+
+#include <algorithm>
 
 void PropertyBundleVisVtkVectorVolumeTime::setProperties(EntityBase * _thisObject)
 {
@@ -25,7 +28,8 @@ void PropertyBundleVisVtkVectorVolumeTime::setProperties(EntityBase * _thisObjec
 		{
 			m_properties.GetValueArrows3D(),
 			m_properties.GetValueArrows2D(),
-			m_properties.GetValueContour2D()
+			m_properties.GetValueContour2D(),
+			m_properties.GetValueContour3D()
 		}, m_properties.GetValueArrows3D(), m_defaultCategory, _thisObject->getProperties());
 	
 	EntityPropertiesSelection::createProperty(m_groupNameContour, m_properties.GetNameVisComponent(),
@@ -75,8 +79,34 @@ bool PropertyBundleVisVtkVectorVolumeTime::updatePropertyVisibility(EntityBase *
 	assert(visComp != nullptr);
 	assert(maxArrows != nullptr);
 
+	const auto& options = visType->getOptions();
+	if (std::none_of(options.begin(), options.end(), [this](const auto& option) { return option.first == m_properties.GetValueContour3D(); }))
+	{
+		visType->addOption(m_properties.GetValueContour3D());
+		visType->resetNeedsUpdate();
+		changes = true;
+	}
+
 	PropertiesVisCartesianVector::VisualizationType type = m_properties.GetVisualizationType(visType->getValue());
 	assert(type != PropertiesVisCartesianVector::VisualizationType::UNKNOWN);
+
+	const bool contour3D = type == PropertiesVisCartesianVector::VisualizationType::Contour3D;
+	auto& properties = _thisObject->getProperties();
+	auto* body = dynamic_cast<EntityPropertiesEntityList*>(properties.getProperty(m_properties.GetNameContourBody(), m_groupNameContour));
+	if (body == nullptr)
+	{
+		body = EntityPropertiesEntityList::createProperty(m_groupNameContour, m_properties.GetNameContourBody(),
+			"Geometry", ot::invalidUID, "Geometry", ot::invalidUID, m_defaultCategory, properties);
+		body->setIncludeRoot(true);
+		body->setRecursive(true);
+		body->setFilter("EntityGeometry");
+		changes = true;
+	}
+	if (body->getVisible() != contour3D)
+	{
+		body->setVisible(contour3D);
+		changes = true;
+	}
 
 	if (type == PropertiesVisCartesianVector::VisualizationType::Arrows3D)
 	{
@@ -164,7 +194,7 @@ bool PropertyBundleVisVtkVectorVolumeTime::updatePropertyVisibility(EntityBase *
 			changes |= true;
 		}
 	}
-	else if(type == PropertiesVisCartesianVector::VisualizationType::Contour2D)
+	else if(type == PropertiesVisCartesianVector::VisualizationType::Contour2D || contour3D)
 	{
 		if (!visComp->getVisible())
 		{
@@ -186,14 +216,14 @@ bool PropertyBundleVisVtkVectorVolumeTime::updatePropertyVisibility(EntityBase *
 			arrowScale->setVisible(false);
 			changes |= true;
 		}
-		if (!show2dMesh->getVisible())
+		if (show2dMesh->getVisible() == contour3D)
 		{
-			show2dMesh->setVisible(true);
+			show2dMesh->setVisible(!contour3D);
 			changes |= true;
 		}
-		if (!color2dMesh->getVisible())
+		if (color2dMesh->getVisible() == contour3D)
 		{
-			color2dMesh->setVisible(true);
+			color2dMesh->setVisible(!contour3D);
 			changes |= true;
 		}
 		if (!show2dIsolines->getVisible())
@@ -223,7 +253,8 @@ bool PropertyBundleVisVtkVectorVolumeTime::is2dType(EntityBase* _thisObject)
 	PropertiesVisCartesianVector::VisualizationType type = m_properties.GetVisualizationType(visType->getValue());
 	assert(type != PropertiesVisCartesianVector::VisualizationType::UNKNOWN);
 
-	if (type == PropertiesVisCartesianVector::VisualizationType::Arrows3D)
+	if (type == PropertiesVisCartesianVector::VisualizationType::Arrows3D ||
+		type == PropertiesVisCartesianVector::VisualizationType::Contour3D)
 	{
 		return false;
 	}

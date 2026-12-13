@@ -18,10 +18,28 @@
 // @otlicense-end
 
 #include "VtkDriverWithScaling.h"
+#include "vtk2osg.h"
 
 #include "OTModelEntities/EntityVis2D3D.h"
 
+#include <osg/Depth>
+#include <osg/Geode>
+#include <osg/Geometry>
+#include <osg/LightModel>
+#include <osg/Material>
+#include <osg/Switch>
+
+#include <vtkActor.h>
+#include <vtkCellArray.h>
+#include <vtkDataArray.h>
+#include <vtkBandedPolyDataContourFilter.h>
 #include <vtkNew.h>
+#include <vtkPointData.h>
+#include <vtkPolyData.h>
+#include <vtkPolyDataNormals.h>
+#include <vtkProperty.h>
+#include <vtkTriangleFilter.h>
+#include <vtkUnsignedCharArray.h>
 #include <vtkLookupTable.h>
 #include <vtkPolyDataMapper.h>
 
@@ -69,6 +87,136 @@ void VtkDriverWithScaling::getMinMaxScaling(double& minVal, double& maxVal)
 	else
 	{
 		throw std::invalid_argument("Not supported scaling method");
+	}
+}
+
+void VtkDriverWithScaling::AddSurfaceContourNode(vtkAlgorithmOutput* scalar, osg::Node* parent, bool isolines, const double isolineColor[3])
+{
+	const bool varyingField = scalarRange[0] < scalarRange[1];
+
+	// Compute normals before splitting by field value so a color boundary
+	// does not become a lighting seam. Split normals at sharp surface edges.
+	vtkNew<vtkPolyDataNormals> surfaceNormals;
+	surfaceNormals->SetInputConnection(scalar);
+	surfaceNormals->ComputePointNormalsOn();
+	surfaceNormals->SplittingOn();
+	surfaceNormals->SetFeatureAngle(30.0);
+	surfaceNormals->ConsistencyOff();
+
+	vtkNew<vtkBandedPolyDataContourFilter> bands;
+	bands->SetInputConnection(surfaceNormals->GetOutputPort());
+	bands->SetScalarModeToValue();
+	bands->GenerateValues(varyingField ? scalingData->GetColourResolution() : 1, scalarRange);
+	bands->SetGenerateContourEdges(isolines && varyingField);
+
+	vtkNew<vtkTriangleFilter> triangles;
+	triangles->SetInputConnection(bands->GetOutputPort());
+	triangles->PassVertsOff();
+	triangles->PassLinesOff();
+
+	vtkNew<vtkPolyDataMapper> mapper;
+	mapper->SetInputConnection(triangles->GetOutputPort());
+	mapper->SetScalarModeToUseCellData();
+	mapper->SetColorModeToMapScalars();
+	mapper->UseLookupTableScalarRangeOn();
+	SetColouring(mapper);
+	mapper->Update();
+
+	auto* surface = mapper->GetInput();
+	auto* mappedColors = mapper->MapScalars(1.0);
+	if (surface == nullptr || mappedColors == nullptr || mappedColors->GetNumberOfTuples() != surface->GetNumberOfPolys())
+	{
+		return;
+	}
+
+	auto* pointNormals = surface->GetPointData()->GetNormals();
+	const bool hasNormals = pointNormals != nullptr && pointNormals->GetNumberOfTuples() == surface->GetNumberOfPoints();
+
+	// Adjacent bands can share points but have different cell colors.
+	// Give each triangle's vertices the same color to keep the band flat.
+	osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array;
+	osg::ref_ptr<osg::Vec4ubArray> colors = new osg::Vec4ubArray;
+	osg::ref_ptr<osg::Vec3Array> normals = new osg::Vec3Array;
+	auto* polygons = surface->GetPolys();
+	vertices->reserve(3 * polygons->GetNumberOfCells());
+	colors->reserve(3 * polygons->GetNumberOfCells());
+	if (hasNormals)
+	{
+		normals->reserve(3 * polygons->GetNumberOfCells());
+	}
+
+	// Leave headroom for the diffuse contribution of the viewer's light.
+	const double colorScale = hasNormals ? 0.58 : 1.0;
+	vtkIdType cell = 0;
+	vtkIdType count;
+	const vtkIdType* ids;
+	for (polygons->InitTraversal(); polygons->GetNextCell(count, ids); ++cell)
+	{
+		const auto* color = mappedColors->GetPointer(4 * cell);
+		const osg::Vec4ub bandColor(static_cast<unsigned char>(color[0] * colorScale),
+			static_cast<unsigned char>(color[1] * colorScale), static_cast<unsigned char>(color[2] * colorScale), color[3]);
+		for (vtkIdType i = 0; i < count; ++i)
+		{
+			double point[3];
+			surface->GetPoint(ids[i], point);
+			vertices->push_back(osg::Vec3(point[0], point[1], point[2]));
+			colors->push_back(bandColor);
+			if (hasNormals)
+			{
+				double n[3];
+				pointNormals->GetTuple(ids[i], n);
+				osg::Vec3 normal(n[0], n[1], n[2]);
+				normal.normalize();
+				normals->push_back(normal);
+			}
+		}
+	}
+
+	osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry;
+	geometry->setVertexArray(vertices);
+	geometry->setColorArray(colors, osg::Array::BIND_PER_VERTEX);
+	geometry->addPrimitiveSet(new osg::DrawArrays(osg::PrimitiveSet::TRIANGLES, 0, static_cast<GLsizei>(vertices->size())));
+	geometry->setUseDisplayList(false);
+	geometry->setUseVertexBufferObjects(true);
+
+	osg::ref_ptr<osg::Geode> geode = new osg::Geode;
+	geode->addDrawable(geometry);
+	auto* state = geode->getOrCreateStateSet();
+	state->setMode(GL_CULL_FACE, osg::StateAttribute::OFF | osg::StateAttribute::PROTECTED);
+	state->setMode(GL_LIGHTING, hasNormals ? osg::StateAttribute::ON : osg::StateAttribute::OFF);
+	if (hasNormals)
+	{
+		geometry->setNormalArray(normals, osg::Array::BIND_PER_VERTEX);
+		state->setMode(GL_NORMALIZE, osg::StateAttribute::ON);
+
+		osg::ref_ptr<osg::LightModel> lightModel = new osg::LightModel;
+		lightModel->setTwoSided(true);
+		state->setAttributeAndModes(lightModel);
+
+		osg::ref_ptr<osg::Material> material = new osg::Material;
+		material->setColorMode(osg::Material::AMBIENT_AND_DIFFUSE);
+		material->setSpecular(osg::Material::FRONT_AND_BACK, osg::Vec4(0.06f, 0.06f, 0.06f, 1.0f));
+		material->setShininess(osg::Material::FRONT_AND_BACK, 24.0f);
+		state->setAttributeAndModes(material);
+	}
+	state->setAttributeAndModes(new osg::Depth(osg::Depth::LEQUAL, 0.0, 1.0 - 1e-6));
+	auto* parentSwitch = dynamic_cast<osg::Switch*>(parent);
+	parentSwitch->addChild(geode);
+
+	if (isolines && varyingField)
+	{
+		vtkNew<vtkPolyDataMapper> edgeMapper;
+		edgeMapper->SetInputData(bands->GetContourEdgesOutput());
+		edgeMapper->ScalarVisibilityOff();
+
+		vtkNew<vtkActor> actor;
+		actor->SetMapper(edgeMapper);
+		actor->GetProperty()->SetColor(isolineColor[0], isolineColor[1], isolineColor[2]);
+
+		osg::Node* edgeNode = VTKActorToOSG(actor);
+		// Isolines use a slightly closer depth range than the filled triangles.
+		edgeNode->getOrCreateStateSet()->setAttributeAndModes(new osg::Depth(osg::Depth::LEQUAL, 0.0, 1.0 - 2e-6));
+		parentSwitch->addChild(edgeNode);
 	}
 }
 

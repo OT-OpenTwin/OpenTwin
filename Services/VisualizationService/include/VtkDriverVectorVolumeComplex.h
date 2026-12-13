@@ -53,7 +53,7 @@ private:
 
 	void prepareComplexData();
 	vtkAlgorithmOutput* ApplyCutplane(osg::Node *parent);
-	void Assemble2DNode(osg::Node *parent);
+	void AssembleSectionNode(osg::Node *parent);
 	void Assemble3DNode(osg::Node* parent);
 
 	void AddNodeVectors(vtkAlgorithmOutput* input, osg::Node* parent);
@@ -66,6 +66,7 @@ private:
 
 	DataSourceVtkComplex* dataSource;
 	vtkAlgorithmOutput* dataConnection;
+	EntityVis2D3D* contourEntity = nullptr;
 
 	std::list<vtkObject*> objectsToDelete;
 };

@@ -26,6 +26,7 @@
 #include <ctime>
 
 class EntityVis2D3D;
+namespace ot { class ApplicationBase; }
 class DataSourceManagerItem;
 
 class VtkDriver
@@ -33,6 +34,8 @@ class VtkDriver
 public:
 	VtkDriver();
 	virtual ~VtkDriver();
+
+	void setApplication(ot::ApplicationBase* application) { m_application = application; }
 
 	virtual void setProperties(EntityVis2D3D *visEntity) = 0;
 	virtual std::string buildSceneNode(DataSourceManagerItem *dataItem, std::string& colorRamp) = 0;
@@ -42,6 +45,8 @@ public:
 	std::list<bool> GetUpdateTopoEntityForceVisible() { return updateTopoForceVisibility; }
 
 protected:
+	ot::ApplicationBase* m_application = nullptr;
+
 	void reportTime(const std::string &message, std::time_t &timer);
 
 	std::list<ot::UID> updateTopoEntityID;

@@ -126,6 +126,7 @@ std::pair<ot::UID, ot::UID> Application::createDataItems(EntityVis2D3D *visEntit
 		throw std::exception();
 	}
 
+	vtkDriver->setApplication(this);
 	vtkDriver->setProperties(visEntity);
 
 	// Load the data item

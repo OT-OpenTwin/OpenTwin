@@ -13,6 +13,8 @@ ot_add_dependency(VisualizationService
     OTGuiAPI
     OTServiceFoundation
     OTModelEntities
+    OTCADEntities
+    OCCT
     OTDataStorage
     OTModelAPI
     RJSON

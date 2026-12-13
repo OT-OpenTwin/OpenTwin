@@ -18,6 +18,7 @@
 // @otlicense-end
 
 #include "VtkDriverVectorVolumeComplex.h"
+#include "VtkSurfaceContourSampling.h"
 #include "DataSourceManager.h"
 #include "DataSourceManagerItem.h"
 #include "DataSourceUnstructuredMesh.h"
@@ -34,7 +35,6 @@
 #include <osg/Switch>
 #include <osg/Geometry>
 #include <osg/Geode>
-#include <osg/PolygonOffset>
 #include <osg/PolygonMode>
 #include <osg/LineWidth>
 #include <osg/LightModel>
@@ -51,6 +51,7 @@
 #include <vtkActor.h>
 #include <vtkNew.h>
 #include <vtkPolyDataMapper.h>
+#include <vtkTrivialProducer.h>
 #include <vtkCellDataToPointData.h>
 #include <vtkProperty.h>
 #include <vtkPolyData.h>
@@ -162,7 +163,7 @@ std::string VtkDriverVectorVolumeComplex::buildSceneNode(DataSourceManagerItem *
 		}
 		else
 		{
-			Assemble2DNode(node);
+			AssembleSectionNode(node);
 		}
 
 		getColorRampData(colorRamp);
@@ -460,11 +461,28 @@ void VtkDriverVectorVolumeComplex::Assemble3DNode(osg::Node* parent)
 	AddNodeVectors(data, parent);
 }
 
-void VtkDriverVectorVolumeComplex::Assemble2DNode(osg::Node *parent)
+void VtkDriverVectorVolumeComplex::AssembleSectionNode(osg::Node *parent)
 {
-	dataConnection = ApplyCutplane(parent);
+	const auto type = visData->GetSelectedVisType();
+	const bool contour3D = type == PropertiesVisCartesianVector::VisualizationType::Contour3D;
+	vtkNew<vtkTrivialProducer> surface;
+	if (contour3D)
+	{
+		if (m_application == nullptr || dataConnection == nullptr || contourEntity == nullptr)
+		{
+			return;
+		}
 
-	// Check whether we have valid output from the cutplane
+		auto samples = ot::sampleSurfaceContour(*m_application, *contourEntity, dataConnection, *dataSource->GetVtkGridAbs());
+		surface->SetOutput(samples);
+		dataConnection = surface->GetOutputPort();
+	}
+	else
+	{
+		dataConnection = ApplyCutplane(parent);
+	}
+
+	// Check whether the section contains valid samples.
 	vtkAlgorithm* producer = dataConnection->GetProducer();
 	int outPort = dataConnection->GetIndex();
 
@@ -495,15 +513,22 @@ void VtkDriverVectorVolumeComplex::Assemble2DNode(osg::Node *parent)
 
 		AddNodeVectors(data, parent);
 	}
-	else if (visData->GetSelectedVisType() == PropertiesVisCartesianVector::VisualizationType::Contour2D)
+	else if (type == PropertiesVisCartesianVector::VisualizationType::Contour2D || contour3D)
 	{
 		vtkAlgorithmOutput* scalar = SetScalarValues();
 
 		if (scalarRange[0] > scalarRange[1]) return; // Empty data
 
+		if (contour3D)
+		{
+			const double isolineColor[] = {visData->GetColor2dIsolinesR(), visData->GetColor2dIsolinesG(), visData->GetColor2dIsolinesB()};
+			AddSurfaceContourNode(scalar, parent, visData->GetShow2dIsolines(), isolineColor);
+			return;
+		}
+
 		vtkNew<vtkBandedPolyDataContourFilter> bf;
 		bf->SetInputConnection(scalar);
-		bf->SetGenerateContourEdges(true);
+		bf->SetGenerateContourEdges(visData->GetShow2dIsolines());
 		bf->SetScalarModeToValue();
 		bf->GenerateValues(scalingData->GetColourResolution(), scalarRange);
 		bf->Update();
@@ -542,7 +567,9 @@ void VtkDriverVectorVolumeComplex::Assemble2DNode(osg::Node *parent)
 
 vtkAlgorithmOutput * VtkDriverVectorVolumeComplex::SetScalarValues()
 {
-	if (   visData->GetSelectedVisType() != PropertiesVisCartesianVector::VisualizationType::Contour2D
+	const auto type = visData->GetSelectedVisType();
+	if (   (type != PropertiesVisCartesianVector::VisualizationType::Contour2D &&
+			type != PropertiesVisCartesianVector::VisualizationType::Contour3D)
 		|| visData->GetSelectedVisComp() == PropertiesVisCartesianVector::VisualizationComponent::Abs)
 	{
 		vtkVectorNorm * vectorNorm = vtkVectorNorm::New();
@@ -678,6 +705,7 @@ void VtkDriverVectorVolumeComplex::setProperties(EntityVis2D3D *visEntity)
 {
 	DeletePropertyData();
 	VtkDriverWithScaling::setProperties(visEntity);
+	contourEntity = visEntity;
 	planeData = new PropertyBundleDataHandlePlane(visEntity);
 	visData = new PropertyBundleDataHandleVisVectorVolumeComplex(visEntity);
 }
