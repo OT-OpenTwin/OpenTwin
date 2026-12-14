@@ -1,0 +1,8 @@
+    {
+      "name": "@OT_NAME@",
+      "type": "@OT_DEBUG_TYPE@",
+      "request": "launch",
+      "program": "@OT_PROGRAM@",
+      "args": @OT_ARGS@,
+      "cwd": "@OT_CWD@"@OT_ENV_BLOCK@
+    }

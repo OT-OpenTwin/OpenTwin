@@ -7,6 +7,7 @@ InstallationImages
 DebugFiles
 build/
 .vs/
+.vscode/
 
 # Build logs, also the lowercase buildlog_*.txt of older builds
 [bB]uild[lL]og_*.txt

@@ -25,7 +25,7 @@ from ..core.output import SEPARATOR, build_result, finish
 from ..core.platform import ENV_VARS, SYSTEM, WINDOWS, cmake_executable, ctest_executable, native_path
 from ..core.toolchain import apply_toolchain
 
-CLEAN_DIRS = [".vs", "build", "x64", "packages", "test"]
+CLEAN_DIRS = [".vs", ".vscode", "build", "x64", "packages", "test"]
 
 TEST_DLL_PATHS = {"debug": ("OT_ALL_DLLD", "ZLIB_DLLPATHD"), "release": ("OT_ALL_DLLR",)}
 
