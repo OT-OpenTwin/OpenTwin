@@ -44,6 +44,7 @@ SERVICES = {
     "OT_CIRCUIT_SIMULATOR_SERVICE_ROOT": "CircuitSimulatorService",
     "OT_PYRIT_SERVICE_ROOT": "PyritService",
     "OT_OPENEMS_SERVICE_ROOT": "OpenEMSService",
+    "OT_PALACE_SERVICE_ROOT": "PalaceService",
     "OT_LIBRARY_MANAGEMENT_SERVICE_ROOT": "LibraryManagementService",
     "OT_HIERARCHICAL_PROJECT_SERVICE_ROOT": "HierarchicalProjectService",
     "OT_FILEMANAGEMENT_PROJECT_SERVICE_ROOT": "FileManagementProjectService",

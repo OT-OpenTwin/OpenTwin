@@ -71,6 +71,7 @@ SUPPORTED_SERVICES = [
     "HierarchicalProjectService",
     "FileManagementProjectService",
     "OpenEMSService",
+    "PalaceService",
     "GatewayService",
 ]
 
