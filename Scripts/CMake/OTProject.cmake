@@ -393,7 +393,39 @@ function(_ot_initialize_target TARGET_NAME ROOT_PATH_VAR)
         "${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp"
     )
 
+    set(_is_app FALSE)
+    set(_is_python FALSE)
+    if("${ARGV2}" STREQUAL "APP")
+        set(_is_app TRUE)
+    elseif("${ARGV2}" STREQUAL "PYTHON")
+        set(_is_python TRUE)
+    elseif("${ARGV2}" STREQUAL "PYTHON_APP")
+        set(_is_app TRUE)
+        set(_is_python TRUE)
+    endif()
+
+    set(_entry_src "")
+    if(_is_app AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
+        list(LENGTH _src _src_count)
+        if(_src_count GREATER 1)
+            foreach(_candidate IN ITEMS
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/${TARGET_NAME}.cpp"
+            )
+                if("${_candidate}" IN_LIST _src)
+                    set(_entry_src "${_candidate}")
+                    list(REMOVE_ITEM _src "${_entry_src}")
+                    break()
+                endif()
+            endforeach()
+        endif()
+    endif()
+
     add_library(${_core} OBJECT ${_src} ${_hdr})
+
+    if(NOT "${_entry_src}" STREQUAL "")
+        set_property(TARGET ${_core} PROPERTY OT_BIN_ENTRY_SOURCE "${_entry_src}")
+    endif()
 
     if(NOT OT_PLATFORM_WINDOWS)
         set_property(TARGET ${_core} PROPERTY POSITION_INDEPENDENT_CODE ON)
@@ -405,7 +437,8 @@ function(_ot_initialize_target TARGET_NAME ROOT_PATH_VAR)
         CXX_EXTENSIONS NO
     )
 
-    if("${ARGV2}" STREQUAL "PYTHON")
+    if(_is_python)
+        set_property(TARGET ${_core} PROPERTY OT_IS_PYTHON TRUE)
         target_compile_definitions(${_core} PRIVATE
             $<${_OT_CFG_DEBUG}:_RELEASEDEBUG>
             $<${_OT_CFG_RELEASE}:NDEBUG>
@@ -481,7 +514,7 @@ function(ot_initialize_lib TARGET_NAME ROOT_PATH_VAR)
 endfunction()
 
 function(ot_initialize_bin TARGET_NAME ROOT_PATH_VAR)
-    _ot_initialize_target(${TARGET_NAME} ${ROOT_PATH_VAR})
+    _ot_initialize_target(${TARGET_NAME} ${ROOT_PATH_VAR} APP)
     _ot_target_core_name(_core ${TARGET_NAME})
     set_property(TARGET ${_core} PROPERTY OT_IS_APP TRUE)
 
@@ -491,7 +524,7 @@ function(ot_initialize_bin TARGET_NAME ROOT_PATH_VAR)
 endfunction()
 
 function(ot_initialize_bin_python TARGET_NAME ROOT_PATH_VAR)
-    _ot_initialize_target(${TARGET_NAME} ${ROOT_PATH_VAR} PYTHON)
+    _ot_initialize_target(${TARGET_NAME} ${ROOT_PATH_VAR} PYTHON_APP)
     _ot_target_core_name(_core ${TARGET_NAME})
     set_property(TARGET ${_core} PROPERTY OT_IS_APP TRUE)
 
@@ -587,6 +620,7 @@ function(ot_add_compile_definitions TARGET_NAME)
 
     foreach(def IN LISTS ARGN)
         target_compile_definitions(${_core} PRIVATE "${def}")
+        set_property(TARGET ${_core} APPEND PROPERTY OT_COMPILE_DEFINITIONS "${def}")
     endforeach()
 endfunction()
 
@@ -1374,6 +1408,52 @@ function(ot_finalize_bin TARGET_NAME)
 
     _ot_apply_all_deps(${TARGET_NAME} ${_core} "${_deps}")
 
+    get_property(_entry_src TARGET ${_core} PROPERTY OT_BIN_ENTRY_SOURCE)
+    if(_entry_src)
+        set(_entry_target "${TARGET_NAME}_main")
+        add_library(${_entry_target} OBJECT "${_entry_src}")
+
+        if(NOT OT_PLATFORM_WINDOWS)
+            set_property(TARGET ${_entry_target} PROPERTY POSITION_INDEPENDENT_CODE ON)
+        endif()
+
+        set_target_properties(${_entry_target} PROPERTIES
+            CXX_STANDARD 20
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS NO
+        )
+
+        get_target_property(_core_runtime ${_core} MSVC_RUNTIME_LIBRARY)
+        if(_core_runtime)
+            set_property(TARGET ${_entry_target} PROPERTY MSVC_RUNTIME_LIBRARY "${_core_runtime}")
+        endif()
+
+        get_target_property(_core_no_sdl ${_core} OT_NO_SDL)
+        if(_core_no_sdl)
+            set_property(TARGET ${_entry_target} PROPERTY OT_NO_SDL TRUE)
+        endif()
+
+        target_compile_definitions(${_entry_target} PRIVATE
+            $<GENEX_EVAL:$<TARGET_PROPERTY:${_core},COMPILE_DEFINITIONS>>
+        )
+        target_compile_options(${_entry_target} PRIVATE
+            $<GENEX_EVAL:$<TARGET_PROPERTY:${_core},COMPILE_OPTIONS>>
+        )
+        target_include_directories(${_entry_target} PRIVATE
+            $<GENEX_EVAL:$<TARGET_PROPERTY:${_core},INCLUDE_DIRECTORIES>>
+        )
+        target_include_directories(${_entry_target} SYSTEM PRIVATE
+            $<GENEX_EVAL:$<TARGET_PROPERTY:${_core},OT_THIRDPARTY_INCLUDES>>
+        )
+
+        get_target_property(_core_libs ${_core} LINK_LIBRARIES)
+        if(_core_libs)
+            target_link_libraries(${_entry_target} PRIVATE ${_core_libs})
+        endif()
+
+        target_sources(${TARGET_NAME} PRIVATE $<TARGET_OBJECTS:${_entry_target}>)
+    endif()
+
     _ot_set_automoc_if_qt(${_core} "${_deps}")
 endfunction()
 
@@ -2010,7 +2090,7 @@ macro(ot_add_test TARGET_NAME)
 endmacro()
 
 function(ot_initialize_test TEST_TARGET_NAME MAIN_TARGET_NAME)
-    file(GLOB TEST_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
+    file(GLOB TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 
     add_executable(${TEST_TARGET_NAME} ${TEST_SOURCES})
 
@@ -2020,6 +2100,7 @@ function(ot_initialize_test TEST_TARGET_NAME MAIN_TARGET_NAME)
         CXX_EXTENSIONS NO
     )
 
+    set(_core_is_python FALSE)
     _ot_target_core_name(_coreName ${MAIN_TARGET_NAME})
     if(TARGET ${_coreName})
         target_sources(${TEST_TARGET_NAME} PRIVATE $<TARGET_OBJECTS:${_coreName}>)
@@ -2027,6 +2108,16 @@ function(ot_initialize_test TEST_TARGET_NAME MAIN_TARGET_NAME)
         get_target_property(_export_macro ${_coreName} OT_EXPORT_MACRO)
         if(_export_macro)
             target_compile_definitions(${TEST_TARGET_NAME} PRIVATE "${_export_macro}")
+        endif()
+
+        get_target_property(_core_defs ${_coreName} OT_COMPILE_DEFINITIONS)
+        if(_core_defs)
+            target_compile_definitions(${TEST_TARGET_NAME} PRIVATE ${_core_defs})
+        endif()
+
+        get_target_property(_core_no_sdl ${_coreName} OT_NO_SDL)
+        if(_core_no_sdl)
+            set_property(TARGET ${TEST_TARGET_NAME} PROPERTY OT_NO_SDL TRUE)
         endif()
 
         get_target_property(_main_deps ${_coreName} OT_DEPS)
@@ -2038,6 +2129,17 @@ function(ot_initialize_test TEST_TARGET_NAME MAIN_TARGET_NAME)
         get_target_property(_core_runtime ${_coreName} MSVC_RUNTIME_LIBRARY)
         if(_core_runtime)
             set_property(TARGET ${TEST_TARGET_NAME} PROPERTY MSVC_RUNTIME_LIBRARY "${_core_runtime}")
+        endif()
+
+        get_target_property(_core_is_python ${_coreName} OT_IS_PYTHON)
+        if(_core_is_python)
+            target_compile_definitions(${TEST_TARGET_NAME} PRIVATE
+                $<${_OT_CFG_DEBUG}:_RELEASEDEBUG>
+                $<${_OT_CFG_RELEASE}:NDEBUG>
+            )
+            if(MSVC)
+                target_compile_options(${TEST_TARGET_NAME} PRIVATE $<${_OT_CFG_DEBUG}:/Od>)
+            endif()
         endif()
 
     elseif(TARGET ${MAIN_TARGET_NAME})
@@ -2054,8 +2156,8 @@ function(ot_initialize_test TEST_TARGET_NAME MAIN_TARGET_NAME)
     )
 
     target_include_directories(${TEST_TARGET_NAME} PRIVATE 
-        $<TARGET_PROPERTY:${MAIN_TARGET_NAME},INCLUDE_DIRECTORIES>
-        $<TARGET_PROPERTY:${_coreName},INCLUDE_DIRECTORIES>
+        $<GENEX_EVAL:$<TARGET_PROPERTY:${MAIN_TARGET_NAME},INCLUDE_DIRECTORIES>>
+        $<GENEX_EVAL:$<TARGET_PROPERTY:${_coreName},INCLUDE_DIRECTORIES>>
     )
 
     if(TARGET ${_coreName})
@@ -2075,7 +2177,7 @@ function(ot_initialize_test TEST_TARGET_NAME MAIN_TARGET_NAME)
     # A Python core runs the release runtime in every config, so its test links the
     # release gtest even in debug to avoid a /MD vs /MDd clash.
     set(_test_release_gtest FALSE)
-    if(DEFINED _core_runtime AND "${_core_runtime}" STREQUAL "MultiThreadedDLL")
+    if(_core_is_python OR (DEFINED _core_runtime AND "${_core_runtime}" STREQUAL "MultiThreadedDLL"))
         set(_test_release_gtest TRUE)
     endif()
 
@@ -2091,5 +2193,35 @@ function(ot_initialize_test TEST_TARGET_NAME MAIN_TARGET_NAME)
     endif()
 
     add_test(NAME ${TEST_TARGET_NAME} COMMAND ${TEST_TARGET_NAME})
+
+    # /MD in Debug too, so load release OT/Python DLLs before the /MDd debug DLLs.
+    if(_core_is_python AND OT_PLATFORM_WINDOWS)
+        set(_py_path_dirs "")
+        ot_get_env_path_list(_ot_all_dllr OT_ALL_DLLR)
+        if(_ot_all_dllr)
+            list(APPEND _py_path_dirs ${_ot_all_dllr})
+        endif()
+        ot_get_env_path_list(_oc_dllr OC_DLLR)
+        if(_oc_dllr)
+            list(APPEND _py_path_dirs ${_oc_dllr})
+        endif()
+        ot_get_env_path(_ot_python_bin OT_PYTHON_BIN)
+        if(NOT "${_ot_python_bin}" STREQUAL "")
+            list(APPEND _py_path_dirs "${_ot_python_bin}/Release")
+        endif()
+
+        if(_py_path_dirs)
+            list(REMOVE_DUPLICATES _py_path_dirs)
+            list(REVERSE _py_path_dirs)
+            set(_py_env_mods "")
+            foreach(_dir IN LISTS _py_path_dirs)
+                file(TO_NATIVE_PATH "${_dir}" _native_dir)
+                list(APPEND _py_env_mods "PATH=path_list_prepend:${_native_dir}")
+            endforeach()
+            set_tests_properties(${TEST_TARGET_NAME} PROPERTIES
+                ENVIRONMENT_MODIFICATION "${_py_env_mods}"
+            )
+        endif()
+    endif()
 endfunction()
 
