@@ -13,7 +13,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import os
 import sys
 from pathlib import Path
 from typing import Sequence
@@ -28,7 +27,7 @@ def main(argv: Sequence[str]) -> int:
     if argv:
         raise SystemExit("usage: certificates.py")
 
-    return create_local_certificates(os.environ)
+    return create_local_certificates(cli.environment())
 
 
 if __name__ == "__main__":

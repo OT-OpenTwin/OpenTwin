@@ -1,0 +1,37 @@
+[req]
+prompt = no
+distinguished_name = server_dn
+
+[ca_req]
+prompt = no
+distinguished_name = ca_dn
+
+[ca_dn]
+C  = DE
+ST = Frankfurt
+L  = Hessen
+O  = Frankfurt University of Applied Sciences
+OU = Computer Science and Engineering (Fb 2)
+CN = Local Test CA
+
+[server_dn]
+C  = DE
+ST = Frankfurt
+L  = Hessen
+O  = Frankfurt University of Applied Sciences
+OU = Computer Science and Engineering (Fb 2)
+CN = OpenTwin
+
+[ca_ext]
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always,issuer
+
+[server_ext]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth,clientAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+subjectAltName = DNS:localhost,IP:127.0.0.1
