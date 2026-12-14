@@ -1,10 +1,17 @@
     {
       "type": "cppgdb",
       "debuggerConfiguration": "gdb",
+      "targetArchitecture": "x64",
       "project": "CMakeLists.txt",
       "projectTarget": "lib@OT_TARGET@.so (@OT_CFG@\\lib@OT_TARGET@.so)",
       "name": "lib@OT_TARGET@.so (@OT_CFG@\\lib@OT_TARGET@.so)",
       "program": "@OT_PROGRAM@",
       "args": @OT_ARGS@,
-      "cwd": "@OT_CWD@"@OT_ENV_BLOCK@
+      "cwd": "@OT_CWD@"@OT_ENV_BLOCK@,
+      "customLaunchSetupCommands": [
+        { "text": "-environment-cd \"@OT_CWD@\"", "ignoreFailures": false }@OT_GDB_ENV_CMDS@,
+        { "text": "-file-exec-and-symbols \"@OT_PROGRAM@\"", "ignoreFailures": false },
+        { "text": "-exec-arguments @OT_GDB_ARGS@", "ignoreFailures": false }
+      ],
+      "launchCompleteCommand": "exec-run"
     }
