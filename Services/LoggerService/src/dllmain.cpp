@@ -22,6 +22,8 @@
 
 // OpenTwin header
 #include "OTSystem/AppExitCodes.h"
+#include "OTSystem/ArchitectureInfo.h"
+#include "OTSystem/SystemAPIExport.h"
 #include "OTCore/JSON/JSON.h"
 #include "OTCore/Logging/Logger.h"
 #include "OTCore/String.h"
@@ -31,7 +33,10 @@
 #include "OTCommunication/Dispatch/ActionDispatcher.h"
 
 // std header
+#include <iostream>
 #include <string>
+
+#ifdef OT_OS_WINDOWS
 #include <Windows.h>
 
 BOOL APIENTRY DllMain( HMODULE hModule,
@@ -49,6 +54,7 @@ BOOL APIENTRY DllMain( HMODULE hModule,
     }
     return TRUE;
 }
+#endif // OT_OS_WINDOWS
 
 namespace ot {
 	namespace intern {
@@ -111,7 +117,7 @@ namespace ot {
 
 extern "C"
 {
-	_declspec(dllexport) int init(const char * _unused1, const char * _serviceURL, const char * _unused2, const char * _unused3)
+	OT_SERVICE_EXPORT int init(const char * _unused1, const char * _serviceURL, const char * _unused2, const char * _unused3)
 	{
 		try {
 			if (_serviceURL == nullptr) {
@@ -142,36 +148,44 @@ extern "C"
 			OT_LOG_D("LoggerService starting");
 		}
 		catch (const std::exception & _e) {
+#ifdef OT_OS_WINDOWS
 			OutputDebugStringA("ERROR: ");
 			OutputDebugStringA(_e.what());
 			OutputDebugStringA("\n");
+#else
+			std::cerr << "ERROR: " << _e.what() << std::endl;
+#endif // OT_OS_WINDOWS
 			exit(ot::AppExitCode::GeneralError);
 		}
 		catch (...) {
+#ifdef OT_OS_WINDOWS
 			OutputDebugStringA("ERROR: Unknown error");
+#else
+			std::cerr << "ERROR: Unknown error" << std::endl;
+#endif // OT_OS_WINDOWS
 			exit(ot::AppExitCode::UnknownError);
 		}
 		return ot::AppExitCode::Success;
 	};
 
-	_declspec(dllexport) const char *getServiceURL(void) {
+	OT_SERVICE_EXPORT const char *getServiceURL(void) {
 		return ot::String::getCStringCopy(AppBase::instance().getServiceURL());
 	};
 
-	_declspec(dllexport) const char *performAction(const char * _json, const char * _senderIP) {
+	OT_SERVICE_EXPORT const char *performAction(const char * _json, const char * _senderIP) {
 		return ot::intern::dispatchAction(_json, ot::EXECUTE);
 	};
 
-	_declspec(dllexport) const char *performActionOneWayTLS(const char * _json, const char * _senderIP) {
+	OT_SERVICE_EXPORT const char *performActionOneWayTLS(const char * _json, const char * _senderIP) {
 		return ot::intern::dispatchAction(_json, ot::EXECUTE_ONE_WAY_TLS);
 	};
 
 	// The logger service is not queueing actions
-	_declspec(dllexport) const char *queueAction(const char * _json, const char * _senderIP) {
+	OT_SERVICE_EXPORT const char *queueAction(const char * _json, const char * _senderIP) {
 		return ot::intern::dispatchAction(_json, ot::QUEUE);
 	};
 
-	_declspec(dllexport) void deallocateData(const char * _data) {
+	OT_SERVICE_EXPORT void deallocateData(const char * _data) {
 		// Destroy data (e.g. return value form performAction)
 		if (_data != nullptr) {
 			delete[] _data;

@@ -25,6 +25,8 @@
 #else
 #define OT_SYS_API_EXPORT __declspec(dllimport)
 #endif // OPENTWINSYSTEM_EXPORTS
+#define OT_SERVICE_EXPORT __declspec(dllexport)
 #else
 #define OT_SYS_API_EXPORT
+#define OT_SERVICE_EXPORT __attribute__((visibility("default")))
 #endif // _WIN32

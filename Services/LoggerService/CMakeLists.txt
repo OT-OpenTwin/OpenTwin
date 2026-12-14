@@ -8,18 +8,8 @@ ot_initialize_lib(LoggerService OT_LOGGER_SERVICE_ROOT_PATH SESSIONSERVICE_EXPOR
 ot_add_dependency(LoggerService
     OTSystem
     OTCore
-    OTGui
     OTCommunication
-    OTGuiAPI
-    OTServiceFoundation
-    OTModelEntities
-    OTDataStorage
-    OTModelAPI
     RJSON
-    CURL
-    MONGO_C
-    MONGO_CXX
-    BOOST
 )
 
 ot_service_debug_launch(LoggerService
