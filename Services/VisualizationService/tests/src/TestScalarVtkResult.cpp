@@ -25,14 +25,20 @@
 #include "OTCommunication/ActionTypes.h"
 #include "OTModelEntities/EntityResultVtkScalar.h"
 #include "OTModelEntities/EntityVisVtkScalarVolume.h"
+#include "OTModelEntities/Properties/Items/EntityPropertiesEntityList.h"
 
 #include <bsoncxx/builder/basic/document.hpp>
 #include <bsoncxx/builder/basic/kvp.hpp>
 #include <gtest/gtest.h>
 #include <vtkCellData.h>
 #include <vtkDoubleArray.h>
+#include <vtkCubeSource.h>
 #include <vtkNew.h>
 #include <vtkPointData.h>
+#include <vtkPlaneSource.h>
+#include <vtkPolyData.h>
+#include <vtkTrivialProducer.h>
+#include <vtkTriangleFilter.h>
 #include <vtkRectilinearGrid.h>
 #include <vtkXMLRectilinearGridWriter.h>
 #include <osgDB/Registry>
@@ -133,6 +139,38 @@ TEST_P(ScalarVtkResultTest, ReadsRawAppendedSarAndUsesScalarVolumeDriver)
 		ASSERT_TRUE(rendered.validNode());
 		EXPECT_TRUE(rendered.getNode()->getBound().valid());
 	}
+
+	EXPECT_EQ(type->getOptions().front().first, properties.GetValueContour3D());
+	type->setValue(properties.GetValueContour3D());
+	topology.updatePropertyVisibilities();
+	const auto* body = dynamic_cast<const EntityPropertiesEntityList*>(topology.getProperties().getProperty(properties.GetNameContourBody(), "Contour"));
+	ASSERT_NE(body, nullptr);
+	EXPECT_TRUE(body->getVisible());
+
+	double bounds[6];
+	loadedGrid->GetBounds(bounds);
+	vtkNew<vtkPlaneSource> plane;
+	plane->SetOrigin(bounds[0], bounds[2], bounds[5]);
+	plane->SetPoint1(bounds[1], bounds[2], bounds[5]);
+	plane->SetPoint2(bounds[0], bounds[3], bounds[5]);
+	vtkNew<vtkTriangleFilter> triangles;
+	triangles->SetInputConnection(plane->GetOutputPort());
+	triangles->Update();
+
+	vtkNew<vtkTrivialProducer> field;
+	field->SetOutput(prepareSurfaceContourField(*loadedGrid, 1.0, cellData));
+	const auto surface = sampleSurfaceContour(*triangles->GetOutput(), field->GetOutputPort(), *loadedGrid);
+	if (flatGrid)
+	{
+		EXPECT_EQ(surface->GetNumberOfPolys(), 0);
+	}
+	else
+	{
+		ASSERT_GT(surface->GetNumberOfPolys(), 0);
+		ASSERT_NE(surface->GetPointData()->GetScalars(), nullptr);
+		EXPECT_NEAR(surface->GetScalarRange()[0], cellData ? 1.0 : 7.0, 1e-10);
+		EXPECT_NEAR(surface->GetScalarRange()[1], static_cast<double>(tuples), 1e-10);
+	}
 }
 
 INSTANTIATE_TEST_SUITE_P(PointAndCellData, ScalarVtkResultTest, testing::Combine(testing::Bool(), testing::Bool()));
@@ -164,4 +202,61 @@ TEST(ScalarVtkTopologyTest, RestoresVisualizationPropertiesForAnExistingResult)
 	ASSERT_NE(type, nullptr);
 	EXPECT_EQ(type->getValue(), properties.GetValueContour2D());
 	EXPECT_TRUE(topology.getServiceCallbacks(OT_INFO_SERVICE_TYPE_VisualizationService) & EntityBase::Callback::DataNotify);
+}
+
+TEST(CartesianScalarContourTest, ExcludesExteriorZerosAndKeepsInteriorZeros)
+{
+	vtkNew<vtkDoubleArray> x;
+	for (double value : {0.0, 1.0, 2.0, 3.0})
+	{
+		x->InsertNextValue(value);
+	}
+	vtkNew<vtkDoubleArray> yz;
+	for (double value : {-1.0, 0.0, 1.0})
+	{
+		yz->InsertNextValue(value);
+	}
+	vtkNew<vtkRectilinearGrid> grid;
+	grid->SetDimensions(4, 3, 3);
+	grid->SetXCoordinates(x);
+	grid->SetYCoordinates(yz);
+	grid->SetZCoordinates(yz);
+
+	vtkNew<vtkDoubleArray> pointValues;
+	pointValues->SetName("PointLoss");
+	for (vtkIdType i = 0; i < grid->GetNumberOfPoints(); ++i)
+	{
+		double point[3];
+		grid->GetPoint(i, point);
+		pointValues->InsertNextValue(point[0] == 0.0 || point[0] == 3.0 || point[1] == 0.0 ? 0.0 : 7.0);
+	}
+	grid->GetPointData()->SetScalars(pointValues);
+
+	vtkNew<vtkDoubleArray> cellValues;
+	cellValues->SetName("CellLoss");
+	for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i)
+	{
+		cellValues->InsertNextValue(i % 3 == 1 ? 7.0 : 0.0);
+	}
+	grid->GetCellData()->SetScalars(cellValues);
+
+	vtkNew<vtkTrivialProducer> field;
+	field->SetOutput(grid);
+	vtkNew<vtkCubeSource> cube;
+	cube->SetBounds(0.75, 2.25, -1.0, 1.0, -1.0, 1.0);
+	vtkNew<vtkTriangleFilter> triangles;
+	triangles->SetInputConnection(cube->GetOutputPort());
+	triangles->Update();
+
+	const auto points = sampleSurfaceContour(*triangles->GetOutput(), field->GetOutputPort(), *grid,
+		nullptr, SurfaceContourSampling::InsideBodyPointScalars);
+	ASSERT_GT(points->GetNumberOfPolys(), 0);
+	EXPECT_NEAR(points->GetScalarRange()[0], 0.0, 1e-10);
+	EXPECT_NEAR(points->GetScalarRange()[1], 7.0, 1e-10);
+
+	const auto cells = sampleSurfaceContour(*triangles->GetOutput(), field->GetOutputPort(), *grid,
+		nullptr, SurfaceContourSampling::InsideBodyCellScalars);
+	ASSERT_GT(cells->GetNumberOfPolys(), 0);
+	EXPECT_NEAR(cells->GetScalarRange()[0], 7.0, 1e-10);
+	EXPECT_NEAR(cells->GetScalarRange()[1], 7.0, 1e-10);
 }

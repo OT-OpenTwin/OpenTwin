@@ -26,15 +26,10 @@
 
 void PropertyBundleVisUnstructuredScalarVolume:: setProperties(EntityBase * _thisObject)
 {
-	const bool supportsContour3D = dynamic_cast<EntityVisUnstructuredScalarVolume*>(_thisObject) != nullptr &&
-		dynamic_cast<EntityVisVtkScalarVolume*>(_thisObject) == nullptr;
-	std::list<std::string> options = {m_properties.GetValueIsosurface(), m_properties.GetValuePoints(), m_properties.GetValueContour2D()};
-	if (supportsContour3D)
-	{
-		options.push_front(m_properties.GetValueContour3D());
-	}
+	const bool defaultToContour3D = dynamic_cast<EntityVisVtkScalarVolume*>(_thisObject) == nullptr;
 	EntityPropertiesSelection::createProperty(m_groupNameGeneral, m_properties.GetNameVisType(),
-		options, supportsContour3D ? m_properties.GetValueContour3D() : m_properties.GetValueContour2D(),
+		{m_properties.GetValueContour3D(), m_properties.GetValueIsosurface(), m_properties.GetValuePoints(), m_properties.GetValueContour2D()},
+		defaultToContour3D ? m_properties.GetValueContour3D() : m_properties.GetValueContour2D(),
 		m_defaultCategory, _thisObject->getProperties());
 	
 	EntityPropertiesInteger::createProperty(m_groupNameIsosurfaces, m_properties.GetNameNumberIsosurfaces(), 1, m_defaultCategory, _thisObject->getProperties());
@@ -62,13 +57,9 @@ bool PropertyBundleVisUnstructuredScalarVolume::updatePropertyVisibility(EntityB
 
 	assert(visType != nullptr);
 
-	// The scalar VTK topology shares this bundle. The entity class survives
-	// reloads, whereas the result type is not stored for unstructured results.
-	const bool supportsContour3D = dynamic_cast<EntityVisUnstructuredScalarVolume*>(_thisObject) != nullptr &&
-		dynamic_cast<EntityVisVtkScalarVolume*>(_thisObject) == nullptr;
 	const auto contour3DOption = m_properties.GetValueContour3D();
 	const auto& options = visType->getOptions();
-	const bool moveContour3D = supportsContour3D && (options.empty() || options.front().first != contour3DOption);
+	const bool moveContour3D = options.empty() || options.front().first != contour3DOption;
 	if (moveContour3D)
 	{
 		auto updatedOptions = options;
@@ -91,24 +82,21 @@ bool PropertyBundleVisUnstructuredScalarVolume::updatePropertyVisibility(EntityB
 	const bool contour3D = type == PropertiesVisUnstructuredScalar::VisualizationType::Contour3D;
 
 	bool contourPropertiesChanged = moveContour3D;
-	if (supportsContour3D)
+	auto& properties = _thisObject->getProperties();
+	auto* body = dynamic_cast<EntityPropertiesEntityList*>(properties.getProperty(m_properties.GetNameContourBody(), m_groupNameContour));
+	if (body == nullptr)
 	{
-		auto& properties = _thisObject->getProperties();
-		auto* body = dynamic_cast<EntityPropertiesEntityList*>(properties.getProperty(m_properties.GetNameContourBody(), m_groupNameContour));
-		if (body == nullptr)
-		{
-			body = EntityPropertiesEntityList::createProperty(m_groupNameContour, m_properties.GetNameContourBody(),
-				"Geometry", ot::invalidUID, "Geometry", ot::invalidUID, m_defaultCategory, properties);
-			body->setIncludeRoot(true);
-			body->setRecursive(true);
-			body->setFilter("EntityGeometry");
-			contourPropertiesChanged = true;
-		}
-		if (body->getVisible() != contour3D)
-		{
-			body->setVisible(contour3D);
-			contourPropertiesChanged = true;
-		}
+		body = EntityPropertiesEntityList::createProperty(m_groupNameContour, m_properties.GetNameContourBody(),
+			"Geometry", ot::invalidUID, "Geometry", ot::invalidUID, m_defaultCategory, properties);
+		body->setIncludeRoot(true);
+		body->setRecursive(true);
+		body->setFilter("EntityGeometry");
+		contourPropertiesChanged = true;
+	}
+	if (body->getVisible() != contour3D)
+	{
+		body->setVisible(contour3D);
+		contourPropertiesChanged = true;
 	}
 
 	if (type == PropertiesVisUnstructuredScalar::VisualizationType::Isosurface)

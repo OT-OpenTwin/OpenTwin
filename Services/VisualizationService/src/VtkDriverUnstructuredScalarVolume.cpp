@@ -137,12 +137,13 @@ std::string VtkDriverUnstructuredScalarVolume::buildSceneNode(DataSourceManagerI
 	flatGrid = false;
 	bool hasCellScalar = false;
 	auto* dataSource = dynamic_cast<DataSourceUnstructuredMesh*>(dataItem);
+	auto* scalarSource = dynamic_cast<DataSourceVtkScalar*>(dataItem);
 	if (dataSource != nullptr)
 	{
 		grid = dataSource->GetVtkGrid();
 		hasCellScalar = dataSource->GetHasCellScalar();
 	}
-	else if (auto* scalarSource = dynamic_cast<DataSourceVtkScalar*>(dataItem))
+	else if (scalarSource != nullptr)
 	{
 		auto* rectilinearGrid = scalarSource->GetVtkGrid();
 		grid = rectilinearGrid;
@@ -160,7 +161,15 @@ std::string VtkDriverUnstructuredScalarVolume::buildSceneNode(DataSourceManagerI
 
 		if (visData->GetSelectedVisType() == PropertiesVisUnstructuredScalar::VisualizationType::Contour3D)
 		{
-			auto* surface = dataSource != nullptr ? dataSource->GetContourSurface(m_application, contourBody) : nullptr;
+			vtkSmartPointer<vtkPolyData> surface;
+			if (dataSource != nullptr)
+			{
+				surface = dataSource->GetContourSurface(m_application, contourBody);
+			}
+			else if (scalarSource != nullptr && m_application != nullptr && contourEntity != nullptr && !flatGrid)
+			{
+				surface = scalarSource->getSurfaceContour(*m_application, *contourEntity);
+			}
 			if (surface != nullptr && surface->GetNumberOfPolys() > 0)
 			{
 				vtkNew<vtkTrivialProducer> boundary;
@@ -542,6 +551,7 @@ void VtkDriverUnstructuredScalarVolume::setProperties(EntityVis2D3D* visEntity)
 {
 	DeletePropertyData();
 	VtkDriverWithScaling::setProperties(visEntity);
+	contourEntity = visEntity;
 	contourBody = getSurfaceContourBody(*visEntity);
 	planeData = new PropertyBundleDataHandlePlane(visEntity);
 	visData = new PropertyBundleDataHandleVisUnstructuredScalar(visEntity);

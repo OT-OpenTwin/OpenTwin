@@ -36,6 +36,8 @@
 #include <vtkAlgorithm.h>
 #include <vtkAlgorithmOutput.h>
 #include <vtkCellArray.h>
+#include <vtkAppendPolyData.h>
+#include <vtkCellData.h>
 #include <vtkCellDataToPointData.h>
 #include <vtkClipPolyData.h>
 #include <vtkCleanPolyData.h>
@@ -52,6 +54,10 @@
 #include <vtkProbeFilter.h>
 #include <vtkRectilinearGrid.h>
 #include <vtkThreshold.h>
+#include <vtkSelectEnclosedPoints.h>
+#include <vtkStaticCellLocator.h>
+#include <vtkGenericCell.h>
+#include <vtkUnsignedCharArray.h>
 #include <vtkTriangleFilter.h>
 #include <vtkTrivialProducer.h>
 
@@ -62,6 +68,7 @@
 #include <memory>
 #include <numeric>
 #include <set>
+#include <unordered_map>
 
 namespace {
 
@@ -309,6 +316,137 @@ vtkSmartPointer<vtkPolyData> subdivideSurface(vtkPolyData& surface, double edgeL
 	return refined;
 }
 
+struct ScalarStencil
+{
+	vtkIdType lower;
+	vtkIdType upper;
+	double fraction;
+};
+
+ScalarStencil getScalarStencil(const std::vector<double>& axis, double coordinate)
+{
+	const auto upper = std::upper_bound(axis.begin(), axis.end(), coordinate);
+	if (upper == axis.begin()) return {0, 0, 0.0};
+	if (upper == axis.end())
+	{
+		const auto last = static_cast<vtkIdType>(axis.size() - 1);
+		return {last, last, 0.0};
+	}
+	const auto i = static_cast<vtkIdType>(upper - axis.begin());
+	return {i - 1, i, (coordinate - axis[i - 1]) / (axis[i] - axis[i - 1])};
+}
+
+vtkSmartPointer<vtkPolyData> sampleInsideBody(vtkPolyData& displaySurface, vtkPoints& queryPoints,
+	vtkPolyData& body, vtkRectilinearGrid& grid, vtkDataSet& field, const double modelBounds[6], bool cellData)
+{
+	auto* data = cellData ? field.GetCellData()->GetScalars() : field.GetPointData()->GetScalars();
+	if (data == nullptr)
+	{
+		return vtkSmartPointer<vtkPolyData>::New();
+	}
+
+	vtkDataArray* coordinates[] = {grid.GetXCoordinates(), grid.GetYCoordinates(), grid.GetZCoordinates()};
+	std::vector<double> axes[3];
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		const vtkIdType size = coordinates[axis]->GetNumberOfTuples() - (cellData ? 1 : 0);
+		axes[axis].reserve(size);
+		for (vtkIdType i = 0; i < size; ++i)
+		{
+			const double value = coordinates[axis]->GetComponent(i, 0);
+			axes[axis].push_back(cellData ? std::midpoint(value, coordinates[axis]->GetComponent(i + 1, 0)) : value);
+		}
+	}
+
+	double gridBounds[6];
+	grid.GetBounds(gridBounds);
+	double bodyBounds[6];
+	body.GetBounds(bodyBounds);
+	const double tolerance = 1e-10 * body.GetLength();
+	vtkNew<vtkSelectEnclosedPoints> inside;
+	inside->Initialize(&body);
+	vtkNew<vtkStaticCellLocator> boundary;
+	boundary->SetDataSet(&body);
+	boundary->BuildLocator();
+	vtkNew<vtkGenericCell> closestCell;
+
+	std::unordered_map<vtkIdType, bool> membership;
+	const auto width = static_cast<vtkIdType>(axes[0].size());
+	const auto height = static_cast<vtkIdType>(axes[1].size());
+	const auto isInside = [&](vtkIdType id, const vtkIdType position[3])
+	{
+		const auto cached = membership.find(id);
+		if (cached != membership.end()) return cached->second;
+
+		double point[3];
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			const int min = 2 * axis;
+			const double fraction = (axes[axis][position[axis]] - gridBounds[min]) / (gridBounds[min + 1] - gridBounds[min]);
+			point[axis] = std::lerp(modelBounds[min], modelBounds[min + 1], fraction);
+			if (point[axis] < bodyBounds[min] - tolerance || point[axis] > bodyBounds[min + 1] + tolerance)
+			{
+				membership.emplace(id, false);
+				return false;
+			}
+		}
+
+		bool valid = inside->IsInsideSurface(point) != 0;
+		if (!valid)
+		{
+			// A grid point exactly on a CAD face belongs to its closure.
+			double closest[3], distanceSquared;
+			vtkIdType cell;
+			int subId;
+			boundary->FindClosestPoint(point, closest, closestCell, cell, subId, distanceSquared);
+			valid = distanceSquared <= tolerance * tolerance;
+		}
+		membership.emplace(id, valid);
+		return valid;
+	};
+
+	vtkNew<vtkDoubleArray> values;
+	values->SetName(data->GetName());
+	vtkNew<vtkUnsignedCharArray> mask;
+	mask->SetName("vtkValidPointMask");
+	for (vtkIdType i = 0; i < queryPoints.GetNumberOfPoints(); ++i)
+	{
+		double point[3];
+		queryPoints.GetPoint(i, point);
+		const ScalarStencil x = getScalarStencil(axes[0], point[0]);
+		const ScalarStencil y = getScalarStencil(axes[1], point[1]);
+		const ScalarStencil z = getScalarStencil(axes[2], point[2]);
+		double sum = 0.0;
+		double weightSum = 0.0;
+		for (int corner = 0; corner < 8; ++corner)
+		{
+			const bool upperX = (corner & 1) != 0;
+			const bool upperY = (corner & 2) != 0;
+			const bool upperZ = (corner & 4) != 0;
+			const double weight = (upperX ? x.fraction : 1.0 - x.fraction) *
+				(upperY ? y.fraction : 1.0 - y.fraction) * (upperZ ? z.fraction : 1.0 - z.fraction);
+			if (weight == 0.0) continue;
+
+			const vtkIdType position[] = {upperX ? x.upper : x.lower, upperY ? y.upper : y.lower, upperZ ? z.upper : z.lower};
+			const vtkIdType id = position[0] + width * (position[1] + height * position[2]);
+			if (isInside(id, position))
+			{
+				sum += weight * data->GetComponent(id, 0);
+				weightSum += weight;
+			}
+		}
+		values->InsertNextValue(weightSum > 0.0 ? sum / weightSum : 0.0);
+		mask->InsertNextValue(weightSum > 0.0 ? 1 : 0);
+	}
+
+	inside->Complete();
+	auto result = vtkSmartPointer<vtkPolyData>::New();
+	result->CopyStructure(&displaySurface);
+	result->GetPointData()->SetScalars(values);
+	result->GetPointData()->AddArray(mask);
+	return result;
+}
+
 } // namespace
 
 ot::UID getSurfaceContourBody(EntityVis2D3D& visEntity)
@@ -381,7 +519,7 @@ vtkSmartPointer<vtkDataSet> prepareSurfaceContourField(vtkRectilinearGrid& grid,
 }
 
 vtkSmartPointer<vtkPolyData> SurfaceContourCache::getSamples(ot::ApplicationBase& application, EntityVis2D3D& visEntity,
-	vtkRectilinearGrid& grid, const std::function<vtkSmartPointer<vtkDataSet>()>& prepareField)
+	vtkRectilinearGrid& grid, const std::function<vtkSmartPointer<vtkDataSet>()>& prepareField, SurfaceContourSampling sampling)
 {
 	if (grid.GetDataDimension() != 3)
 	{
@@ -428,7 +566,14 @@ vtkSmartPointer<vtkPolyData> SurfaceContourCache::getSamples(ot::ApplicationBase
 		ot::ModelServiceAPI::getEntityInformation(m_facetIDs, facetInfo);
 	}
 	auto facetVersions = getVersions(facetInfo);
-	if (m_surface == nullptr || m_facetVersions != facetVersions)
+	const bool perBody = sampling != SurfaceContourSampling::Interpolated;
+	if (m_facetVersions != facetVersions)
+	{
+		m_surface = nullptr;
+		m_facetVersions = std::move(facetVersions);
+		invalidateSamples();
+	}
+	if (!perBody && m_surface == nullptr)
 	{
 		vtkNew<vtkPoints> points;
 		points->SetDataTypeToDouble();
@@ -437,10 +582,8 @@ vtkSmartPointer<vtkPolyData> SurfaceContourCache::getSamples(ot::ApplicationBase
 		m_surface->SetPoints(points);
 		m_surface->SetPolys(triangles);
 		appendBodyFacets(application, facetInfo, *m_surface);
-		m_facetVersions = std::move(facetVersions);
-		invalidateSamples();
 	}
-	if (m_surface->GetNumberOfPolys() == 0)
+	if (facetInfo.empty() || (!perBody && m_surface->GetNumberOfPolys() == 0))
 	{
 		return vtkSmartPointer<vtkPolyData>::New();
 	}
@@ -466,7 +609,38 @@ vtkSmartPointer<vtkPolyData> SurfaceContourCache::getSamples(ot::ApplicationBase
 
 	vtkNew<vtkTrivialProducer> field;
 	field->SetOutput(preparedField);
-	auto samples = sampleSurfaceContour(*m_surface, field->GetOutputPort(), grid, dynamic_cast<EntityMeshCartesianData*>(mesh.get()));
+	auto* meshData = dynamic_cast<EntityMeshCartesianData*>(mesh.get());
+	vtkSmartPointer<vtkPolyData> samples;
+	if (perBody)
+	{
+		vtkNew<vtkAppendPolyData> append;
+		for (const auto& facet : facetInfo)
+		{
+			vtkNew<vtkPolyData> body;
+			vtkNew<vtkPoints> points;
+			points->SetDataTypeToDouble();
+			vtkNew<vtkCellArray> triangles;
+			body->SetPoints(points);
+			body->SetPolys(triangles);
+			appendBodyFacets(application, {facet}, *body);
+			auto bodySamples = sampleSurfaceContour(*body, field->GetOutputPort(), grid, meshData, sampling);
+			if (bodySamples->GetNumberOfPolys() > 0)
+			{
+				append->AddInputData(bodySamples);
+			}
+		}
+
+		samples = vtkSmartPointer<vtkPolyData>::New();
+		if (append->GetNumberOfInputConnections(0) > 0)
+		{
+			append->Update();
+			samples = append->GetOutput();
+		}
+	}
+	else
+	{
+		samples = sampleSurfaceContour(*m_surface, field->GetOutputPort(), grid, meshData);
+	}
 	if (samples->GetNumberOfPolys() > 0)
 	{
 		vtkNew<vtkPolyDataNormals> normals;
@@ -484,7 +658,7 @@ vtkSmartPointer<vtkPolyData> SurfaceContourCache::getSamples(ot::ApplicationBase
 }
 
 vtkSmartPointer<vtkPolyData> sampleSurfaceContour(vtkPolyData& surface, vtkAlgorithmOutput* field,
-	vtkRectilinearGrid& grid, EntityMeshCartesianData* mesh)
+	vtkRectilinearGrid& grid, EntityMeshCartesianData* mesh, SurfaceContourSampling sampling)
 {
 	if (surface.GetNumberOfPolys() == 0 || grid.GetDataDimension() != 3)
 	{
@@ -581,18 +755,41 @@ vtkSmartPointer<vtkPolyData> sampleSurfaceContour(vtkPolyData& surface, vtkAlgor
 		}
 		samplePoints->SetPoint(i, point);
 	}
-	vtkNew<vtkPolyData> samplingSurface;
-	samplingSurface->CopyStructure(displaySurface);
-	samplingSurface->SetPoints(samplePoints);
+	const bool cellScalars = sampling == SurfaceContourSampling::InsideBodyCellScalars;
+	vtkSmartPointer<vtkPolyData> samples;
+	if (sampling != SurfaceContourSampling::Interpolated && vtkSelectEnclosedPoints::IsSurfaceClosed(uniqueSurface))
+	{
+		samples = sampleInsideBody(*displaySurface, *samplePoints, *uniqueSurface, grid, *fieldData, bounds, cellScalars);
+	}
+	else
+	{
+		vtkNew<vtkPolyData> samplingSurface;
+		samplingSurface->CopyStructure(displaySurface);
+		samplingSurface->SetPoints(samplePoints);
 
-	vtkNew<vtkProbeFilter> probe;
-	probe->SetInputData(samplingSurface);
-	probe->SetSourceData(sampleField);
-	probe->Update();
+		vtkNew<vtkProbeFilter> probe;
+		probe->SetInputData(samplingSurface);
+		vtkNew<vtkCellDataToPointData> cellToPoint;
+		if (cellScalars)
+		{
+			sampleField->GetCellData()->ShallowCopy(fieldData->GetCellData());
+			cellToPoint->SetInputData(sampleField);
+			probe->SetSourceConnection(cellToPoint->GetOutputPort());
+		}
+		else
+		{
+			probe->SetSourceData(sampleField);
+		}
+		probe->Update();
 
-	vtkNew<vtkPolyData> samples;
-	samples->ShallowCopy(probe->GetOutput());
-	samples->SetPoints(displaySurface->GetPoints());
+		samples = vtkSmartPointer<vtkPolyData>::New();
+		samples->ShallowCopy(probe->GetOutput());
+		samples->SetPoints(displaySurface->GetPoints());
+	}
+	if (samples->GetPointData()->GetArray("vtkValidPointMask") == nullptr)
+	{
+		return samples;
+	}
 
 	vtkNew<vtkThreshold> validSamples;
 	validSamples->SetInputData(samples);

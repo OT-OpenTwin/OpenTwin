@@ -26,6 +26,7 @@
 #include <vtkErrorCode.h>
 #include <vtkNew.h>
 #include <vtkPointData.h>
+#include <vtkPolyData.h>
 #include <vtkRectilinearGrid.h>
 #include <vtkXMLRectilinearGridReader.h>
 
@@ -61,8 +62,10 @@ namespace
 
 bool DataSourceVtkScalar::loadData(EntityBase* resultEntity, EntityBase*)
 {
+	surfaceContour.clear();
 	vtkGrid = nullptr;
 	hasCellScalar = false;
+	sampleInsideBody = false;
 
 	std::unique_ptr<EntityResultVtkScalar> result(dynamic_cast<EntityResultVtkScalar*>(resultEntity));
 	if (!result || result->getData().empty())
@@ -91,6 +94,7 @@ bool DataSourceVtkScalar::loadData(EntityBase* resultEntity, EntityBase*)
 	}
 
 	const auto& name = result->getQuantityName();
+	sampleInsideBody = name.starts_with("SAR");
 	const bool hasPointScalar = activateScalar(grid->GetPointData(), name, grid->GetNumberOfPoints());
 	hasCellScalar = activateScalar(grid->GetCellData(), name, grid->GetNumberOfCells());
 
@@ -114,4 +118,20 @@ bool DataSourceVtkScalar::loadData(EntityBase* resultEntity, EntityBase*)
 vtkRectilinearGrid* DataSourceVtkScalar::GetVtkGrid() const
 {
 	return vtkGrid;
+}
+
+vtkSmartPointer<vtkPolyData> DataSourceVtkScalar::getSurfaceContour(ot::ApplicationBase& application, EntityVis2D3D& visEntity)
+{
+	if (vtkGrid == nullptr)
+	{
+		return vtkSmartPointer<vtkPolyData>::New();
+	}
+
+	// The scalar reader has already converted the coordinates to model units.
+	const auto sampling = !sampleInsideBody ? SurfaceContourSampling::Interpolated
+		: hasCellScalar ? SurfaceContourSampling::InsideBodyCellScalars : SurfaceContourSampling::InsideBodyPointScalars;
+	return surfaceContour.getSamples(application, visEntity, *vtkGrid, [this]()
+	{
+		return prepareSurfaceContourField(*vtkGrid, 1.0, hasCellScalar && !sampleInsideBody);
+	}, sampling);
 }

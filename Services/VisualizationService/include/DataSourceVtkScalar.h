@@ -20,6 +20,7 @@
 #pragma once
 
 #include "DataSourceManagerItem.h"
+#include "VtkSurfaceContourSampling.h"
 
 #include <vtkSmartPointer.h>
 
@@ -33,7 +34,11 @@ public:
 	vtkRectilinearGrid* GetVtkGrid() const;
 	bool GetHasCellScalar() const { return hasCellScalar; }
 
+	vtkSmartPointer<vtkPolyData> getSurfaceContour(ot::ApplicationBase& application, EntityVis2D3D& visEntity);
+
 private:
+	SurfaceContourCache surfaceContour;
 	vtkSmartPointer<vtkRectilinearGrid> vtkGrid;
 	bool hasCellScalar = false;
+	bool sampleInsideBody = false;
 };

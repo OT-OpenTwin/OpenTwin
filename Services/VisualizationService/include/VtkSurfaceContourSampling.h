@@ -36,11 +36,19 @@ class vtkRectilinearGrid;
 
 namespace ot { class ApplicationBase; class EntityInformation; }
 
+enum class SurfaceContourSampling
+{
+	Interpolated,
+	InsideBodyPointScalars,
+	InsideBodyCellScalars
+};
+
 class SurfaceContourCache
 {
 public:
 	vtkSmartPointer<vtkPolyData> getSamples(ot::ApplicationBase& application, EntityVis2D3D& visEntity,
-		vtkRectilinearGrid& grid, const std::function<vtkSmartPointer<vtkDataSet>()>& prepareField);
+		vtkRectilinearGrid& grid, const std::function<vtkSmartPointer<vtkDataSet>()>& prepareField,
+			SurfaceContourSampling sampling = SurfaceContourSampling::Interpolated);
 	void clear();
 	void invalidateSamples();
 
@@ -58,4 +66,5 @@ vtkSmartPointer<vtkPolyData> loadContourBodyFacets(ot::ApplicationBase& applicat
 
 vtkSmartPointer<vtkDataSet> prepareSurfaceContourField(vtkRectilinearGrid& grid, double scale, bool cellData);
 vtkSmartPointer<vtkPolyData> sampleSurfaceContour(vtkPolyData& surface, vtkAlgorithmOutput* field,
-	vtkRectilinearGrid& grid, EntityMeshCartesianData* mesh = nullptr);
+	vtkRectilinearGrid& grid, EntityMeshCartesianData* mesh = nullptr,
+	SurfaceContourSampling sampling = SurfaceContourSampling::Interpolated);

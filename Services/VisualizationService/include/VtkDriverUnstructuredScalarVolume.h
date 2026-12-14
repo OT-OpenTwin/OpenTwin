@@ -65,6 +65,7 @@ private:
 	virtual void DeletePropertyData(void) override;
 
 	vtkDataSet* grid = nullptr;
+	EntityVis2D3D* contourEntity = nullptr;
 	ot::UID contourBody = ot::invalidUID;
 	vtkAlgorithmOutput* dataConnection = nullptr;
 	bool rectilinearScalar = false;
