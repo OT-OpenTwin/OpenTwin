@@ -18,10 +18,19 @@
 // @otlicense-end
 
 #include "VtkSurfaceContourSampling.h"
+#include "DataSourceUnstructuredMesh.h"
 #include "VtkDriverWithScaling.h"
+#include "VtkDriverUnstructuredScalarVolume.h"
+#include "VtkDriverUnstructuredVectorVolume.h"
 
 #include "OTModelEntities/EntityMeshCartesianData.h"
+#include "OTModelEntities/EntityBinaryData.h"
+#include "OTModelEntities/EntityResultUnstructuredMesh.h"
+#include "OTModelEntities/EntityResultUnstructuredMeshData.h"
 #include "OTModelEntities/EntityVisVtkScalarVolume.h"
+#include "OTModelEntities/EntityVisUnstructuredScalarVolume.h"
+#include "OTModelEntities/Properties/Items/EntityPropertiesEntityList.h"
+#include "OTModelEntities/EntityVisUnstructuredVectorVolume.h"
 
 #include <gtest/gtest.h>
 #include <osg/Geode>
@@ -32,6 +41,7 @@
 #include <vtkCellArray.h>
 #include <vtkCellData.h>
 #include <vtkDoubleArray.h>
+#include <vtkCubeSource.h>
 #include <vtkNew.h>
 #include <vtkPointData.h>
 #include <vtkPoints.h>
@@ -363,6 +373,18 @@ TEST_P(SurfaceContourRenderingTest, KeepsOppositeFacesAndUsesOneColorPerTriangle
 	renderer.draw(field->GetOutputPort(), *parent, range);
 
 	ASSERT_EQ(parent->getNumChildren(), varyingField ? 2 : 1);
+	if (varyingField)
+	{
+		auto* lines = dynamic_cast<osg::Geode*>(parent->getChild(1));
+		ASSERT_NE(lines, nullptr);
+		ASSERT_EQ(lines->getNumDrawables(), 1);
+		auto* lineGeometry = lines->getDrawable(0)->asGeometry();
+		ASSERT_NE(lineGeometry, nullptr);
+		ASSERT_EQ(lineGeometry->getNumPrimitiveSets(), 1);
+		EXPECT_EQ(lineGeometry->getPrimitiveSet(0)->getMode(), osg::PrimitiveSet::LINES);
+		EXPECT_GT(lineGeometry->getPrimitiveSet(0)->getNumIndices(), 2);
+	}
+
 	auto* geode = dynamic_cast<osg::Geode*>(parent->getChild(0));
 	ASSERT_NE(geode, nullptr);
 	const auto* state = geode->getStateSet();
@@ -411,3 +433,194 @@ TEST_P(SurfaceContourRenderingTest, KeepsOppositeFacesAndUsesOneColorPerTriangle
 }
 
 INSTANTIATE_TEST_SUITE_P(FieldVariation, SurfaceContourRenderingTest, testing::Bool());
+
+TEST(TetrahedralContourTest, ExtractsOnlyExteriorTrianglesAndPreservesPointFields)
+{
+	DataSourceUnstructuredMesh source;
+	auto* grid = source.GetVtkGrid();
+
+	vtkNew<vtkPoints> points;
+	points->InsertNextPoint(0.0, 0.0, 0.0);
+	points->InsertNextPoint(1.0, 0.0, 0.0);
+	points->InsertNextPoint(0.0, 1.0, 0.0);
+	points->InsertNextPoint(0.0, 0.0, 1.0);
+	points->InsertNextPoint(0.0, 0.0, -1.0);
+	grid->SetPoints(points);
+	const vtkIdType upper[] = {0, 1, 2, 3};
+	const vtkIdType lower[] = {0, 2, 1, 4};
+	const vtkIdType shared[] = {0, 1, 2};
+	grid->InsertNextCell(VTK_TETRA, 4, upper);
+	grid->InsertNextCell(VTK_TETRA, 4, lower);
+	grid->InsertNextCell(VTK_TRIANGLE, 3, shared);
+
+	vtkNew<vtkDoubleArray> scalars;
+	scalars->SetName("Scalar");
+	vtkNew<vtkDoubleArray> vectors;
+	vectors->SetName("Vector");
+	vectors->SetNumberOfComponents(3);
+	for (vtkIdType i = 0; i < points->GetNumberOfPoints(); ++i)
+	{
+		double point[3];
+		points->GetPoint(i, point);
+		scalars->InsertNextValue(point[2]);
+		vectors->InsertNextTuple(point);
+	}
+	grid->GetPointData()->SetScalars(scalars);
+	grid->GetPointData()->SetVectors(vectors);
+
+	auto* surface = source.GetContourSurface();
+	ASSERT_NE(surface, nullptr);
+	EXPECT_EQ(surface, source.GetContourSurface());
+	ASSERT_NE(surface->GetPointData()->GetNormals(), nullptr);
+	ASSERT_EQ(surface->GetNumberOfPolys(), 6);
+
+	vtkIdType count;
+	const vtkIdType* ids;
+	auto* triangles = surface->GetPolys();
+	for (triangles->InitTraversal(); triangles->GetNextCell(count, ids);)
+	{
+		ASSERT_EQ(count, 3);
+		EXPECT_TRUE(surface->GetPoint(ids[0])[2] != 0.0 || surface->GetPoint(ids[1])[2] != 0.0 || surface->GetPoint(ids[2])[2] != 0.0);
+	}
+
+	auto* surfaceScalars = surface->GetPointData()->GetScalars();
+	auto* surfaceVectors = surface->GetPointData()->GetVectors();
+	ASSERT_NE(surfaceScalars, nullptr);
+	ASSERT_NE(surfaceVectors, nullptr);
+	for (vtkIdType i = 0; i < surface->GetNumberOfPoints(); ++i)
+	{
+		double point[3];
+		surface->GetPoint(i, point);
+		EXPECT_DOUBLE_EQ(point[2], surfaceScalars->GetComponent(i, 0));
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			EXPECT_DOUBLE_EQ(point[axis], surfaceVectors->GetComponent(i, axis));
+		}
+	}
+
+	vtkNew<vtkCubeSource> body;
+	body->SetBounds(-0.1, 1.1, -0.1, 1.1, 0.0, 1.1);
+	body->Update();
+	const auto selected = buildTetrahedralContourSurface(*grid, false, body->GetOutput());
+	ASSERT_NE(selected.GetPointer(), nullptr);
+	ASSERT_EQ(selected->GetNumberOfPolys(), 4);
+	EXPECT_DOUBLE_EQ(selected->GetBounds()[4], 0.0);
+	EXPECT_DOUBLE_EQ(selected->GetBounds()[5], 1.0);
+
+	PropertiesVisUnstructuredScalar scalarProperties;
+	EntityVisUnstructuredScalarVolume scalarResult;
+	scalarResult.setResultType(EntityResultBase::UNSTRUCTURED_SCALAR);
+	scalarResult.createProperties();
+	auto* scalarMode = dynamic_cast<EntityPropertiesSelection*>(scalarResult.getProperties().getProperty(scalarProperties.GetNameVisType()));
+	ASSERT_NE(scalarMode, nullptr);
+	ASSERT_FALSE(scalarMode->getOptions().empty());
+	EXPECT_EQ(scalarMode->getOptions().front().first, scalarProperties.GetValueContour3D());
+	EXPECT_EQ(scalarMode->getValue(), scalarProperties.GetValueContour3D());
+	scalarMode->setValue(scalarProperties.GetValueContour3D());
+	scalarResult.updatePropertyVisibilities();
+
+	VtkDriverUnstructuredScalarVolume scalarDriver;
+	scalarDriver.setProperties(&scalarResult);
+	std::string scalarRamp;
+	EXPECT_FALSE(scalarDriver.buildSceneNode(&source, scalarRamp).empty());
+	EXPECT_FALSE(scalarRamp.empty());
+
+	PropertiesVisUnstructuredVector vectorProperties;
+	EntityVisUnstructuredVectorVolume vectorResult;
+	vectorResult.setResultType(EntityResultBase::UNSTRUCTURED_VECTOR);
+	vectorResult.createProperties();
+	auto* vectorMode = dynamic_cast<EntityPropertiesSelection*>(vectorResult.getProperties().getProperty(vectorProperties.GetNameVisType()));
+	ASSERT_NE(vectorMode, nullptr);
+	ASSERT_FALSE(vectorMode->getOptions().empty());
+	EXPECT_EQ(vectorMode->getOptions().front().first, vectorProperties.GetValueContour3D());
+	EXPECT_EQ(vectorMode->getValue(), vectorProperties.GetValueContour3D());
+	vectorMode->setValue(vectorProperties.GetValueContour3D());
+	auto* component = dynamic_cast<EntityPropertiesSelection*>(vectorResult.getProperties().getProperty(vectorProperties.GetNameVisComponent()));
+	ASSERT_NE(component, nullptr);
+	component->setValue(vectorProperties.GetValueComponentZ());
+	vectorResult.updatePropertyVisibilities();
+
+	VtkDriverUnstructuredVectorVolume vectorDriver;
+	vectorDriver.setProperties(&vectorResult);
+	std::string vectorRamp;
+	EXPECT_FALSE(vectorDriver.buildSceneNode(&source, vectorRamp).empty());
+	EXPECT_FALSE(vectorRamp.empty());
+}
+
+TEST(TetrahedralContourTest, RendersGetDPTemperatureResult)
+{
+	const double x[] = {0, 1, 0, 0, 0};
+	const double y[] = {0, 0, 1, 0, 0};
+	const double z[] = {0, 0, 0, 1, -1};
+	const int connectivity[] = {4, 0, 1, 2, 3, 10, 4, 0, 2, 1, 4, 10};
+
+	const auto makeData = [](const auto& data)
+	{
+		auto* binary = new EntityBinaryData;
+		binary->setData(reinterpret_cast<const char*>(data), sizeof(data));
+		return binary;
+	};
+	auto* xData = makeData(x);
+	auto* yData = makeData(y);
+	auto* zData = makeData(z);
+	auto* cells = makeData(connectivity);
+	auto* mesh = new EntityResultUnstructuredMesh;
+	mesh->setMeshData(5, 2, 12, xData, yData, zData, cells);
+
+	const float temperatures[] = {293.15f, 293.15f, 293.15f, 293.15f, 293.15003f};
+	auto* scalar = makeData(temperatures);
+	EntityBinaryData* none = nullptr;
+	auto* values = new EntityResultUnstructuredMeshData;
+	values->setData(5, 2, scalar, none, none, none);
+	DataSourceUnstructuredMesh source;
+	ASSERT_TRUE(source.loadData(static_cast<EntityBase*>(values), mesh));
+	auto* surface = source.GetContourSurface();
+	ASSERT_NE(surface, nullptr);
+	ASSERT_EQ(surface->GetNumberOfPolys(), 6);
+
+	EntityVisUnstructuredScalarVolume result;
+	result.setResultType(EntityResultBase::UNSTRUCTURED_SCALAR);
+	result.createProperties();
+	result.setGlobalRange(293.15, 293.15003);
+	PropertiesVisUnstructuredScalar properties;
+	auto* mode = dynamic_cast<EntityPropertiesSelection*>(result.getProperties().getProperty(properties.GetNameVisType()));
+	ASSERT_NE(mode, nullptr);
+	mode->setValue(properties.GetValueContour3D());
+	result.updatePropertyVisibilities();
+
+	VtkDriverUnstructuredScalarVolume driver;
+	driver.setProperties(&result);
+	std::string ramp;
+	EXPECT_FALSE(driver.buildSceneNode(&source, ramp).empty());
+	EXPECT_FALSE(ramp.empty());
+}
+
+TEST(TetrahedralContourTest, RestoresBodySelectionForAnExistingScalarContour)
+{
+	class StoredScalarVolume : public EntityVisUnstructuredScalarVolume
+	{
+	public:
+		using EntityBase::serialiseAsMongoDocument;
+	};
+
+	StoredScalarVolume original;
+	original.setResultType(EntityResultBase::UNSTRUCTURED_SCALAR);
+	original.createProperties();
+
+	PropertiesVisUnstructuredScalar properties;
+	auto* mode = dynamic_cast<EntityPropertiesSelection*>(original.getProperties().getProperty(properties.GetNameVisType()));
+	ASSERT_NE(mode, nullptr);
+	mode->setValue(properties.GetValueContour3D());
+	original.getProperties().forceResetUpdateForAllProperties();
+	ASSERT_TRUE(original.getProperties().deleteProperty(properties.GetNameContourBody(), "Contour"));
+	const auto document = original.serialiseAsMongoDocument();
+
+	EntityVisUnstructuredScalarVolume restored;
+	std::map<ot::UID, EntityBase*> entities;
+	restored.restoreFromDataBase(nullptr, nullptr, nullptr, document.view(), entities);
+
+	const auto* body = dynamic_cast<const EntityPropertiesEntityList*>(restored.getProperties().getProperty(properties.GetNameContourBody(), "Contour"));
+	ASSERT_NE(body, nullptr);
+	EXPECT_TRUE(body->getVisible());
+	EXPECT_EQ(body->getValueName(), "Geometry");
+}

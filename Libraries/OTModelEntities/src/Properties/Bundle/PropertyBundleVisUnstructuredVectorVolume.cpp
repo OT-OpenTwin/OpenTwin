@@ -19,14 +19,19 @@
 
 #include "OTModelEntities/Properties/Bundle/PropertyBundleVisUnstructuredVectorVolume.h"
 
+#include "OTModelEntities/Properties/Items/EntityPropertiesEntityList.h"
+
+#include <algorithm>
+
 void PropertyBundleVisUnstructuredVectorVolume:: setProperties(EntityBase * _thisObject)
 {
 	EntityPropertiesSelection::createProperty(m_groupNameGeneral, m_properties.GetNameVisType(),
 		{
+			m_properties.GetValueContour3D(),
 			m_properties.GetValueArrows3D(),
 			m_properties.GetValueArrows2D(),
 			m_properties.GetValueContour2D()
-		}, m_properties.GetValueArrows3D(), m_defaultCategory, _thisObject->getProperties());
+		}, m_properties.GetValueContour3D(), m_defaultCategory, _thisObject->getProperties());
 	
 	EntityPropertiesSelection::createProperty(m_groupNameContour, m_properties.GetNameVisComponent(),
 		{
@@ -70,12 +75,51 @@ bool PropertyBundleVisUnstructuredVectorVolume::updatePropertyVisibility(EntityB
 	assert(visComp != nullptr);
 	assert(maxArrows != nullptr);
 
+	const auto contour3DOption = m_properties.GetValueContour3D();
+	const auto& options = visType->getOptions();
+	const bool moveContour3D = (options.empty() || options.front().first != contour3DOption);
+	if (moveContour3D)
+	{
+		auto updatedOptions = options;
+		const auto isContour3D = [&contour3DOption](const auto& option) { return option.first == contour3DOption; };
+		const auto contour = std::find_if(updatedOptions.begin(), updatedOptions.end(), isContour3D);
+		const auto firstOption = contour == updatedOptions.end()
+			? std::make_pair(contour3DOption, ot::PropertyBase::ValueHandlingType::Value) : *contour;
+		std::erase_if(updatedOptions, isContour3D);
+
+		visType->clearOptions();
+		visType->addOption(firstOption);
+		for (const auto& option : updatedOptions)
+		{
+			visType->addOption(option);
+		}
+	}
+
 	PropertiesVisUnstructuredVector::VisualizationType type = m_properties.GetVisualizationType(visType->getValue());
 	assert(type != PropertiesVisUnstructuredVector::VisualizationType::UNKNOWN);
+	const bool contour3D = type == PropertiesVisUnstructuredVector::VisualizationType::Contour3D;
+
+	bool contourPropertiesChanged = moveContour3D;
+	auto& properties = _thisObject->getProperties();
+	auto* body = dynamic_cast<EntityPropertiesEntityList*>(properties.getProperty(m_properties.GetNameContourBody(), m_groupNameContour));
+	if (body == nullptr)
+	{
+		body = EntityPropertiesEntityList::createProperty(m_groupNameContour, m_properties.GetNameContourBody(),
+			"Geometry", ot::invalidUID, "Geometry", ot::invalidUID, m_defaultCategory, properties);
+		body->setIncludeRoot(true);
+		body->setRecursive(true);
+		body->setFilter("EntityGeometry");
+		contourPropertiesChanged = true;
+	}
+	if (body->getVisible() != contour3D)
+	{
+		body->setVisible(contour3D);
+		contourPropertiesChanged = true;
+	}
 
 	if (type == PropertiesVisUnstructuredVector::VisualizationType::Arrows3D)
 	{
-		bool changes = false;
+		bool changes = contourPropertiesChanged;
 		if (visComp->getVisible())
 		{
 			visComp->setVisible(false);
@@ -120,7 +164,7 @@ bool PropertyBundleVisUnstructuredVectorVolume::updatePropertyVisibility(EntityB
 	}
 	else if (type == PropertiesVisUnstructuredVector::VisualizationType::Arrows2D)
 	{
-		bool changes = false;
+		bool changes = contourPropertiesChanged;
 		if (visComp->getVisible())
 		{
 			visComp->setVisible(false);
@@ -163,9 +207,9 @@ bool PropertyBundleVisUnstructuredVectorVolume::updatePropertyVisibility(EntityB
 		}
 		return changes;
 	}
-	else if(type == PropertiesVisUnstructuredVector::VisualizationType::Contour2D)
+	else if(type == PropertiesVisUnstructuredVector::VisualizationType::Contour2D || contour3D)
 	{
-		bool changes = false;
+		bool changes = contourPropertiesChanged;
 		if (!visComp->getVisible())
 		{
 			visComp->setVisible(true);
@@ -186,14 +230,14 @@ bool PropertyBundleVisUnstructuredVectorVolume::updatePropertyVisibility(EntityB
 			arrowScale->setVisible(false);
 			changes |= true;
 		}
-		if (!show2dMesh->getVisible())
+		if (show2dMesh->getVisible() == contour3D)
 		{
-			show2dMesh->setVisible(true);
+			show2dMesh->setVisible(!contour3D);
 			changes |= true;
 		}
-		if (!color2dMesh->getVisible())
+		if (color2dMesh->getVisible() == contour3D)
 		{
-			color2dMesh->setVisible(true);
+			color2dMesh->setVisible(!contour3D);
 			changes |= true;
 		}
 		if (!show2dIsolines->getVisible())
@@ -224,7 +268,8 @@ bool PropertyBundleVisUnstructuredVectorVolume::is2dType(EntityBase* _thisObject
 	PropertiesVisUnstructuredVector::VisualizationType type = m_properties.GetVisualizationType(visType->getValue());
 	assert(type != PropertiesVisUnstructuredVector::VisualizationType::UNKNOWN);
 
-	if (type == PropertiesVisUnstructuredVector::VisualizationType::Arrows3D)
+	if (type == PropertiesVisUnstructuredVector::VisualizationType::Arrows3D ||
+		type == PropertiesVisUnstructuredVector::VisualizationType::Contour3D)
 	{
 		return false;
 	}

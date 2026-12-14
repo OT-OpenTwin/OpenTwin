@@ -18,6 +18,10 @@
 // @otlicense-end
 
 #include "DataSourceUnstructuredMesh.h"
+#include "VtkSurfaceContourSampling.h"
+#include "OTModelAPI/ModelServiceAPI.h"
+#include "OTServiceFoundation/ApplicationBase.h"
+#include "OTServiceFoundation/UiComponent.h"
 #include "OTModelEntities/EntityBase.h"
 #include "OTModelEntities/EntityResultUnstructuredMesh.h"
 #include "OTModelEntities/EntityResultUnstructuredMeshData.h"
@@ -33,6 +37,17 @@
 #include <vtkFloatArray.h>
 #include <vtkCell.h>
 #include <vtkCellData.h>
+#include <vtkCellDataToPointData.h>
+#include <vtkDataSetSurfaceFilter.h>
+#include <vtkCleanPolyData.h>
+#include <vtkExtractCells.h>
+#include <vtkIdList.h>
+#include <vtkSelectEnclosedPoints.h>
+#include <vtkExtractCellsByType.h>
+#include <vtkPolyData.h>
+#include <vtkPointData.h>
+#include <vtkPolyDataNormals.h>
+#include <vtkTriangleFilter.h>
 #include <vtkTriangle.h>
 #include <vtkTetra.h>
 #include <vtkXMLUnstructuredGridReader.h>
@@ -352,8 +367,187 @@ bool DataSourceUnstructuredMesh::loadData(EntityResultUnstructuredMeshVtk* resul
 	return true;
 }
 
+namespace {
+
+bool isTetrahedron(int type)
+{
+	return type == VTK_TETRA || type == VTK_QUADRATIC_TETRA;
+}
+
+vtkSmartPointer<vtkIdList> findBodyTetrahedra(vtkUnstructuredGrid& grid, vtkPolyData& body)
+{
+	vtkNew<vtkCleanPolyData> clean;
+	clean->SetInputData(&body);
+	clean->Update();
+
+	auto cells = vtkSmartPointer<vtkIdList>::New();
+	auto* closedSurface = clean->GetOutput();
+	if (closedSurface->GetNumberOfPolys() == 0 || !vtkSelectEnclosedPoints::IsSurfaceClosed(closedSurface))
+	{
+		return nullptr;
+	}
+
+	double bounds[6];
+	closedSurface->GetBounds(bounds);
+	vtkNew<vtkPoints> centres;
+	centres->SetDataTypeToDouble();
+	vtkNew<vtkIdList> candidates;
+	vtkNew<vtkIdList> pointIDs;
+	for (vtkIdType cell = 0; cell < grid.GetNumberOfCells(); ++cell)
+	{
+		if (!isTetrahedron(grid.GetCellType(cell)))
+		{
+			continue;
+		}
+
+		grid.GetCellPoints(cell, pointIDs);
+		double centre[3] = {};
+		for (int corner = 0; corner < 4; ++corner)
+		{
+			double point[3];
+			grid.GetPoint(pointIDs->GetId(corner), point);
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				centre[axis] += 0.25 * point[axis];
+			}
+		}
+
+		if (centre[0] >= bounds[0] && centre[0] <= bounds[1] &&
+			centre[1] >= bounds[2] && centre[1] <= bounds[3] &&
+			centre[2] >= bounds[4] && centre[2] <= bounds[5])
+		{
+			centres->InsertNextPoint(centre);
+			candidates->InsertNextId(cell);
+		}
+	}
+
+	if (candidates->GetNumberOfIds() == 0)
+	{
+		return cells;
+	}
+
+	// Classify in one VTK operation so it can share its locator and
+	// use the configured SMP backend across the candidate points.
+	vtkNew<vtkPolyData> queryPoints;
+	queryPoints->SetPoints(centres);
+	vtkNew<vtkSelectEnclosedPoints> inside;
+	inside->SetInputData(queryPoints);
+	inside->SetSurfaceData(closedSurface);
+	inside->Update();
+
+	for (vtkIdType i = 0; i < candidates->GetNumberOfIds(); ++i)
+	{
+		if (inside->IsInside(i))
+		{
+			cells->InsertNextId(candidates->GetId(i));
+		}
+	}
+	return cells;
+}
+
+} // namespace
+
+vtkSmartPointer<vtkPolyData> buildTetrahedralContourSurface(vtkUnstructuredGrid& grid, bool cellData, vtkPolyData* body)
+{
+	if (grid.GetNumberOfCells() == 0)
+	{
+		return vtkSmartPointer<vtkPolyData>::New();
+	}
+
+	vtkNew<vtkExtractCells> selectedCells;
+	vtkNew<vtkExtractCellsByType> tetrahedra;
+	vtkAlgorithmOutput* volume = nullptr;
+	if (body != nullptr)
+	{
+		auto cells = findBodyTetrahedra(grid, *body);
+		if (cells == nullptr)
+		{
+			return nullptr;
+		}
+		selectedCells->SetInputData(&grid);
+		selectedCells->SetCellList(cells);
+		volume = selectedCells->GetOutputPort();
+	}
+	else if (grid.IsHomogeneous())
+	{
+		// Avoid VTK 9.0's cell-type filter fast path, which drops the points.
+		if (!isTetrahedron(grid.GetCellType(0)))
+		{
+			return vtkSmartPointer<vtkPolyData>::New();
+		}
+	}
+	else
+	{
+		// Ignore explicit boundary cells that would duplicate the tetrahedral faces.
+		tetrahedra->SetInputData(&grid);
+		tetrahedra->AddCellType(VTK_TETRA);
+		tetrahedra->AddCellType(VTK_QUADRATIC_TETRA);
+		volume = tetrahedra->GetOutputPort();
+	}
+
+	vtkNew<vtkCellDataToPointData> cellToPoint;
+	vtkNew<vtkDataSetSurfaceFilter> surface;
+	if (cellData)
+	{
+		if (volume != nullptr) cellToPoint->SetInputConnection(volume);
+		else cellToPoint->SetInputData(&grid);
+		surface->SetInputConnection(cellToPoint->GetOutputPort());
+	}
+	else if (volume != nullptr)
+	{
+		surface->SetInputConnection(volume);
+	}
+	else
+	{
+		surface->SetInputData(&grid);
+	}
+
+	vtkNew<vtkTriangleFilter> triangles;
+	triangles->SetInputConnection(surface->GetOutputPort());
+	triangles->PassVertsOff();
+	triangles->PassLinesOff();
+	vtkNew<vtkPolyDataNormals> normals;
+	normals->SetInputConnection(triangles->GetOutputPort());
+	normals->ComputePointNormalsOn();
+	normals->SplittingOn();
+	normals->SetFeatureAngle(30.0);
+	normals->ConsistencyOff();
+	normals->Update();
+	return normals->GetOutput();
+}
+
+vtkPolyData* DataSourceUnstructuredMesh::GetContourSurface(ot::ApplicationBase* application, ot::UID bodyID)
+{
+	ot::EntityInformation bodyInfo;
+	if (bodyID != ot::invalidUID &&
+		(application == nullptr || !ot::ModelServiceAPI::getEntityInformation(bodyID, bodyInfo)))
+	{
+		return nullptr;
+	}
+
+	const auto version = std::make_pair(bodyID, bodyInfo.getEntityVersion());
+	if (contourSurface != nullptr && contourBodyVersion == version)
+	{
+		return contourSurface;
+	}
+
+	vtkSmartPointer<vtkPolyData> body;
+	if (bodyID != ot::invalidUID)
+	{
+		body = loadContourBodyFacets(*application, bodyInfo);
+	}
+	contourSurface = buildTetrahedralContourSurface(*vtkGrid, hasCellScalar || hasCellVector, body);
+	contourBodyVersion = version;
+	if (contourSurface == nullptr && application != nullptr && application->getUiComponent() != nullptr)
+	{
+		application->getUiComponent()->displayMessage("3D Contour: the selected body has no closed surface.\n");
+	}
+	return contourSurface;
+}
+
 void DataSourceUnstructuredMesh::FreeMemory(void)
 {
+	contourSurface = nullptr;
 	vtkGrid->Reset();
 
 	hasPointScalar = false;

@@ -18,7 +18,6 @@
 // @otlicense-end
 
 #include "VtkDriverWithScaling.h"
-#include "vtk2osg.h"
 
 #include "OTModelEntities/EntityVis2D3D.h"
 
@@ -29,7 +28,6 @@
 #include <osg/Material>
 #include <osg/Switch>
 
-#include <vtkActor.h>
 #include <vtkAlgorithmOutput.h>
 #include <vtkCellArray.h>
 #include <vtkDataArray.h>
@@ -38,11 +36,13 @@
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataNormals.h>
-#include <vtkProperty.h>
 #include <vtkTriangleFilter.h>
 #include <vtkUnsignedCharArray.h>
 #include <vtkLookupTable.h>
 #include <vtkPolyDataMapper.h>
+
+#include <limits>
+#include <vector>
 
 VtkDriverWithScaling::VtkDriverWithScaling() {}
 
@@ -211,17 +211,55 @@ void VtkDriverWithScaling::AddSurfaceContourNode(vtkAlgorithmOutput* scalar, osg
 
 	if (isolines && varyingField)
 	{
-		vtkNew<vtkPolyDataMapper> edgeMapper;
-		edgeMapper->SetInputData(bands->GetContourEdgesOutput());
-		edgeMapper->ScalarVisibilityOff();
+		auto* edges = bands->GetContourEdgesOutput();
+		auto* lines = edges->GetLines();
+		if (lines->GetNumberOfCells() == 0)
+		{
+			return;
+		}
 
-		vtkNew<vtkActor> actor;
-		actor->SetMapper(edgeMapper);
-		actor->GetProperty()->SetColor(isolineColor[0], isolineColor[1], isolineColor[2]);
+		// Batch the isolines into one draw call and share their vertices
+		// instead of serializing an OSG primitive for each segment.
+		osg::ref_ptr<osg::Vec3Array> lineVertices = new osg::Vec3Array;
+		osg::ref_ptr<osg::DrawElementsUInt> segments = new osg::DrawElementsUInt(osg::PrimitiveSet::LINES);
+		segments->reserve(2 * lines->GetNumberOfCells());
+		const auto unused = std::numeric_limits<unsigned int>::max();
+		std::vector<unsigned int> pointIndices(edges->GetNumberOfPoints(), unused);
+		for (lines->InitTraversal(); lines->GetNextCell(count, ids);)
+		{
+			for (vtkIdType i = 0; i < count; ++i)
+			{
+				auto& index = pointIndices[ids[i]];
+				if (index == unused)
+				{
+					double point[3];
+					edges->GetPoint(ids[i], point);
+					index = static_cast<unsigned int>(lineVertices->size());
+					lineVertices->push_back(osg::Vec3(point[0], point[1], point[2]));
+				}
+				if (i > 0)
+				{
+					segments->push_back(pointIndices[ids[i - 1]]);
+					segments->push_back(index);
+				}
+			}
+		}
 
-		osg::Node* edgeNode = VTKActorToOSG(actor);
+		osg::ref_ptr<osg::Vec4Array> lineColor = new osg::Vec4Array;
+		lineColor->push_back(osg::Vec4(isolineColor[0], isolineColor[1], isolineColor[2], 1.0));
+		osg::ref_ptr<osg::Geometry> lineGeometry = new osg::Geometry;
+		lineGeometry->setVertexArray(lineVertices);
+		lineGeometry->setColorArray(lineColor, osg::Array::BIND_OVERALL);
+		lineGeometry->addPrimitiveSet(segments);
+		lineGeometry->setUseDisplayList(false);
+		lineGeometry->setUseVertexBufferObjects(true);
+
+		osg::ref_ptr<osg::Geode> edgeNode = new osg::Geode;
+		edgeNode->addDrawable(lineGeometry);
+		auto* lineState = edgeNode->getOrCreateStateSet();
+		lineState->setMode(GL_LIGHTING, osg::StateAttribute::OFF);
 		// Isolines use a slightly closer depth range than the filled triangles.
-		edgeNode->getOrCreateStateSet()->setAttributeAndModes(new osg::Depth(osg::Depth::LEQUAL, 0.0, 1.0 - 2e-6));
+		lineState->setAttributeAndModes(new osg::Depth(osg::Depth::LEQUAL, 0.0, 1.0 - 2e-6));
 		parentSwitch->addChild(edgeNode);
 	}
 }

@@ -34,7 +34,7 @@ class vtkPolyData;
 class vtkDataSet;
 class vtkRectilinearGrid;
 
-namespace ot { class ApplicationBase; }
+namespace ot { class ApplicationBase; class EntityInformation; }
 
 class SurfaceContourCache
 {
@@ -52,6 +52,9 @@ private:
 	vtkSmartPointer<vtkPolyData> m_surface;
 	vtkSmartPointer<vtkPolyData> m_samples;
 };
+
+ot::UID getSurfaceContourBody(EntityVis2D3D& visEntity);
+vtkSmartPointer<vtkPolyData> loadContourBodyFacets(ot::ApplicationBase& application, const ot::EntityInformation& body);
 
 vtkSmartPointer<vtkDataSet> prepareSurfaceContourField(vtkRectilinearGrid& grid, double scale, bool cellData);
 vtkSmartPointer<vtkPolyData> sampleSurfaceContour(vtkPolyData& surface, vtkAlgorithmOutput* field,

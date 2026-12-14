@@ -18,6 +18,7 @@
 // @otlicense-end
 
 #include "VtkDriverUnstructuredScalarVolume.h"
+#include "VtkSurfaceContourSampling.h"
 #include "DataSourceManager.h"
 #include "DataSourceManagerItem.h"
 #include "DataSourceUnstructuredMesh.h"
@@ -52,6 +53,7 @@
 #include <vtkActor.h>
 #include <vtkNew.h>
 #include <vtkPolyDataMapper.h>
+#include <vtkTrivialProducer.h>
 #include <vtkCellDataToPointData.h>
 #include <vtkProperty.h>
 #include <vtkPolyData.h>
@@ -120,6 +122,7 @@ void VtkDriverUnstructuredScalarVolume::DeletePropertyData(void)
 std::string VtkDriverUnstructuredScalarVolume::buildSceneNode(DataSourceManagerItem* dataItem, std::string &colorRamp)
 {
 	objectsToDelete.clear();
+	scalarRange = nullptr;
 
 	updateTopoEntityID.clear();
 	updateTopoEntityVersion.clear();
@@ -133,7 +136,8 @@ std::string VtkDriverUnstructuredScalarVolume::buildSceneNode(DataSourceManagerI
 	rectilinearScalar = false;
 	flatGrid = false;
 	bool hasCellScalar = false;
-	if (auto* dataSource = dynamic_cast<DataSourceUnstructuredMesh*>(dataItem))
+	auto* dataSource = dynamic_cast<DataSourceUnstructuredMesh*>(dataItem);
+	if (dataSource != nullptr)
 	{
 		grid = dataSource->GetVtkGrid();
 		hasCellScalar = dataSource->GetHasCellScalar();
@@ -154,35 +158,51 @@ std::string VtkDriverUnstructuredScalarVolume::buildSceneNode(DataSourceManagerI
 
 		dataConnection = nullptr;
 
-		if (hasCellScalar)
+		if (visData->GetSelectedVisType() == PropertiesVisUnstructuredScalar::VisualizationType::Contour3D)
 		{
-			cellToPoint->SetInputData(grid);
-			cellToPoint->ProcessAllArraysOn();
-			cellToPoint->Update();
+			auto* surface = dataSource != nullptr ? dataSource->GetContourSurface(m_application, contourBody) : nullptr;
+			if (surface != nullptr && surface->GetNumberOfPolys() > 0)
+			{
+				vtkNew<vtkTrivialProducer> boundary;
+				boundary->SetOutput(surface);
+				scalarRange = surface->GetScalarRange();
 
-			scalarRange = cellToPoint->GetOutput()->GetScalarRange();
-
-			dataConnection = cellToPoint->GetOutputPort();
+				const double color[] = {visData->GetColor2dIsolinesR(), visData->GetColor2dIsolinesG(), visData->GetColor2dIsolinesB()};
+				AddSurfaceContourNode(boundary->GetOutputPort(), node.get(), visData->GetShow2dIsolines(), color);
+			}
 		}
 		else
 		{
-			scalarRange = grid->GetScalarRange();
-		}
+			if (hasCellScalar)
+			{
+				cellToPoint->SetInputData(grid);
+				cellToPoint->ProcessAllArraysOn();
+				cellToPoint->Update();
 
-		if (visData->GetSelectedVisType() == PropertiesVisUnstructuredScalar::VisualizationType::Isosurface
-			|| visData->GetSelectedVisType() == PropertiesVisUnstructuredScalar::VisualizationType::Points)
-		{
-			Assemble3DNode(node.get());
-		}
-		else
-		{
-			Assemble2DNode(node.get());
+				scalarRange = cellToPoint->GetOutput()->GetScalarRange();
+
+				dataConnection = cellToPoint->GetOutputPort();
+			}
+			else
+			{
+				scalarRange = grid->GetScalarRange();
+			}
+
+			if (visData->GetSelectedVisType() == PropertiesVisUnstructuredScalar::VisualizationType::Isosurface
+				|| visData->GetSelectedVisType() == PropertiesVisUnstructuredScalar::VisualizationType::Points)
+			{
+				Assemble3DNode(node.get());
+			}
+			else
+			{
+				Assemble2DNode(node.get());
+			}
 		}
 
 		getColorRampData(colorRamp);
 
 		// The scalar VTK range comes from the full grid. Keep the user's manual range intact.
-		if (!rectilinearScalar)
+		if (!rectilinearScalar && scalarRange != nullptr)
 		{
 			CheckForModelUpdates();
 		}
@@ -522,6 +542,7 @@ void VtkDriverUnstructuredScalarVolume::setProperties(EntityVis2D3D* visEntity)
 {
 	DeletePropertyData();
 	VtkDriverWithScaling::setProperties(visEntity);
+	contourBody = getSurfaceContourBody(*visEntity);
 	planeData = new PropertyBundleDataHandlePlane(visEntity);
 	visData = new PropertyBundleDataHandleVisUnstructuredScalar(visEntity);
 }

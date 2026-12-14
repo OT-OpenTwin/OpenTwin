@@ -18,6 +18,7 @@
 // @otlicense-end
 
 #include "VtkDriverUnstructuredVectorVolume.h"
+#include "VtkSurfaceContourSampling.h"
 #include "VtkVectorGlyphSampling.h"
 #include "DataSourceManager.h"
 #include "DataSourceManagerItem.h"
@@ -52,6 +53,7 @@
 #include <vtkActor.h>
 #include <vtkNew.h>
 #include <vtkPolyDataMapper.h>
+#include <vtkTrivialProducer.h>
 #include <vtkCellDataToPointData.h>
 #include <vtkProperty.h>
 #include <vtkPolyData.h>
@@ -136,23 +138,43 @@ std::string VtkDriverUnstructuredVectorVolume::buildSceneNode(DataSourceManagerI
 
 		dataConnection = nullptr;
 
-		if (visData->GetSelectedVisType() == PropertiesVisUnstructuredVector::VisualizationType::Contour2D &&
-			(dataSource->GetHasCellScalar() || dataSource->GetHasCellVector()))
+		if (visData->GetSelectedVisType() == PropertiesVisUnstructuredVector::VisualizationType::Contour3D)
 		{
-			cellToPoint->SetInputData(dataSource->GetVtkGrid());
-			cellToPoint->ProcessAllArraysOn();
-			cellToPoint->Update();
+			auto* surface = dataSource->GetContourSurface(m_application, contourBody);
+			if (surface != nullptr && surface->GetNumberOfPolys() > 0)
+			{
+				vtkNew<vtkTrivialProducer> boundary;
+				boundary->SetOutput(surface);
+				dataConnection = boundary->GetOutputPort();
 
-			dataConnection = cellToPoint->GetOutputPort();
-		}
-
-		if (visData->GetSelectedVisType() == PropertiesVisUnstructuredVector::VisualizationType::Arrows3D)
-		{
-			Assemble3DNode(node);
+				auto* scalar = SetScalarValues();
+				if (scalarRange[0] <= scalarRange[1])
+				{
+					const double color[] = {visData->GetColor2dIsolinesR(), visData->GetColor2dIsolinesG(), visData->GetColor2dIsolinesB()};
+					AddSurfaceContourNode(scalar, node, visData->GetShow2dIsolines(), color);
+				}
+			}
 		}
 		else
 		{
-			Assemble2DNode(node);
+			if (visData->GetSelectedVisType() == PropertiesVisUnstructuredVector::VisualizationType::Contour2D &&
+				(dataSource->GetHasCellScalar() || dataSource->GetHasCellVector()))
+			{
+				cellToPoint->SetInputData(dataSource->GetVtkGrid());
+				cellToPoint->ProcessAllArraysOn();
+				cellToPoint->Update();
+
+				dataConnection = cellToPoint->GetOutputPort();
+			}
+
+			if (visData->GetSelectedVisType() == PropertiesVisUnstructuredVector::VisualizationType::Arrows3D)
+			{
+				Assemble3DNode(node);
+			}
+			else
+			{
+				Assemble2DNode(node);
+			}
 		}
 
 		getColorRampData(colorRamp);
@@ -369,7 +391,9 @@ void VtkDriverUnstructuredVectorVolume::Assemble2DNode(osg::Node *parent)
 
 vtkAlgorithmOutput * VtkDriverUnstructuredVectorVolume::SetScalarValues()
 {
-	if (   visData->GetSelectedVisType() != PropertiesVisUnstructuredVector::VisualizationType::Contour2D
+	const auto type = visData->GetSelectedVisType();
+	if (   (type != PropertiesVisUnstructuredVector::VisualizationType::Contour2D &&
+			type != PropertiesVisUnstructuredVector::VisualizationType::Contour3D)
 		|| visData->GetSelectedVisComp() == PropertiesVisUnstructuredVector::VisualizationComponent::Abs)
 	{
 		vtkVectorNorm * vectorNorm = vtkVectorNorm::New();
@@ -520,6 +544,7 @@ void VtkDriverUnstructuredVectorVolume::setProperties(EntityVis2D3D *visEntity)
 {
 	DeletePropertyData();
 	VtkDriverWithScaling::setProperties(visEntity);
+	contourBody = getSurfaceContourBody(*visEntity);
 	planeData = new PropertyBundleDataHandlePlane(visEntity);
 	visData = new PropertyBundleDataHandleVisUnstructuredVector(visEntity);
 }

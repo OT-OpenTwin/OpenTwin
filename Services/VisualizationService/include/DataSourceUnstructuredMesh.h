@@ -21,12 +21,18 @@
 
 #include "VisualizationServiceTypes.h"
 #include "DataSourceManagerItem.h"
+#include "OTCore/CoreTypes.h"
 
 #include <vtkUnstructuredGrid.h>
 #include <vtkNew.h>
+#include <vtkSmartPointer.h>
 
 #include <string>
+#include <utility>
 
+class vtkPolyData;
+namespace ot { class ApplicationBase; }
+vtkSmartPointer<vtkPolyData> buildTetrahedralContourSurface(vtkUnstructuredGrid& grid, bool cellData, vtkPolyData* body = nullptr);
 class EntityResultUnstructuredMesh;
 class EntityResultUnstructuredMeshData;
 class EntityResultUnstructuredMeshVtk;
@@ -40,6 +46,8 @@ public:
 	virtual bool loadData(EntityBase *resultEntity, EntityBase *meshEntity) override;
 
 	vtkUnstructuredGrid* GetVtkGrid() { return vtkGrid; };
+
+	vtkPolyData* GetContourSurface(ot::ApplicationBase* application = nullptr, ot::UID bodyID = ot::invalidUID);
 
 	double GetXMinCoordinate();
 	double GetYMinCoordinate();
@@ -64,6 +72,8 @@ private:
 	void buildVectorArray(size_t length, float* data, vtkNew<vtkDoubleArray>& dataArray);
 
 	vtkUnstructuredGrid *vtkGrid;
+	vtkSmartPointer<vtkPolyData> contourSurface;
+	std::pair<ot::UID, ot::UID> contourBodyVersion = {ot::invalidUID, ot::invalidUID};
 
 	bool hasPointScalar = false;
 	bool hasCellScalar = false;

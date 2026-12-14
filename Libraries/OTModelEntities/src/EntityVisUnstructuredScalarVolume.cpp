@@ -48,8 +48,11 @@ void EntityVisUnstructuredScalarVolume::readSpecificDataFromDataBase(const bsonc
 	// We read the parent class information first 
 	EntityVis2D3D::readSpecificDataFromDataBase(doc_view, entityMap);
 
-	// Now load the data from the storage
-
+	if (getProperties().getProperty(PropertiesVisUnstructuredScalar().GetNameVisType()) != nullptr)
+	{
+		updatePropertyVisibilities();
+		getProperties().forceResetUpdateForAllProperties();
+	}
 	resetModified();
 }
 

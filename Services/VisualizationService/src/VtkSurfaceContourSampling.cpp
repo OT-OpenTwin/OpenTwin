@@ -277,12 +277,7 @@ bool extendToMeshBoundary(const std::vector<double>& lines, vtkDataArray& coordi
 	return true;
 }
 
-ot::UID getSurfaceContourBody(EntityVis2D3D& visEntity)
-{
-	PropertiesVisCartesianVector properties;
-	auto* body = dynamic_cast<EntityPropertiesEntityList*>(visEntity.getProperties().getProperty(properties.GetNameContourBody(), "Contour"));
-	return body == nullptr || body->getValueName() == body->getEntityContainerName() ? ot::invalidUID : body->getValueID();
-}
+
 
 vtkSmartPointer<vtkPolyData> subdivideSurface(vtkPolyData& surface, double edgeLength)
 {
@@ -315,6 +310,32 @@ vtkSmartPointer<vtkPolyData> subdivideSurface(vtkPolyData& surface, double edgeL
 }
 
 } // namespace
+
+ot::UID getSurfaceContourBody(EntityVis2D3D& visEntity)
+{
+	PropertiesVisCartesianVector properties;
+	auto* body = dynamic_cast<EntityPropertiesEntityList*>(visEntity.getProperties().getProperty(properties.GetNameContourBody(), "Contour"));
+	return body == nullptr || body->getValueName() == body->getEntityContainerName() ? ot::invalidUID : body->getValueID();
+}
+
+vtkSmartPointer<vtkPolyData> loadContourBodyFacets(ot::ApplicationBase& application, const ot::EntityInformation& body)
+{
+	auto surface = vtkSmartPointer<vtkPolyData>::New();
+	vtkNew<vtkPoints> points;
+	points->SetDataTypeToDouble();
+	surface->SetPoints(points);
+	vtkNew<vtkCellArray> triangles;
+	surface->SetPolys(triangles);
+
+	const auto facetIDs = getFacetIDs(application, {body});
+	if (!facetIDs.empty())
+	{
+		std::list<ot::EntityInformation> facetInfo;
+		ot::ModelServiceAPI::getEntityInformation(facetIDs, facetInfo);
+		appendBodyFacets(application, facetInfo, *surface);
+	}
+	return surface;
+}
 
 void SurfaceContourCache::clear()
 {

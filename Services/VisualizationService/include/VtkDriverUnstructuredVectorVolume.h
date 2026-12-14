@@ -67,6 +67,7 @@ private:
 	virtual void DeletePropertyData(void) override;
 
 	DataSourceUnstructuredMesh* dataSource;
+	ot::UID contourBody = ot::invalidUID;
 	vtkAlgorithmOutput* dataConnection;
 
 	std::list<vtkObject*> objectsToDelete;

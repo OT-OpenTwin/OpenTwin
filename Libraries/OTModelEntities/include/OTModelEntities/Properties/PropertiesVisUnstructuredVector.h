@@ -26,7 +26,7 @@ class _declspec(dllexport) PropertiesVisUnstructuredVector
 public:
 	enum class VisualizationType
 	{
-		Arrows3D, Arrows2D, Contour2D, UNKNOWN
+		Arrows3D, Arrows2D, Contour2D, UNKNOWN, Contour3D
 	};
 	enum class VisualizationComponent
 	{
@@ -51,6 +51,8 @@ public:
 
 	const std::string GetValueArrows3D(void) { return valueArrows3D; }
 	const std::string GetValueArrows2D(void) { return valueArrows2D; }
+	const std::string GetNameContourBody(void) { return "Body"; }
+	const std::string GetValueContour3D(void) { return valueContour3D; }
 	const std::string GetValueContour2D(void) { return valueContour2D; }
 	const std::string GetValueComponentX(void) { return valueComponentX; }
 	const std::string GetValueComponentY(void) { return valueComponentY; }
@@ -92,6 +94,7 @@ private:
 
 	const std::string valueArrows3D = "3D Arrows";
 	const std::string valueArrows2D = "2D Arrows";
+	const std::string valueContour3D = "3D Contour";
 	const std::string valueContour2D = "2D Contour";
 
 	const std::string valueComponentX = "X";
@@ -112,7 +115,7 @@ private:
 	const std::string valueCarpet = "Carpet";
 	const std::string valueIsolines = "Isolines";
 
-	std::map<std::string, VisualizationType> visualizationTypeMapping { {valueArrows3D,VisualizationType::Arrows3D},{valueArrows2D,VisualizationType::Arrows2D},{valueContour2D,VisualizationType::Contour2D} };
+	std::map<std::string, VisualizationType> visualizationTypeMapping { {valueArrows3D,VisualizationType::Arrows3D},{valueArrows2D,VisualizationType::Arrows2D},{valueContour2D,VisualizationType::Contour2D},{valueContour3D,VisualizationType::Contour3D} };
 	std::map < std::string, VisualizationComponent> visualizationComponentMapping{ {valueComponentX,VisualizationComponent::X},{valueComponentY,VisualizationComponent::Y}, {valueComponentZ,VisualizationComponent::Z},{valueAbsolute,VisualizationComponent::Abs} };
 	std::map < std::string, VisualizationArrowType> arrowTypeMapping{ {arrowTypeFlat,VisualizationArrowType::ARROW_FLAT},{arrowTypeShaded,VisualizationArrowType::ARROW_SHADED}, {arrowTypeHedgehog,VisualizationArrowType::HEDGHEHOG} };
 };
