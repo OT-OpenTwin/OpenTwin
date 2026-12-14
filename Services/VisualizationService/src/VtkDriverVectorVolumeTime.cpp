@@ -18,7 +18,6 @@
 // @otlicense-end
 
 #include "VtkDriverVectorVolumeTime.h"
-#include "VtkSurfaceContourSampling.h"
 #include "DataSourceManager.h"
 #include "DataSourceManagerItem.h"
 #include "DataSourceUnstructuredMesh.h"
@@ -136,23 +135,24 @@ std::string VtkDriverVectorVolumeTime::buildSceneNode(DataSourceManagerItem *dat
 	
 	dataSource = dynamic_cast<DataSourceVtkTime*>(dataItem);
 
-	// Ensure that the grid is available
-	dataSource->ensureDataLoaded(visData->GetTime());
-
 	if (dataSource != nullptr)
 	{
+		dataSource->ensureDataLoaded(visData->GetTime());
 		vtkNew<vtkCellDataToPointData> cellToPoint;
 		dataConnection = nullptr;
 
-		prepareTimeData();
-
-		if (dataSource->GetHasCellScalar() || dataSource->GetHasCellVector())
+		if (visData->GetSelectedVisType() != PropertiesVisCartesianVector::VisualizationType::Contour3D)
 		{
-			cellToPoint->SetInputConnection(dataConnection);
-			cellToPoint->ProcessAllArraysOn();
-			cellToPoint->Update();
+			prepareTimeData();
 
-			dataConnection = cellToPoint->GetOutputPort();
+			if (dataSource->GetHasCellScalar() || dataSource->GetHasCellVector())
+			{
+				cellToPoint->SetInputConnection(dataConnection);
+				cellToPoint->ProcessAllArraysOn();
+				cellToPoint->Update();
+
+				dataConnection = cellToPoint->GetOutputPort();
+			}
 		}
 
 		if (visData->GetSelectedVisType() == PropertiesVisCartesianVector::VisualizationType::Arrows3D)
@@ -412,12 +412,12 @@ void VtkDriverVectorVolumeTime::AssembleSectionNode(osg::Node *parent)
 	vtkNew<vtkTrivialProducer> surface;
 	if (contour3D)
 	{
-		if (m_application == nullptr || dataConnection == nullptr || contourEntity == nullptr)
+		if (m_application == nullptr || contourEntity == nullptr)
 		{
 			return;
 		}
 
-		auto samples = ot::sampleSurfaceContour(*m_application, *contourEntity, dataConnection, *dataSource->GetVtkGrid());
+		auto samples = dataSource->getSurfaceContour(*m_application, *contourEntity);
 		surface->SetOutput(samples);
 		dataConnection = surface->GetOutputPort();
 	}

@@ -31,15 +31,16 @@
 #include "OTModelEntities/Properties/PropertiesVisCartesianVector.h"
 #include "OTServiceFoundation/ApplicationBase.h"
 #include "OTServiceFoundation/ModelComponent.h"
-#include "OTServiceFoundation/UiComponent.h"
 
 #include <vtkAdaptiveSubdivisionFilter.h>
 #include <vtkAlgorithm.h>
 #include <vtkAlgorithmOutput.h>
 #include <vtkCellArray.h>
+#include <vtkCellDataToPointData.h>
 #include <vtkClipPolyData.h>
 #include <vtkCleanPolyData.h>
 #include <vtkDataArray.h>
+#include <vtkDoubleArray.h>
 #include <vtkDataSet.h>
 #include <vtkPointData.h>
 #include <vtkGeometryFilter.h>
@@ -47,27 +48,37 @@
 #include <vtkPlane.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
+#include <vtkPolyDataNormals.h>
 #include <vtkProbeFilter.h>
 #include <vtkRectilinearGrid.h>
 #include <vtkThreshold.h>
 #include <vtkTriangleFilter.h>
+#include <vtkTrivialProducer.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <iomanip>
 #include <limits>
 #include <memory>
 #include <numeric>
 #include <set>
-#include <sstream>
 
 namespace {
 
-void appendBodyFacets(ot::ApplicationBase& application, const ot::UIDList& bodyIDs, vtkPolyData& surface)
+std::vector<std::pair<ot::UID, ot::UID>> getVersions(const std::list<ot::EntityInformation>& entities)
 {
-	std::list<ot::EntityInformation> geometryInfo;
-	ot::ModelServiceAPI::getEntityInformation(bodyIDs, geometryInfo);
+	std::vector<std::pair<ot::UID, ot::UID>> versions;
+	versions.reserve(entities.size());
+	for (const auto& item : entities)
+	{
+		versions.emplace_back(item.getEntityID(), item.getEntityVersion());
+	}
+	std::sort(versions.begin(), versions.end());
+	return versions;
+}
+
+ot::UIDList getFacetIDs(ot::ApplicationBase& application, const std::list<ot::EntityInformation>& geometryInfo)
+{
 	application.prefetchDocumentsFromStorage(geometryInfo);
 
 	ot::UIDList facetIDs;
@@ -80,13 +91,11 @@ void appendBodyFacets(ot::ApplicationBase& application, const ot::UIDList& bodyI
 			geometry->addPrefetchingRequirementsForFacets(facetIDs);
 		}
 	}
-	if (facetIDs.empty())
-	{
-		return;
-	}
+	return facetIDs;
+}
 
-	std::list<ot::EntityInformation> facetInfo;
-	ot::ModelServiceAPI::getEntityInformation(facetIDs, facetInfo);
+void appendBodyFacets(ot::ApplicationBase& application, const std::list<ot::EntityInformation>& facetInfo, vtkPolyData& surface)
+{
 	application.prefetchDocumentsFromStorage(facetInfo);
 
 	for (const auto& item : facetInfo)
@@ -191,38 +200,33 @@ vtkSmartPointer<vtkPolyData> clipSurface(vtkPolyData& surface, const double boun
 	return clipped;
 }
 
-std::unique_ptr<EntityBase> readSolverMesh(const EntityVis2D3D& visEntity, std::ostream& diagnostics)
+ot::EntityInformation getSolverMeshInfo(const EntityVis2D3D& visEntity)
 {
 	const std::string resultFolder = "/Results/3D Results/";
 	const auto folderPosition = visEntity.getName().rfind(resultFolder);
 	if (folderPosition == std::string::npos)
 	{
-		diagnostics << "Solver mesh unavailable: result is outside the openEMS 3D results folder.\n";
-		return nullptr;
+		return {};
 	}
 
 	ot::EntityInformation solverInfo;
 	if (!ot::ModelServiceAPI::getEntityInformation(visEntity.getName().substr(0, folderPosition), solverInfo))
 	{
-		diagnostics << "Solver mesh unavailable: solver was not found.\n";
-		return nullptr;
+		return {};
 	}
 
 	std::unique_ptr<EntityBase> solver(ot::EntityAPI::readEntityFromEntityIDandVersion(solverInfo.getEntityID(), solverInfo.getEntityVersion()));
 	auto* openEMSSolver = dynamic_cast<EntitySolverOpenEMS*>(solver.get());
 	if (openEMSSolver == nullptr)
 	{
-		diagnostics << "Solver mesh unavailable: expected EntitySolverOpenEMS, found "
-			<< (solver == nullptr ? "no entity" : solver->getClassName()) << ".\n";
-		return nullptr;
+		return {};
 	}
 
 	auto* meshProperty = dynamic_cast<EntityPropertiesEntityList*>(openEMSSolver->getProperties().getProperty("Mesh"));
 	ot::EntityInformation meshInfo;
 	if (meshProperty == nullptr || !ot::ModelServiceAPI::getEntityInformation(meshProperty->getValueName(), meshInfo))
 	{
-		diagnostics << "Solver mesh unavailable: solver mesh selection could not be resolved.\n";
-		return nullptr;
+		return {};
 	}
 
 	std::unique_ptr<EntityBase> mesh(ot::EntityAPI::readEntityFromEntityIDandVersion(meshInfo.getEntityID(), meshInfo.getEntityVersion()));
@@ -231,11 +235,10 @@ std::unique_ptr<EntityBase> readSolverMesh(const EntityVis2D3D& visEntity, std::
 	if (cartesianMesh == nullptr || !cartesianMesh->getMeshValid() ||
 		!ot::ModelServiceAPI::getEntityInformation(cartesianMesh->getMeshDataStorageId(), meshDataInfo))
 	{
-		diagnostics << "Solver mesh unavailable: cartesian mesh data is missing or invalid.\n";
-		return nullptr;
+		return {};
 	}
 
-	return std::unique_ptr<EntityBase>(ot::EntityAPI::readEntityFromEntityIDandVersion(meshDataInfo.getEntityID(), meshDataInfo.getEntityVersion()));
+	return meshDataInfo;
 }
 
 bool extendToMeshBoundary(const std::vector<double>& lines, vtkDataArray& coordinates, double scale,
@@ -311,49 +314,61 @@ vtkSmartPointer<vtkPolyData> subdivideSurface(vtkPolyData& surface, double edgeL
 	return refined;
 }
 
-void reportBoundaryFacets(vtkPolyData& surface, const double bounds[6], const double tolerance[3],
-	const char* label, std::ostream& diagnostics)
-{
-	std::array<vtkIdType, 6> count = {};
-	auto* polygons = surface.GetPolys();
-	vtkIdType size;
-	const vtkIdType* ids;
-	for (polygons->InitTraversal(); polygons->GetNextCell(size, ids);)
-	{
-		std::array<bool, 6> onBoundary = {true, true, true, true, true, true};
-		for (vtkIdType pointIndex = 0; pointIndex < size; ++pointIndex)
-		{
-			double point[3];
-			surface.GetPoint(ids[pointIndex], point);
-			for (int side = 0; side < 6; ++side)
-			{
-				onBoundary[side] &= std::abs(point[side / 2] - bounds[side]) <= tolerance[side / 2];
-			}
-		}
-		for (int side = 0; side < 6; ++side)
-		{
-			count[side] += onBoundary[side];
-		}
-	}
-
-	diagnostics << label << " boundary facets (X-/X+, Y-/Y+, Z-/Z+): "
-		<< count[0] << '/' << count[1] << ", " << count[2] << '/' << count[3]
-		<< ", " << count[4] << '/' << count[5] << '\n';
-}
-
 } // namespace
 
-vtkSmartPointer<vtkPolyData> ot::sampleSurfaceContour(ApplicationBase& application, EntityVis2D3D& visEntity,
-	vtkAlgorithmOutput* field, vtkRectilinearGrid& grid)
+void SurfaceContourCache::clear()
 {
-	auto surface = vtkSmartPointer<vtkPolyData>::New();
-	if (grid.GetDataDimension() != 3)
+	m_geometryVersions.clear();
+	m_facetIDs.clear();
+	m_facetVersions.clear();
+	m_meshVersion = {ot::invalidUID, ot::invalidUID};
+	m_surface = nullptr;
+	invalidateSamples();
+}
+
+void SurfaceContourCache::invalidateSamples()
+{
+	m_samples = nullptr;
+}
+
+vtkSmartPointer<vtkDataSet> prepareSurfaceContourField(vtkRectilinearGrid& grid, double scale, bool cellData)
+{
+	auto field = vtkSmartPointer<vtkRectilinearGrid>::New();
+	field->ShallowCopy(&grid);
+	vtkDataArray* axes[] = {grid.GetXCoordinates(), grid.GetYCoordinates(), grid.GetZCoordinates()};
+	for (int axis = 0; axis < 3; ++axis)
 	{
-		return surface;
+		vtkNew<vtkDoubleArray> coordinates;
+		coordinates->SetNumberOfValues(axes[axis]->GetNumberOfTuples());
+		for (vtkIdType i = 0; i < coordinates->GetNumberOfValues(); ++i)
+		{
+			coordinates->SetValue(i, axes[axis]->GetComponent(i, 0) * scale);
+		}
+		if (axis == 0) field->SetXCoordinates(coordinates);
+		else if (axis == 1) field->SetYCoordinates(coordinates);
+		else field->SetZCoordinates(coordinates);
 	}
 
-	const UID bodyID = getSurfaceContourBody(visEntity);
-	UIDList bodyIDs;
+	if (cellData)
+	{
+		vtkNew<vtkCellDataToPointData> cellToPoint;
+		cellToPoint->SetInputData(field);
+		cellToPoint->Update();
+		return vtkDataSet::SafeDownCast(cellToPoint->GetOutput());
+	}
+	return field.GetPointer();
+}
+
+vtkSmartPointer<vtkPolyData> SurfaceContourCache::getSamples(ot::ApplicationBase& application, EntityVis2D3D& visEntity,
+	vtkRectilinearGrid& grid, const std::function<vtkSmartPointer<vtkDataSet>()>& prepareField)
+{
+	if (grid.GetDataDimension() != 3)
+	{
+		return vtkSmartPointer<vtkPolyData>::New();
+	}
+
+	const ot::UID bodyID = getSurfaceContourBody(visEntity);
+	ot::UIDList bodyIDs;
 	if (bodyID != ot::invalidUID)
 	{
 		bodyIDs.push_back(bodyID);
@@ -372,30 +387,83 @@ vtkSmartPointer<vtkPolyData> ot::sampleSurfaceContour(ApplicationBase& applicati
 
 	if (bodyIDs.empty())
 	{
-		return surface;
+		return vtkSmartPointer<vtkPolyData>::New();
 	}
 
-	vtkNew<vtkPoints> points;
-	points->SetDataTypeToDouble();
-	surface->SetPoints(points);
-	vtkNew<vtkCellArray> triangles;
-	surface->SetPolys(triangles);
-	appendBodyFacets(application, bodyIDs, *surface);
-	std::ostringstream diagnostics;
-	diagnostics << std::setprecision(15) << "3D Contour: " << visEntity.getName() << '\n';
-	auto mesh = readSolverMesh(visEntity, diagnostics);
-	auto samples = sampleSurfaceContour(*surface, field, grid, dynamic_cast<EntityMeshCartesianData*>(mesh.get()), &diagnostics);
-	diagnostics << "CAD triangles: " << surface->GetNumberOfPolys()
-		<< ", sampled triangles: " << samples->GetNumberOfPolys() << '\n';
-	if (application.getUiComponent() != nullptr)
+	std::list<ot::EntityInformation> geometryInfo;
+	ot::ModelServiceAPI::getEntityInformation(bodyIDs, geometryInfo);
+	auto geometryVersions = getVersions(geometryInfo);
+	if (geometryVersions != m_geometryVersions)
 	{
-		application.getUiComponent()->displayMessage(diagnostics.str());
+		m_facetIDs = getFacetIDs(application, geometryInfo);
+		m_geometryVersions = std::move(geometryVersions);
+		m_surface = nullptr;
+		invalidateSamples();
 	}
+
+	std::list<ot::EntityInformation> facetInfo;
+	if (!m_facetIDs.empty())
+	{
+		ot::ModelServiceAPI::getEntityInformation(m_facetIDs, facetInfo);
+	}
+	auto facetVersions = getVersions(facetInfo);
+	if (m_surface == nullptr || m_facetVersions != facetVersions)
+	{
+		vtkNew<vtkPoints> points;
+		points->SetDataTypeToDouble();
+		vtkNew<vtkCellArray> triangles;
+		m_surface = vtkSmartPointer<vtkPolyData>::New();
+		m_surface->SetPoints(points);
+		m_surface->SetPolys(triangles);
+		appendBodyFacets(application, facetInfo, *m_surface);
+		m_facetVersions = std::move(facetVersions);
+		invalidateSamples();
+	}
+	if (m_surface->GetNumberOfPolys() == 0)
+	{
+		return vtkSmartPointer<vtkPolyData>::New();
+	}
+
+	const auto meshInfo = getSolverMeshInfo(visEntity);
+	const auto meshVersion = std::make_pair(meshInfo.getEntityID(), meshInfo.getEntityVersion());
+	if (m_samples != nullptr && m_meshVersion == meshVersion)
+	{
+		return m_samples;
+	}
+
+	auto preparedField = prepareField();
+	if (preparedField == nullptr)
+	{
+		return vtkSmartPointer<vtkPolyData>::New();
+	}
+
+	std::unique_ptr<EntityBase> mesh;
+	if (meshVersion.first != ot::invalidUID && meshVersion.second != ot::invalidUID)
+	{
+		mesh.reset(ot::EntityAPI::readEntityFromEntityIDandVersion(meshVersion.first, meshVersion.second));
+	}
+
+	vtkNew<vtkTrivialProducer> field;
+	field->SetOutput(preparedField);
+	auto samples = sampleSurfaceContour(*m_surface, field->GetOutputPort(), grid, dynamic_cast<EntityMeshCartesianData*>(mesh.get()));
+	if (samples->GetNumberOfPolys() > 0)
+	{
+		vtkNew<vtkPolyDataNormals> normals;
+		normals->SetInputData(samples);
+		normals->ComputePointNormalsOn();
+		normals->SplittingOn();
+		normals->SetFeatureAngle(30.0);
+		normals->ConsistencyOff();
+		normals->Update();
+		samples = normals->GetOutput();
+	}
+	m_meshVersion = meshVersion;
+	m_samples = samples;
 	return samples;
 }
 
-vtkSmartPointer<vtkPolyData> ot::sampleSurfaceContour(vtkPolyData& surface, vtkAlgorithmOutput* field,
-	vtkRectilinearGrid& grid, EntityMeshCartesianData* mesh, std::ostream* diagnostics)
+vtkSmartPointer<vtkPolyData> sampleSurfaceContour(vtkPolyData& surface, vtkAlgorithmOutput* field,
+	vtkRectilinearGrid& grid, EntityMeshCartesianData* mesh)
 {
 	if (surface.GetNumberOfPolys() == 0 || grid.GetDataDimension() != 3)
 	{
@@ -435,8 +503,6 @@ vtkSmartPointer<vtkPolyData> ot::sampleSurfaceContour(vtkPolyData& surface, vtkA
 	std::copy_n(bounds, 6, clipBounds);
 	double gridBounds[6];
 	grid.GetBounds(gridBounds);
-	double surfaceBounds[6];
-	surface.GetBounds(surfaceBounds);
 	for (int axis = 0; axis < 3; ++axis)
 	{
 		const int min = 2 * axis;
@@ -447,36 +513,17 @@ vtkSmartPointer<vtkPolyData> ot::sampleSurfaceContour(vtkPolyData& surface, vtkA
 			meshLines = axes[axis];
 		}
 
-		bool centresMatch = false;
 		if (meshLines != nullptr && meshLines->size() >= 2)
 		{
 			const double scale = (bounds[min + 1] - bounds[min]) / (gridBounds[min + 1] - gridBounds[min]);
 			// openEMS receives mesh lines as decimal numbers with 12 significant digits.
 			const double meshMagnitude = std::max(std::abs(meshLines->front()), std::abs(meshLines->back()));
 			const double meshTolerance = std::max(tolerance[axis], 1e-11 * meshMagnitude);
-			centresMatch = extendToMeshBoundary(*meshLines, *coordinates[axis], scale, meshTolerance, clipBounds + min);
-			if (centresMatch)
+			if (extendToMeshBoundary(*meshLines, *coordinates[axis], scale, meshTolerance, clipBounds + min))
 			{
 				tolerance[axis] = meshTolerance;
 			}
 		}
-
-		if (diagnostics != nullptr)
-		{
-			*diagnostics << "XYZ"[axis] << " CAD [" << surfaceBounds[min] << ", " << surfaceBounds[min + 1]
-				<< "], dump [" << bounds[min] << ", " << bounds[min + 1] << ']';
-			if (meshLines != nullptr && !meshLines->empty())
-			{
-				*diagnostics << ", mesh [" << meshLines->front() << ", " << meshLines->back()
-					<< "], cell centres " << (centresMatch ? "match" : "differ");
-			}
-			*diagnostics << ", clip [" << clipBounds[min] << ", " << clipBounds[min + 1] << "]\n";
-		}
-	}
-
-	if (diagnostics != nullptr)
-	{
-		reportBoundaryFacets(surface, clipBounds, tolerance, "CAD", *diagnostics);
 	}
 
 	auto uniqueSurface = removeDuplicateFacets(surface);
@@ -536,10 +583,5 @@ vtkSmartPointer<vtkPolyData> ot::sampleSurfaceContour(vtkPolyData& surface, vtkA
 	geometry->SetInputConnection(validSamples->GetOutputPort());
 	geometry->Update();
 
-	auto* sampledSurface = geometry->GetOutput();
-	if (diagnostics != nullptr)
-	{
-		reportBoundaryFacets(*sampledSurface, clipBounds, tolerance, "Sampled", *diagnostics);
-	}
-	return sampledSurface;
+	return geometry->GetOutput();
 }

@@ -29,11 +29,16 @@
 #include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
 #include <vtkPointData.h>
+#include <vtkPolyData.h>
 #include <vtkFloatArray.h>
 #include <vtkCell.h>
 #include <vtkCellData.h>
 #include <vtkTriangle.h>
 #include <vtkTetra.h>
+
+#include <array>
+#include <cmath>
+#include <numbers>
 
 DataSourceVtkComplex::DataSourceVtkComplex()
 {
@@ -240,8 +245,124 @@ bool DataSourceVtkComplex::loadData(EntityResultVtkComplex* resultData)
 	return true;
 }
 
+namespace {
+
+using Quantity = PropertiesVisCartesianVector::VisualizationQuantity;
+
+constexpr std::array<const char*, 4> surfaceFieldNames = {"SurfaceReal", "SurfaceImaginary", "SurfaceMagnitude", "SurfacePhase"};
+
+vtkSmartPointer<vtkDataSet> prepareComplexSurfaceField(vtkRectilinearGrid& magnitudeGrid, vtkRectilinearGrid& phaseGrid,
+	double scale, bool cellData)
+{
+	auto* magnitudes = cellData ? magnitudeGrid.GetCellData()->GetVectors() : magnitudeGrid.GetPointData()->GetVectors();
+	auto* phases = cellData ? phaseGrid.GetCellData()->GetVectors() : phaseGrid.GetPointData()->GetVectors();
+	if (magnitudes == nullptr || phases == nullptr || magnitudes->GetNumberOfTuples() != phases->GetNumberOfTuples())
+	{
+		return nullptr;
+	}
+
+	std::array<vtkSmartPointer<vtkDoubleArray>, surfaceFieldNames.size()> fields;
+	for (size_t i = 0; i < fields.size(); ++i)
+	{
+		fields[i] = vtkSmartPointer<vtkDoubleArray>::New();
+		fields[i]->SetName(surfaceFieldNames[i]);
+		fields[i]->SetNumberOfComponents(3);
+		fields[i]->SetNumberOfTuples(magnitudes->GetNumberOfTuples());
+	}
+	for (vtkIdType i = 0; i < magnitudes->GetNumberOfTuples(); ++i)
+	{
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			const double magnitude = magnitudes->GetComponent(i, axis);
+			const double phase = phases->GetComponent(i, axis);
+			const double degrees = phase * 180.0 / std::numbers::pi;
+			fields[0]->SetTypedComponent(i, axis, magnitude * std::cos(phase));
+			fields[1]->SetTypedComponent(i, axis, magnitude * std::sin(phase));
+			fields[2]->SetTypedComponent(i, axis, magnitude);
+			fields[3]->SetTypedComponent(i, axis, degrees - 360.0 * std::floor((degrees + 180.0) / 360.0));
+		}
+	}
+
+	vtkNew<vtkRectilinearGrid> grid;
+	grid->CopyStructure(&magnitudeGrid);
+	vtkDataSetAttributes* attributes = cellData ? static_cast<vtkDataSetAttributes*>(grid->GetCellData())
+		: static_cast<vtkDataSetAttributes*>(grid->GetPointData());
+	for (const auto& field : fields)
+	{
+		attributes->AddArray(field);
+	}
+	return prepareSurfaceContourField(*grid, scale, cellData);
+}
+
+} // namespace
+
+vtkSmartPointer<vtkPolyData> DataSourceVtkComplex::getSurfaceContour(ot::ApplicationBase& application,
+	EntityVis2D3D& visEntity, Quantity quantity, double phase)
+{
+	auto samples = m_surfaceContour.getSamples(application, visEntity, *vtkGridAbs, [this]()
+	{
+		return prepareComplexSurfaceField(*vtkGridAbs, *vtkGridArg, scaleFactor, hasCellVector);
+	});
+	auto result = vtkSmartPointer<vtkPolyData>::New();
+	result->ShallowCopy(samples);
+	if (result->GetNumberOfPoints() == 0)
+	{
+		return result;
+	}
+
+	auto* attributes = result->GetPointData();
+	switch (quantity)
+	{
+	case Quantity::REAL:
+		attributes->SetActiveVectors(surfaceFieldNames[0]);
+		break;
+	case Quantity::IMAG:
+		attributes->SetActiveVectors(surfaceFieldNames[1]);
+		break;
+	case Quantity::MAG:
+		attributes->SetActiveVectors(surfaceFieldNames[2]);
+		break;
+	case Quantity::PHASE:
+		attributes->SetActiveVectors(surfaceFieldNames[3]);
+		break;
+	case Quantity::PHASE_PROJECTION:
+	{
+		const auto* real = vtkDoubleArray::SafeDownCast(attributes->GetArray(surfaceFieldNames[0]));
+		const auto* imaginary = vtkDoubleArray::SafeDownCast(attributes->GetArray(surfaceFieldNames[1]));
+		if (real == nullptr || imaginary == nullptr)
+		{
+			return vtkSmartPointer<vtkPolyData>::New();
+		}
+
+		// Spatial interpolation is linear. Project the cached real and
+		// imaginary samples on the surface for exp(+i omega t).
+		const double radians = phase * std::numbers::pi / 180.0;
+		const double realFactor = std::cos(radians);
+		const double imaginaryFactor = -std::sin(radians);
+		vtkNew<vtkDoubleArray> projection;
+		projection->SetName("DisplayField");
+		projection->SetNumberOfComponents(3);
+		projection->SetNumberOfTuples(result->GetNumberOfPoints());
+		for (vtkIdType i = 0; i < result->GetNumberOfPoints(); ++i)
+		{
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				projection->SetTypedComponent(i, axis, real->GetTypedComponent(i, axis) * realFactor
+					+ imaginary->GetTypedComponent(i, axis) * imaginaryFactor);
+			}
+		}
+		attributes->SetVectors(projection);
+		break;
+	}
+	default:
+		return vtkSmartPointer<vtkPolyData>::New();
+	}
+	return result;
+}
+
 void DataSourceVtkComplex::FreeMemory(void)
 {
+	m_surfaceContour.clear();
 	vtkGridAbs->SetDimensions(0, 0, 0);
 
 	vtkGridAbs->SetXCoordinates(nullptr);

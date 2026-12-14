@@ -30,6 +30,7 @@
 #include <osg/Material>
 #include <osg/Switch>
 #include <vtkCellArray.h>
+#include <vtkCellData.h>
 #include <vtkDoubleArray.h>
 #include <vtkNew.h>
 #include <vtkPointData.h>
@@ -96,10 +97,10 @@ TEST_P(SurfaceContourSamplingTest, SamplesClippedFacetsOnDumpBoundary)
 	surface->SetPoints(points);
 	surface->SetPolys(triangles);
 
-	const auto samples = ot::sampleSurfaceContour(*surface, field->GetOutputPort(), *grid);
+	const auto samples = sampleSurfaceContour(*surface, field->GetOutputPort(), *grid);
 	ASSERT_GT(samples->GetNumberOfPolys(), 2);
 	surface->SetPolys(singleFacets);
-	const auto single = ot::sampleSurfaceContour(*surface, field->GetOutputPort(), *grid);
+	const auto single = sampleSurfaceContour(*surface, field->GetOutputPort(), *grid);
 	EXPECT_EQ(samples->GetNumberOfPolys(), single->GetNumberOfPolys());
 
 	auto* sampledVectors = samples->GetPointData()->GetVectors();
@@ -171,7 +172,7 @@ TEST(SurfaceContourMeshBoundaryTest, UsesAdjacentCellCentresOnlyAtCoveredMeshBou
 	mesh.getMeshLinesY() = mesh.getMeshLinesX();
 	mesh.getMeshLinesZ() = mesh.getMeshLinesX();
 
-	const auto samples = ot::sampleSurfaceContour(*surface, field->GetOutputPort(), *grid, &mesh);
+	const auto samples = sampleSurfaceContour(*surface, field->GetOutputPort(), *grid, &mesh);
 	ASSERT_EQ(samples->GetNumberOfPolys(), 2);
 	auto* sampledVectors = samples->GetPointData()->GetVectors();
 	ASSERT_NE(sampledVectors, nullptr);
@@ -187,14 +188,69 @@ TEST(SurfaceContourMeshBoundaryTest, UsesAdjacentCellCentresOnlyAtCoveredMeshBou
 
 	// The same dump ends before the outermost cell of this mesh.
 	mesh.getMeshLinesZ().push_back(10.0);
-	const auto cropped = ot::sampleSurfaceContour(*surface, field->GetOutputPort(), *grid, &mesh);
+	const auto cropped = sampleSurfaceContour(*surface, field->GetOutputPort(), *grid, &mesh);
 	ASSERT_EQ(cropped->GetNumberOfPolys(), 1);
 	EXPECT_DOUBLE_EQ(cropped->GetBounds()[5], 0.0);
 
 	// A different mesh with the same outer bounds cannot supply this dump.
 	mesh.getMeshLinesZ() = {0.0, 2.0, 4.0, 6.0, 8.0};
-	const auto mismatched = ot::sampleSurfaceContour(*surface, field->GetOutputPort(), *grid, &mesh);
+	const auto mismatched = sampleSurfaceContour(*surface, field->GetOutputPort(), *grid, &mesh);
 	EXPECT_EQ(mismatched->GetNumberOfPolys(), 0);
+}
+
+TEST(SurfaceContourSamplingTest, SamplesPreparedCellArraysTogetherInModelCoordinates)
+{
+	vtkNew<vtkDoubleArray> coordinates;
+	for (double value : {0.0, 0.001, 0.002})
+	{
+		coordinates->InsertNextValue(value);
+	}
+
+	vtkNew<vtkRectilinearGrid> grid;
+	grid->SetDimensions(3, 3, 3);
+	grid->SetXCoordinates(coordinates);
+	grid->SetYCoordinates(coordinates);
+	grid->SetZCoordinates(coordinates);
+
+	for (int component = 0; component < 2; ++component)
+	{
+		vtkNew<vtkDoubleArray> field;
+		field->SetName(component == 0 ? "Real" : "Imaginary");
+		field->SetNumberOfComponents(3);
+		for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i)
+		{
+			const double value = static_cast<double>(i) + 1.0;
+			field->InsertNextTuple3(component == 0 ? value : 0.0, component == 1 ? value : 0.0, 0.0);
+		}
+		grid->GetCellData()->AddArray(field);
+	}
+
+	auto prepared = prepareSurfaceContourField(*grid, 1000.0, true);
+	vtkNew<vtkTrivialProducer> field;
+	field->SetOutput(prepared);
+
+	vtkNew<vtkPoints> points;
+	points->InsertNextPoint(0.0, 0.0, 1.0);
+	points->InsertNextPoint(2.0, 0.0, 1.0);
+	points->InsertNextPoint(0.0, 2.0, 1.0);
+	vtkNew<vtkCellArray> triangles;
+	const vtkIdType ids[] = {0, 1, 2};
+	triangles->InsertNextCell(3, ids);
+	vtkNew<vtkPolyData> surface;
+	surface->SetPoints(points);
+	surface->SetPolys(triangles);
+
+	const auto samples = sampleSurfaceContour(*surface, field->GetOutputPort(), *grid);
+	ASSERT_GT(samples->GetNumberOfPolys(), 0);
+	auto* real = samples->GetPointData()->GetArray("Real");
+	auto* imaginary = samples->GetPointData()->GetArray("Imaginary");
+	ASSERT_NE(real, nullptr);
+	ASSERT_NE(imaginary, nullptr);
+	for (vtkIdType i = 0; i < samples->GetNumberOfPoints(); ++i)
+	{
+		EXPECT_GT(real->GetComponent(i, 0), 0.0);
+		EXPECT_DOUBLE_EQ(real->GetComponent(i, 0), imaginary->GetComponent(i, 1));
+	}
 }
 
 TEST(SurfaceContourSamplingTest, RefinementBudgetPreservesAreaOnBothSides)
@@ -230,7 +286,7 @@ TEST(SurfaceContourSamplingTest, RefinementBudgetPreservesAreaOnBothSides)
 	surface->SetPoints(points);
 	surface->SetPolys(triangles);
 
-	const auto samples = ot::sampleSurfaceContour(*surface, field->GetOutputPort(), *grid);
+	const auto samples = sampleSurfaceContour(*surface, field->GetOutputPort(), *grid);
 	ASSERT_GT(samples->GetNumberOfPolys(), 125000);
 	EXPECT_LE(samples->GetNumberOfPolys(), 500000);
 

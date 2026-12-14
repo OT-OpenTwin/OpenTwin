@@ -23,19 +23,36 @@
 
 #include <vtkSmartPointer.h>
 
-#include <iosfwd>
+#include <functional>
+#include <utility>
+#include <vector>
 
 class EntityVis2D3D;
 class EntityMeshCartesianData;
 class vtkAlgorithmOutput;
 class vtkPolyData;
+class vtkDataSet;
 class vtkRectilinearGrid;
 
-namespace ot {
-	class ApplicationBase;
+namespace ot { class ApplicationBase; }
 
-	vtkSmartPointer<vtkPolyData> sampleSurfaceContour(ApplicationBase& application, EntityVis2D3D& visEntity,
-		vtkAlgorithmOutput* field, vtkRectilinearGrid& grid);
-	vtkSmartPointer<vtkPolyData> sampleSurfaceContour(vtkPolyData& surface, vtkAlgorithmOutput* field,
-		vtkRectilinearGrid& grid, EntityMeshCartesianData* mesh = nullptr, std::ostream* diagnostics = nullptr);
-}
+class SurfaceContourCache
+{
+public:
+	vtkSmartPointer<vtkPolyData> getSamples(ot::ApplicationBase& application, EntityVis2D3D& visEntity,
+		vtkRectilinearGrid& grid, const std::function<vtkSmartPointer<vtkDataSet>()>& prepareField);
+	void clear();
+	void invalidateSamples();
+
+private:
+	std::vector<std::pair<ot::UID, ot::UID>> m_geometryVersions;
+	ot::UIDList m_facetIDs;
+	std::vector<std::pair<ot::UID, ot::UID>> m_facetVersions;
+	std::pair<ot::UID, ot::UID> m_meshVersion = {ot::invalidUID, ot::invalidUID};
+	vtkSmartPointer<vtkPolyData> m_surface;
+	vtkSmartPointer<vtkPolyData> m_samples;
+};
+
+vtkSmartPointer<vtkDataSet> prepareSurfaceContourField(vtkRectilinearGrid& grid, double scale, bool cellData);
+vtkSmartPointer<vtkPolyData> sampleSurfaceContour(vtkPolyData& surface, vtkAlgorithmOutput* field,
+	vtkRectilinearGrid& grid, EntityMeshCartesianData* mesh = nullptr);

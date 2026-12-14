@@ -21,15 +21,16 @@
 #include "OTModelEntities/Properties/Items/EntityPropertiesEntityList.h"
 
 #include <algorithm>
+#include <iterator>
 
 void PropertyBundleVisVtkVectorVolumeComplex:: setProperties(EntityBase * _thisObject)
 {
 	EntityPropertiesSelection::createProperty(m_groupNameGeneral, m_properties.GetNameVisType(),
 		{
 			m_properties.GetValueArrows3D(),
+			m_properties.GetValueContour3D(),
 			m_properties.GetValueArrows2D(),
-			m_properties.GetValueContour2D(),
-			m_properties.GetValueContour3D()
+			m_properties.GetValueContour2D()
 		}, m_properties.GetValueArrows3D(), m_defaultCategory, _thisObject->getProperties());
 	
 	EntityPropertiesSelection::createProperty(m_groupNameContour, m_properties.GetNameVisComponent(),
@@ -89,11 +90,24 @@ bool PropertyBundleVisVtkVectorVolumeComplex::updatePropertyVisibility(EntityBas
 	assert(visComp != nullptr);
 	assert(maxArrows != nullptr);
 
-	const auto& options = visType->getOptions();
-	if (std::none_of(options.begin(), options.end(), [this](const auto& option) { return option.first == m_properties.GetValueContour3D(); }))
+	const auto arrows3D = m_properties.GetValueArrows3D();
+	const auto contour3DOption = m_properties.GetValueContour3D();
+	auto options = visType->getOptions();
+	const auto isContour3D = [&contour3DOption](const auto& option) { return option.first == contour3DOption; };
+	const auto contour = std::find_if(options.begin(), options.end(), isContour3D);
+	const auto option = contour == options.end()
+		? std::make_pair(contour3DOption, ot::PropertyBase::ValueHandlingType::Value) : *contour;
+	std::erase_if(options, isContour3D);
+	const auto arrows = std::find_if(options.begin(), options.end(),
+		[&arrows3D](const auto& entry) { return entry.first == arrows3D; });
+	options.insert(arrows == options.end() ? arrows : std::next(arrows), option);
+	if (options != visType->getOptions())
 	{
-		visType->addOption(m_properties.GetValueContour3D());
-		visType->resetNeedsUpdate();
+		visType->clearOptions();
+		for (const auto& entry : options)
+		{
+			visType->addOption(entry);
+		}
 		changes = true;
 	}
 

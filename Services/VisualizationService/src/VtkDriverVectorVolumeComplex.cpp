@@ -18,7 +18,6 @@
 // @otlicense-end
 
 #include "VtkDriverVectorVolumeComplex.h"
-#include "VtkSurfaceContourSampling.h"
 #include "DataSourceManager.h"
 #include "DataSourceManagerItem.h"
 #include "DataSourceUnstructuredMesh.h"
@@ -141,15 +140,18 @@ std::string VtkDriverVectorVolumeComplex::buildSceneNode(DataSourceManagerItem *
 		vtkNew<vtkCellDataToPointData> cellToPoint;
 		dataConnection = nullptr;
 
-		prepareComplexData();
-
-		if (dataSource->GetHasCellScalar() || dataSource->GetHasCellVector())
+		if (visData->GetSelectedVisType() != PropertiesVisCartesianVector::VisualizationType::Contour3D)
 		{
-			cellToPoint->SetInputConnection(dataConnection);
-			cellToPoint->ProcessAllArraysOn();
-			cellToPoint->Update();
+			prepareComplexData();
 
-			dataConnection = cellToPoint->GetOutputPort();
+			if (dataSource->GetHasCellScalar() || dataSource->GetHasCellVector())
+			{
+				cellToPoint->SetInputConnection(dataConnection);
+				cellToPoint->ProcessAllArraysOn();
+				cellToPoint->Update();
+
+				dataConnection = cellToPoint->GetOutputPort();
+			}
 		}
 
 		if (visData->GetSelectedVisQuantity() == PropertiesVisCartesianVector::VisualizationQuantity::PHASE)
@@ -468,12 +470,12 @@ void VtkDriverVectorVolumeComplex::AssembleSectionNode(osg::Node *parent)
 	vtkNew<vtkTrivialProducer> surface;
 	if (contour3D)
 	{
-		if (m_application == nullptr || dataConnection == nullptr || contourEntity == nullptr)
+		if (m_application == nullptr || contourEntity == nullptr)
 		{
 			return;
 		}
 
-		auto samples = ot::sampleSurfaceContour(*m_application, *contourEntity, dataConnection, *dataSource->GetVtkGridAbs());
+		auto samples = dataSource->getSurfaceContour(*m_application, *contourEntity, visData->GetSelectedVisQuantity(), visData->GetPhase());
 		surface->SetOutput(samples);
 		dataConnection = surface->GetOutputPort();
 	}

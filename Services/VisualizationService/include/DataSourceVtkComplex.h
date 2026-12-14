@@ -21,6 +21,8 @@
 
 #include "VisualizationServiceTypes.h"
 #include "DataSourceManagerItem.h"
+#include "VtkSurfaceContourSampling.h"
+#include "OTModelEntities/Properties/PropertiesVisCartesianVector.h"
 
 #include <vtkRectilinearGrid.h>
 #include <vtkNew.h>
@@ -56,7 +58,11 @@ public:
 	double getScaleFactor() { return scaleFactor; }
 	std::complex<double> getNormalizationFactor() { return normalizationFactor; }
 
+	vtkSmartPointer<vtkPolyData> getSurfaceContour(ot::ApplicationBase& application, EntityVis2D3D& visEntity,
+		PropertiesVisCartesianVector::VisualizationQuantity quantity, double phase);
+
 private:
+	SurfaceContourCache m_surfaceContour;
 	bool loadData(EntityResultVtkComplex* resultData);
 
 	void FreeMemory();

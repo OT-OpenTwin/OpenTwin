@@ -30,6 +30,7 @@
 #include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
 #include <vtkPointData.h>
+#include <vtkPolyData.h>
 #include <vtkFloatArray.h>
 #include <vtkCell.h>
 #include <vtkCellData.h>
@@ -77,34 +78,42 @@ bool DataSourceVtkTime::loadData(EntityResultVtkTime* resultData)
 	return true;
 }
 
+vtkSmartPointer<vtkPolyData> DataSourceVtkTime::getSurfaceContour(ot::ApplicationBase& application, EntityVis2D3D& visEntity)
+{
+	return m_surfaceContour.getSamples(application, visEntity, *vtkGrid, [this]()
+	{
+		return prepareSurfaceContourField(*vtkGrid, scaleFactor, hasCellVector);
+	});
+}
+
 void DataSourceVtkTime::ensureDataLoaded(double time)
 {
 	if (dataEntityTimeList.empty()) return;
 
-	double maxTime = dataEntityTimeList.back();
-
-	if (fabs(time - currentTime) < 1e-10 * maxTime)
+	const auto dataItem = findClosestDataItem(time);
+	if (dataItem == currentDataItem)
 	{
-		// We have already loaded the correct data
 		return;
 	}
-	
-	// Get the data for the given time
+
 	std::vector<char> data;
-	getTimeData(time, data);
+	getTimeData(dataItem, data);
 
 	if (data.empty()) return;
 
 	// Set up the vtk grid
-	vtkXMLRectilinearGridReader* gridReader = vtkXMLRectilinearGridReader::New();
+	vtkNew<vtkXMLRectilinearGridReader> gridReader;
 
 	std::string inputAbs(data.data());
 	gridReader->SetInputString(inputAbs);
 	gridReader->ReadFromInputStringOn();
 	gridReader->Update();
 
-	vtkGrid->Delete();
-	vtkGrid = gridReader->GetOutput();
+	currentDataItem = dataItem;
+	m_surfaceContour.invalidateSamples();
+	vtkGrid->ShallowCopy(gridReader->GetOutput());
+	hasCellVector = false;
+	hasPointVector = false;
 
 	for (int index = 0; index < vtkGrid->GetCellData()->GetNumberOfArrays(); index++)
 	{
@@ -129,17 +138,11 @@ void DataSourceVtkTime::ensureDataLoaded(double time)
 	}
 }
 
-void DataSourceVtkTime::getTimeData(double time, std::vector<char>& data)
+void DataSourceVtkTime::getTimeData(const std::pair<ot::UID, ot::UID>& dataItem, std::vector<char>& data)
 {
-	if (dataEntityTimeList.empty()) return;
-
-	std::pair<ot::UID, ot::UID> dataItem = findClosestDataItem(time);
-
 	// Load the corresponding data item
 	EntityBinaryData *vtkData = dynamic_cast<EntityBinaryData*>(ot::EntityAPI::readEntityFromEntityIDandVersion(dataItem.first, dataItem.second));
 	assert(vtkData != nullptr);
-
-	currentTime = time;
 
 	if (vtkData == nullptr)
 	{
@@ -191,6 +194,8 @@ std::pair<ot::UID, ot::UID> DataSourceVtkTime::findClosestDataItem(double time)
 
 void DataSourceVtkTime::FreeMemory(void)
 {
+	currentDataItem = {ot::invalidUID, ot::invalidUID};
+	m_surfaceContour.clear();
 	vtkGrid->SetDimensions(0, 0, 0);
 
 	vtkGrid->SetXCoordinates(nullptr);

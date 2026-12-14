@@ -23,6 +23,7 @@
 
 #include "VisualizationServiceTypes.h"
 #include "DataSourceManagerItem.h"
+#include "VtkSurfaceContourSampling.h"
 
 #include <vtkRectilinearGrid.h>
 #include <vtkNew.h>
@@ -58,9 +59,12 @@ public:
 
 	void ensureDataLoaded(double time);
 
+	vtkSmartPointer<vtkPolyData> getSurfaceContour(ot::ApplicationBase& application, EntityVis2D3D& visEntity);
+
 private:
+	SurfaceContourCache m_surfaceContour;
 	bool loadData(EntityResultVtkTime* resultData);
-	void getTimeData(double time, std::vector<char>& data);
+	void getTimeData(const std::pair<ot::UID, ot::UID>& dataItem, std::vector<char>& data);
 	std::pair<ot::UID, ot::UID> findClosestDataItem(double time);
 
 	void FreeMemory();
@@ -74,7 +78,7 @@ private:
 	std::list<std::pair<ot::UID, ot::UID>> dataEntityList;
 	std::list<double>  dataEntityTimeList;
 
-	double currentTime = -1.0;
+	std::pair<ot::UID, ot::UID> currentDataItem = {ot::invalidUID, ot::invalidUID};
 
 	bool hasPointScalar = false;
 	bool hasCellScalar = false;

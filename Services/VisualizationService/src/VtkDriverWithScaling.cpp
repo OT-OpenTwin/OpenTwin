@@ -30,6 +30,7 @@
 #include <osg/Switch>
 
 #include <vtkActor.h>
+#include <vtkAlgorithmOutput.h>
 #include <vtkCellArray.h>
 #include <vtkDataArray.h>
 #include <vtkBandedPolyDataContourFilter.h>
@@ -94,17 +95,22 @@ void VtkDriverWithScaling::AddSurfaceContourNode(vtkAlgorithmOutput* scalar, osg
 {
 	const bool varyingField = scalarRange[0] < scalarRange[1];
 
-	// Compute normals before splitting by field value so a color boundary
-	// does not become a lighting seam. Split normals at sharp surface edges.
-	vtkNew<vtkPolyDataNormals> surfaceNormals;
-	surfaceNormals->SetInputConnection(scalar);
-	surfaceNormals->ComputePointNormalsOn();
-	surfaceNormals->SplittingOn();
-	surfaceNormals->SetFeatureAngle(30.0);
-	surfaceNormals->ConsistencyOff();
-
 	vtkNew<vtkBandedPolyDataContourFilter> bands;
-	bands->SetInputConnection(surfaceNormals->GetOutputPort());
+	bands->SetInputConnection(scalar);
+
+	// Cached surfaces already carry normals. Compute them here for other
+	// callers before splitting by field value to avoid lighting seams.
+	vtkNew<vtkPolyDataNormals> surfaceNormals;
+	auto* input = vtkPolyData::SafeDownCast(scalar->GetProducer()->GetOutputDataObject(scalar->GetIndex()));
+	if (input == nullptr || input->GetPointData()->GetNormals() == nullptr)
+	{
+		surfaceNormals->SetInputConnection(scalar);
+		surfaceNormals->ComputePointNormalsOn();
+		surfaceNormals->SplittingOn();
+		surfaceNormals->SetFeatureAngle(30.0);
+		surfaceNormals->ConsistencyOff();
+		bands->SetInputConnection(surfaceNormals->GetOutputPort());
+	}
 	bands->SetScalarModeToValue();
 	bands->GenerateValues(varyingField ? scalingData->GetColourResolution() : 1, scalarRange);
 	bands->SetGenerateContourEdges(isolines && varyingField);
