@@ -69,6 +69,13 @@ def build_framework(env: Mapping[str, str], configs: Sequence[str],
 
     print(f"Building Project {root}", flush=True)
     with open(Path(logs) / paths.FRAMEWORK_LOG, "w", encoding="utf-8") as out:
+        if not shutil.which("cargo", path=env.get("PATH")):
+            message = "cargo not found on PATH"
+            print(message, flush=True)
+            out.write(message + "\n")
+            out.write(build_result(str(root), 1))
+            finish(1)
+            return 1
         for config in configs:
             spec = CARGO[config]
             print(config.upper(), flush=True)
