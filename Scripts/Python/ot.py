@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE))
 
 from ot_dev.core import cli
 from ot_dev.core.config import definitions
-from ot_dev.core.platform import EDITORS
+from ot_dev.core.platform import EDITORS, WINDOWS
 from ot_dev.core.projects import project_roots
 
 COMPLETE = "--complete"
@@ -84,15 +84,16 @@ def _choices(script: str) -> list[list[str]]:
     if script in ("helpers", "installers", "build_server"):
         return [list(importlib.import_module(script).COMMANDS)]
 
+    wsl = [["WSL"]] if WINDOWS else []
     return {
-            "build": [projects, configurations, build_types],
+            "build": [projects, configurations, build_types, *wsl],
             "test": [projects, configurations],
             "clean": [projects],
             "edit": [projects, list(EDITORS)],
-            "build_all": [configurations, build_types],
+            "build_all": [configurations, build_types, *wsl],
             "build_framework": [configurations, build_types],
             "build_admin_panel": [configurations, build_types],
-            "test_all": [configurations],
+            "test_all": [configurations, *wsl],
     }.get(script, [])
 
 

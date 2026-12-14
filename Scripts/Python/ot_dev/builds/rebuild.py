@@ -18,6 +18,7 @@ from typing import Sequence
 
 from ..core import paths
 from ..core.config import order
+from ..core.platform import WINDOWS
 from ..core.projects import resolve_root
 from .admin_panel import build_admin_panel
 from .batch import Step, build_all
@@ -55,5 +56,6 @@ def rebuild_all(env: dict[str, str], configurations: Sequence[str], rebuild: boo
     create_local_certificates(env)
     for name in OLD_LOGS:
         (logs / name).unlink(missing_ok=True)
-    return build_all(env, order.BUILD_ORDER, order.BUILD_OVERRIDES, SPECIAL,
+    build_order = order.BUILD_ORDER if WINDOWS else order.BUILD_ORDER_LINUX
+    return build_all(env, build_order, order.BUILD_OVERRIDES, SPECIAL,
                      configurations, rebuild, logs, paths.SUMMARY)

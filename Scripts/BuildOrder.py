@@ -88,6 +88,15 @@ BUILD_ORDER: list[str] = [
     "ADMINPANEL",
 ]
 
+# Projects currently ported to Linux, in dependency order.
+BUILD_ORDER_LINUX: list[str] = [
+    "SYSTEM",
+    "CORE",
+    "COMMUNICATION",
+    "FRAMEWORK",
+    "LOGGER_SERVICE",
+]
+
 # Projects built with a fixed configuration, regardless of what was requested.
 BUILD_OVERRIDES: dict[str, tuple[list[str], bool]] = {
     "KEYGENERATOR": (["release"], True),

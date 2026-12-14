@@ -20,12 +20,18 @@ from typing import Sequence
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ot_dev import cli, test_all, testable_projects
+from ot_dev.builds.wsl import ARGUMENT as WSL, run_in_wsl
 from ot_dev.core import paths
 
 
 def main(argv: Sequence[str]) -> int:
+    in_wsl = bool(argv) and argv[-1].upper() == WSL
+    if in_wsl:
+        argv = argv[:-1]
     if len(argv) > 1:
-        raise SystemExit("usage: test_all.py [DEBUG|RELEASE|BOTH]")
+        raise SystemExit(f"usage: test_all.py [DEBUG|RELEASE|BOTH] [{WSL}]")
+    if in_wsl:
+        return run_in_wsl("test_all.py", argv)
 
     env = cli.environment()
     configurations = cli.configurations(cli.argument(argv, 0))

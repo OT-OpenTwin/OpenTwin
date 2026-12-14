@@ -21,11 +21,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ot_dev import build_documentation, cli
 from ot_dev.builds.rebuild import rebuild_all
+from ot_dev.builds.wsl import ARGUMENT as WSL, run_in_wsl
 
 
 def main(argv: Sequence[str]) -> int:
+    in_wsl = bool(argv) and argv[-1].upper() == WSL
+    if in_wsl:
+        argv = argv[:-1]
     if len(argv) > 2:
-        raise SystemExit("usage: build_all.py [DEBUG|RELEASE|BOTH] [BUILD|REBUILD] | --doc-only")
+        raise SystemExit(f"usage: build_all.py [DEBUG|RELEASE|BOTH] [BUILD|REBUILD] [{WSL}] | --doc-only")
+    if in_wsl:
+        if cli.argument(argv, 0) == "--doc-only":
+            raise SystemExit(f"--doc-only cannot be combined with {WSL}")
+        return run_in_wsl("build_all.py", argv)
 
     env = cli.environment()
     if cli.argument(argv, 0) == "--doc-only":

@@ -19,7 +19,9 @@ from typing import Callable, Mapping, Sequence
 
 from ..core import paths
 from ..core.cli import terminate_requested
+from ..core.config import order
 from ..core.output import SEPARATOR
+from ..core.platform import WINDOWS
 from ..core.projects import project_roots, resolve_root
 from ..core.toolchain import apply_toolchain
 from .project import build_project, clean_project, test_project
@@ -107,8 +109,9 @@ def build_all(env: dict[str, str], order: Sequence[str], overrides: Overrides,
 def testable_projects(env: Mapping[str, str]) -> list[str]:
     """A project is testable when ot_add_test() would add its tests/ subdirectory."""
     roots = project_roots()
+    candidates = sorted(roots) if WINDOWS else [key for key in order.BUILD_ORDER_LINUX if key in roots]
     found = []
-    for key in sorted(roots):
+    for key in candidates:
         root = env.get(roots[key])
         if root and (Path(root) / "tests" / "CMakeLists.txt").is_file():
             found.append(key)
