@@ -91,6 +91,27 @@ def _set_wslenv(env: dict[str, str], before: Mapping[str, str]) -> None:
     env["WSLENV"] = wslenv(env, names)
 
 
+def _thirdparty_rpaths(env: dict[str, str], third: Path) -> None:
+    root = third.resolve()
+    for suffix, target in (("_LIBPATHD", "OT_THIRDPARTY_RPATHD"), ("_LIBPATHR", "OT_THIRDPARTY_RPATHR")):
+        dirs: list[str] = []
+        seen: set[str] = set()
+        for key, val in env.items():
+            if not val or not key.endswith((suffix, "_LIBPATH")):
+                continue
+            for part in val.split(";"):
+                if not part:
+                    continue
+                p = native_path(part)
+                if p in seen:
+                    continue
+                path = Path(p)
+                if path.is_dir() and path.resolve().is_relative_to(root) and any(path.glob("*.so*")):
+                    seen.add(p)
+                    dirs.append(p)
+        env[target] = ";".join(dirs)
+
+
 def build_env(base: str | Path | None = None) -> dict[str, str]:
     check_required()
     env = os.environ.copy()
@@ -99,6 +120,8 @@ def build_env(base: str | Path | None = None) -> dict[str, str]:
     third = Path(env["OPENTWIN_THIRDPARTY_ROOT"])
 
     _thirdparty(env, third)
+    if not WINDOWS:
+        _thirdparty_rpaths(env, third)
     _projects(env, dev)
     _dev_paths(env, dev)
     _certificates(env, dev)

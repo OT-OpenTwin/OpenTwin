@@ -22,7 +22,7 @@ from typing import Mapping, Sequence, TextIO
 
 from ..core import paths
 from ..core.output import SEPARATOR, build_result, finish
-from ..core.platform import ENV_VARS, SYSTEM, WINDOWS, cmake_executable, ctest_executable, native_path
+from ..core.platform import ENV_VARS, SYSTEM, WINDOWS, cmake_executable, ctest_executable
 from ..core.toolchain import apply_toolchain
 
 CLEAN_DIRS = [".vs", ".vscode", "build", "x64", "packages", "test"]
@@ -150,12 +150,8 @@ def test_project(env: Mapping[str, str], target: str, configs: Sequence[str],
             entries = [step.get(name, "") for name in TEST_DLL_PATHS[config]]
             step["PATH"] = os.pathsep.join([*entries, deployment, step.get("PATH", "")])
         else:
-            suffix = "_LIBPATHD" if config == "debug" else "_LIBPATHR"
-            entries = list(dict.fromkeys(
-                p for key, val in step.items()
-                if not key.startswith("OT_") and key.endswith(suffix) and val
-                for p in (native_path(val),) if any(Path(p).glob("*.so*"))
-            ))
+            rpath_key = "OT_THIRDPARTY_RPATHD" if config == "debug" else "OT_THIRDPARTY_RPATHR"
+            entries = [p for p in step.get(rpath_key, "").split(";") if p]
             existing = step.get("LD_LIBRARY_PATH", "")
             step["LD_LIBRARY_PATH"] = os.pathsep.join([*entries, deployment, *([existing] if existing else [])])
 

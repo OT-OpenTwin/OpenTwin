@@ -84,6 +84,24 @@ elseif(OT_TOOLCHAIN_GCC)
         $<$<AND:$<NOT:$<CONFIG:Debug>>,$<NOT:$<BOOL:$<TARGET_PROPERTY:OT_NO_SDL>>>>:-U_FORTIFY_SOURCE>
         $<$<AND:$<NOT:$<CONFIG:Debug>>,$<NOT:$<BOOL:$<TARGET_PROPERTY:OT_NO_SDL>>>>:-D_FORTIFY_SOURCE=2>
     )
+
+    # Emit DT_RPATH instead of DT_RUNPATH so transitive ThirdParty deps resolve from ThirdParty, not host.
+    add_link_options(-Wl,--disable-new-dtags)
+
+    ot_get_env_path_list(_ot_tp_rpath_d OT_THIRDPARTY_RPATHD)
+    ot_get_env_path_list(_ot_tp_rpath_r OT_THIRDPARTY_RPATHR)
+    foreach(_dir IN LISTS _ot_tp_rpath_d)
+        if(NOT IS_ABSOLUTE "${_dir}" OR _dir MATCHES ",")
+            message(FATAL_ERROR "Invalid Linux ThirdParty rpath-link directory '${_dir}'")
+        endif()
+        add_link_options("$<${_OT_CFG_DEBUG}:-Wl,-rpath-link,${_dir}>")
+    endforeach()
+    foreach(_dir IN LISTS _ot_tp_rpath_r)
+        if(NOT IS_ABSOLUTE "${_dir}" OR _dir MATCHES ",")
+            message(FATAL_ERROR "Invalid Linux ThirdParty rpath-link directory '${_dir}'")
+        endif()
+        add_link_options("$<${_OT_CFG_RELEASE}:-Wl,-rpath-link,${_dir}>")
+    endforeach()
 endif()
 
 # Editor support only: clangd looks for build/compile_commands.json, not build/<preset>/
@@ -284,20 +302,38 @@ function(_ot_apply_tp_to_core CORE_TARGET TP_NAME)
 endfunction()
 
 function(_ot_apply_tp_to_final FINAL_TARGET TP_NAME)
-    ot_get_env_path(_libpathd "${TP_NAME}_LIBPATHD")
-    ot_get_env_path(_libpathr "${TP_NAME}_LIBPATHR")
+    ot_get_env_path_list(_libpathd "${TP_NAME}_LIBPATHD")
+    ot_get_env_path_list(_libpathr "${TP_NAME}_LIBPATHR")
 
-    if(NOT "${_libpathd}" STREQUAL "")
+    foreach(_dir IN LISTS _libpathd)
+        if("${_dir}" STREQUAL "" OR NOT IS_ABSOLUTE "${_dir}" OR _dir MATCHES ",")
+            message(FATAL_ERROR "_ot_apply_tp_to_final(${TP_NAME}): invalid lib path '${_dir}'")
+        endif()
         target_link_directories("${FINAL_TARGET}" PRIVATE
-            $<${_OT_CFG_DEBUG}:${_libpathd}>
+            $<${_OT_CFG_DEBUG}:${_dir}>
         )
-    endif()
+        if(OT_PLATFORM_LINUX)
+            target_link_options("${FINAL_TARGET}" PRIVATE
+                $<${_OT_CFG_DEBUG}:-Wl,-rpath-link,${_dir}>
+                $<${_OT_CFG_DEBUG}:-Wl,-rpath,${_dir}>
+            )
+        endif()
+    endforeach()
 
-    if(NOT "${_libpathr}" STREQUAL "")
+    foreach(_dir IN LISTS _libpathr)
+        if("${_dir}" STREQUAL "" OR NOT IS_ABSOLUTE "${_dir}" OR _dir MATCHES ",")
+            message(FATAL_ERROR "_ot_apply_tp_to_final(${TP_NAME}): invalid lib path '${_dir}'")
+        endif()
         target_link_directories("${FINAL_TARGET}" PRIVATE
-            $<${_OT_CFG_RELEASE}:${_libpathr}>
+            $<${_OT_CFG_RELEASE}:${_dir}>
         )
-    endif()
+        if(OT_PLATFORM_LINUX)
+            target_link_options("${FINAL_TARGET}" PRIVATE
+                $<${_OT_CFG_RELEASE}:-Wl,-rpath-link,${_dir}>
+                $<${_OT_CFG_RELEASE}:-Wl,-rpath,${_dir}>
+            )
+        endif()
+    endforeach()
 
     # Preferred: per-config lib lists
     ot_get_env_list(_libd "${TP_NAME}_LIBD")
@@ -1202,8 +1238,8 @@ function(_ot_apply_dep_to_final FINAL_TARGET DEP)
         return()
     endif()
 
-    ot_get_env_path(_libpathd "${DEP}_LIBPATHD")
-    ot_get_env_path(_libpathr "${DEP}_LIBPATHR")
+    ot_get_env_path_list(_libpathd "${DEP}_LIBPATHD")
+    ot_get_env_path_list(_libpathr "${DEP}_LIBPATHR")
     if(NOT ("${_libpathd}" STREQUAL "" AND "${_libpathr}" STREQUAL ""))
         _ot_apply_tp_to_final("${FINAL_TARGET}" "${DEP}")
         return()
@@ -1847,7 +1883,7 @@ endfunction()
 # ------------------------------------------------------------
 #  tests
 # ------------------------------------------------------------
-function(ot_add_test TARGET_NAME)
+macro(ot_add_test TARGET_NAME)
     include(CTest)
     if(BUILD_TESTING)
         enable_testing()
@@ -1857,7 +1893,7 @@ function(ot_add_test TARGET_NAME)
             message(STATUS "ot_add_test(${TARGET_NAME}): no tests/ directory found")
         endif()
     endif()
-endfunction()
+endmacro()
 
 function(ot_initialize_test TEST_TARGET_NAME MAIN_TARGET_NAME)
     file(GLOB TEST_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
