@@ -7,7 +7,14 @@
       "name": "lib@OT_TARGET@.so (@OT_CFG@\\lib@OT_TARGET@.so)",
       "program": "@OT_PROGRAM@",
       "args": @OT_ARGS@,
-      "cwd": "@OT_CWD@"@OT_ENV_BLOCK@,
+      "cwd": "@OT_CWD@"@OT_ENV_BLOCK@@OT_WSL_SOURCE_MAP@,
+      "setupCommands": [
+        { "text": "-enable-pretty-printing", "ignoreFailures": true },
+        { "text": "skip -rfu ^std::", "ignoreFailures": true },
+        { "text": "skip -rfu ^__gnu_cxx::", "ignoreFailures": true },
+        { "text": "skip -gfi /usr/include/c++/*/*", "ignoreFailures": true },
+        { "text": "skip -gfi /usr/include/c++/*/*/*", "ignoreFailures": true }
+      ],
       "customLaunchSetupCommands": [
         { "text": "-environment-cd \"@OT_CWD@\"", "ignoreFailures": false }@OT_GDB_ENV_CMDS@,
         { "text": "-file-exec-and-symbols \"@OT_PROGRAM@\"", "ignoreFailures": false },

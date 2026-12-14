@@ -1,10 +1,18 @@
     {
       "type": "cppgdb",
       "debuggerConfiguration": "gdb",
+      "targetArchitecture": "x64",
       "project": "CMakeLists.txt",
       "projectTarget": "@OT_EXE@ (@OT_CFG@\\@OT_EXE@)",
       "name": "@OT_EXE@ (@OT_CFG@\\@OT_EXE@)",
       "program": "@OT_PROGRAM@",
       "args": @OT_ARGS@,
-      "cwd": "@OT_CWD@"@OT_ENV_BLOCK@
+      "cwd": "@OT_CWD@"@OT_ENV_BLOCK@@OT_WSL_SOURCE_MAP@,
+      "setupCommands": [
+        { "text": "-enable-pretty-printing", "ignoreFailures": true },
+        { "text": "skip -rfu ^std::", "ignoreFailures": true },
+        { "text": "skip -rfu ^__gnu_cxx::", "ignoreFailures": true },
+        { "text": "skip -gfi /usr/include/c++/*/*", "ignoreFailures": true },
+        { "text": "skip -gfi /usr/include/c++/*/*/*", "ignoreFailures": true }
+      ]
     }
