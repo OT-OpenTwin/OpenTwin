@@ -1,0 +1,10 @@
+    {
+      "type": "cppgdb",
+      "debuggerConfiguration": "gdb",
+      "project": "CMakeLists.txt",
+      "projectTarget": "@OT_EXE@ (@OT_CFG@\\@OT_EXE@)",
+      "name": "@OT_EXE@ (@OT_CFG@\\@OT_EXE@)",
+      "program": "@OT_PROGRAM@",
+      "args": @OT_ARGS@,
+      "cwd": "@OT_CWD@"@OT_ENV_BLOCK@
+    }
