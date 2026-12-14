@@ -23,6 +23,7 @@
 #include "OTCore/TypeNames.h"
 #include "OTModelEntities/Properties/EntityProperties.h"
 #include "OTModelEntities/EntityInformation.h"
+#include "OTModelEntities/EntityVisUnstructuredVectorVolume.h"
 
 // std header
 #include <array>
@@ -66,8 +67,12 @@ public:
 
 protected:
 	void storeMeshVectorData(size_t numberPoints, size_t numberCells, const std::list<double>& magnitudeList, const std::list<std::array<double, 3>>& vectorList, Application* app, EntityBase* resultParent, long long& visualizationMeshDataID, long long& visualizationMeshDataVersion);
-	void convertVectorVolume(const std::string& tempDirPath, Application* app, EntityBase* resultParent, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title);
+	void convertVectorVolume(const std::string& tempDirPath, Application* app, EntityBase* resultParent, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title,
+		const std::map<ot::UID, EntityVisUnstructuredVectorVolume::SurfaceField>& surfaceFields = {});
 	void convertScalarVolume(const std::string& tempDirPath, Application* app, EntityBase* resultParent, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, double &globalMinValue, double &globalMaxValue, const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title);
+	bool convertNormalHeatFlowSurface(const std::string& wallFile, const std::string& adjacentFile, Application* app, EntityBase* resultParent, EntityVisUnstructuredVectorVolume::SurfaceField& field);
+	static void readNormalHeatFlowSurface(std::istream& wall, std::istream& adjacent, std::list<std::string>& nodes,
+		std::list<std::array<double, 3>>& vectors, std::list<std::vector<size_t>>& cells);
 	void findScalarRange(std::list<std::string>& valueList, double& globalMinValue, double& globalMaxValue);
 	void readScalarResultMesh(const std::string& fileName, size_t corners, std::list<std::string>& nodeList,
 		std::list<std::string>& valueList, std::list<std::vector<size_t>>& cellList);

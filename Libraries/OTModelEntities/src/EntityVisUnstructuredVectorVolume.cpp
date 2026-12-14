@@ -23,6 +23,8 @@
 #include "OTCommunication/ActionTypes.h"
 
 #include <bsoncxx/builder/basic/array.hpp>
+#include <bsoncxx/builder/basic/document.hpp>
+#include <bsoncxx/builder/basic/kvp.hpp>
 
 static EntityFactoryRegistrar<EntityVisUnstructuredVectorVolume> registrar("EntityVisUnstructuredVectorVolume");
 
@@ -41,6 +43,22 @@ void EntityVisUnstructuredVectorVolume::addStorageData(bsoncxx::builder::basic::
 	// We store the parent class information first 
 	EntityVis2D3D::addStorageData(storage);
 
+	if (!surfaceFields.empty())
+	{
+		using bsoncxx::builder::basic::kvp;
+		bsoncxx::builder::basic::array fields;
+		for (const auto& [body, field] : surfaceFields)
+		{
+			fields.append(bsoncxx::builder::basic::make_document(
+				kvp("Body", static_cast<long long>(body)),
+				kvp("Source", static_cast<long long>(field.sourceID)),
+				kvp("SourceVersion", static_cast<long long>(field.sourceVersion)),
+				kvp("Mesh", static_cast<long long>(field.meshID)),
+				kvp("MeshVersion", static_cast<long long>(field.meshVersion))));
+		}
+		storage.append(kvp("SurfaceFields", fields));
+	}
+
 }
 
 void EntityVisUnstructuredVectorVolume::readSpecificDataFromDataBase(const bsoncxx::document::view& doc_view, std::map<ot::UID, EntityBase*>& entityMap)
@@ -48,12 +66,33 @@ void EntityVisUnstructuredVectorVolume::readSpecificDataFromDataBase(const bsonc
 	// We read the parent class information first 
 	EntityVis2D3D::readSpecificDataFromDataBase(doc_view, entityMap);
 
+	surfaceFields.clear();
+	const auto fields = doc_view.find("SurfaceFields");
+	if (fields != doc_view.end())
+	{
+		for (const auto& item : doc_view["SurfaceFields"].get_array().value)
+		{
+			const auto entry = item.get_document().view();
+			surfaceFields.emplace(static_cast<ot::UID>(entry["Body"].get_int64()), SurfaceField{
+				static_cast<ot::UID>(entry["Source"].get_int64()),
+				static_cast<ot::UID>(entry["SourceVersion"].get_int64()),
+				static_cast<ot::UID>(entry["Mesh"].get_int64()),
+				static_cast<ot::UID>(entry["MeshVersion"].get_int64())});
+		}
+	}
+
 	if (getProperties().getProperty(PropertiesVisUnstructuredVector().GetNameVisType()) != nullptr)
 	{
 		updatePropertyVisibilities();
 		getProperties().forceResetUpdateForAllProperties();
 	}
 	resetModified();
+}
+
+const EntityVisUnstructuredVectorVolume::SurfaceField* EntityVisUnstructuredVectorVolume::getSurfaceField(ot::UID bodyID) const
+{
+	const auto field = surfaceFields.find(bodyID);
+	return field != surfaceFields.end() ? &field->second : nullptr;
 }
 
 void EntityVisUnstructuredVectorVolume::createProperties(void)

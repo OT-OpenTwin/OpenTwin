@@ -26,7 +26,7 @@ class _declspec(dllexport) PropertiesVisUnstructuredScalarSurface
 public:
 	enum class VisualizationType
 	{
-		Points, Contour2D, UNKNOWN
+		Points, Contour2D, UNKNOWN, Contour3D
 	};
 
 	const std::string GetNameVisType(void) { return nameVisType; }
@@ -38,6 +38,7 @@ public:
 	const std::string GetName2DIsolineColor(void) { return name2dIsolineColor; }
 
 	const std::string GetValuePoints(void) { return valuePoints; }
+	const std::string GetValueContour3D(void) { return valueContour3D; }
 	const std::string GetValueContour2D(void) { return valueContour2D; }
 
 	const VisualizationType GetVisualizationType(const std::string type) const
@@ -53,6 +54,7 @@ private:
 	const std::string namePointScale = "Point Scale";
 
 	const std::string valuePoints     = "Points";
+	const std::string valueContour3D = "3D Contour";
 	const std::string valueContour2D  = "2D Contour";
 
 	const std::string nameShow2dMesh = "Show 2D Mesh";
@@ -60,5 +62,5 @@ private:
 	const std::string nameShow2dIsolines = "Show Isolines";
 	const std::string name2dIsolineColor = "Isoline Color";
 
-	std::map<std::string, VisualizationType> visualizationTypeMapping { {valuePoints,VisualizationType::Points},{valueContour2D,VisualizationType::Contour2D} };
+	std::map<std::string, VisualizationType> visualizationTypeMapping { {valuePoints,VisualizationType::Points},{valueContour2D,VisualizationType::Contour2D},{valueContour3D,VisualizationType::Contour3D} };
 };

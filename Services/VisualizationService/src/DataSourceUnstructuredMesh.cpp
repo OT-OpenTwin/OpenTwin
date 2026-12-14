@@ -545,9 +545,24 @@ vtkPolyData* DataSourceUnstructuredMesh::GetContourSurface(ot::ApplicationBase* 
 	return contourSurface;
 }
 
+vtkPolyData* DataSourceUnstructuredMesh::GetSurfaceField()
+{
+	if (surfaceField == nullptr)
+	{
+		vtkNew<vtkCellDataToPointData> cellToPoint;
+		cellToPoint->SetInputData(vtkGrid);
+		vtkNew<vtkDataSetSurfaceFilter> surface;
+		surface->SetInputConnection(cellToPoint->GetOutputPort());
+		surface->Update();
+		surfaceField = surface->GetOutput();
+	}
+	return surfaceField;
+}
+
 void DataSourceUnstructuredMesh::FreeMemory(void)
 {
 	contourSurface = nullptr;
+	surfaceField = nullptr;
 	vtkGrid->Reset();
 
 	hasPointScalar = false;

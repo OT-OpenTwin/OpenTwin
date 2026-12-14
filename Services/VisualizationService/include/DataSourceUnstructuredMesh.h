@@ -49,6 +49,8 @@ public:
 
 	vtkPolyData* GetContourSurface(ot::ApplicationBase* application = nullptr, ot::UID bodyID = ot::invalidUID);
 
+	vtkPolyData* GetSurfaceField();
+
 	double GetXMinCoordinate();
 	double GetYMinCoordinate();
 	double GetZMinCoordinate();
@@ -73,6 +75,7 @@ private:
 
 	vtkUnstructuredGrid *vtkGrid;
 	vtkSmartPointer<vtkPolyData> contourSurface;
+	vtkSmartPointer<vtkPolyData> surfaceField;
 	std::pair<ot::UID, ot::UID> contourBodyVersion = {ot::invalidUID, ot::invalidUID};
 
 	bool hasPointScalar = false;

@@ -25,6 +25,7 @@
 #include "DataSourceUnstructuredMesh.h"
 
 #include "OTModelEntities/EntityVis2D3D.h"
+#include "OTServiceFoundation/ApplicationBase.h"
 #include "OTModelEntities/Properties/PlaneProperties.h"
 #include "OTModelEntities/Properties/PropertiesVis2D3D.h"
 #include "OTModelEntities/EntityMeshCartesianData.h"
@@ -140,7 +141,22 @@ std::string VtkDriverUnstructuredVectorVolume::buildSceneNode(DataSourceManagerI
 
 		if (visData->GetSelectedVisType() == PropertiesVisUnstructuredVector::VisualizationType::Contour3D)
 		{
-			auto* surface = dataSource->GetContourSurface(m_application, contourBody);
+			vtkPolyData* surface = nullptr;
+			const auto* field = vectorResult != nullptr ? vectorResult->getSurfaceField(contourBody) : nullptr;
+			if (field != nullptr && m_application != nullptr)
+			{
+				auto* samples = DataSourceManager::getDataItem(field->sourceID, field->sourceVersion, field->meshID,
+					field->meshVersion, m_application->getModelComponent(), vectorResult);
+				auto* source = dynamic_cast<DataSourceUnstructuredMesh*>(samples);
+				if (source != nullptr)
+				{
+					surface = source->GetSurfaceField();
+				}
+			}
+			if (surface == nullptr || surface->GetNumberOfPolys() == 0)
+			{
+				surface = dataSource->GetContourSurface(m_application, contourBody);
+			}
 			if (surface != nullptr && surface->GetNumberOfPolys() > 0)
 			{
 				vtkNew<vtkTrivialProducer> boundary;
@@ -545,6 +561,7 @@ void VtkDriverUnstructuredVectorVolume::setProperties(EntityVis2D3D *visEntity)
 	DeletePropertyData();
 	VtkDriverWithScaling::setProperties(visEntity);
 	contourBody = getSurfaceContourBody(*visEntity);
+	vectorResult = dynamic_cast<EntityVisUnstructuredVectorVolume*>(visEntity);
 	planeData = new PropertyBundleDataHandlePlane(visEntity);
 	visData = new PropertyBundleDataHandleVisUnstructuredVector(visEntity);
 }

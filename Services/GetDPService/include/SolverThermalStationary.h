@@ -29,4 +29,5 @@ public:
 
 private:
 	std::string temperatureUnit;
+	std::map<size_t, std::string> fixedTemperatureBodies;
 };

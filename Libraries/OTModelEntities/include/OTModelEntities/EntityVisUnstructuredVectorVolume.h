@@ -27,6 +27,7 @@
 #include "OTModelEntities/Properties/Bundle/PropertyBundleVisUnstructuredVectorVolume.h"
 
 #include <list>
+#include <map>
 
 class __declspec(dllexport) EntityVisUnstructuredVectorVolume : public EntityVis2D3D
 {
@@ -44,12 +45,24 @@ public:
 
 	virtual void setGlobalRange(double minValue, double maxValue) override { propertyBundleScaling.setGlobalRange(this, minValue, maxValue); }
 
+	struct SurfaceField
+	{
+		ot::UID sourceID = ot::invalidUID;
+		ot::UID sourceVersion = ot::invalidUID;
+		ot::UID meshID = ot::invalidUID;
+		ot::UID meshVersion = ot::invalidUID;
+	};
+
+	void setSurfaceFields(const std::map<ot::UID, SurfaceField>& fields) { surfaceFields = fields; }
+	const SurfaceField* getSurfaceField(ot::UID bodyID) const;
+
 protected:
 	virtual int getSchemaVersion(void) override { return 1; };
 	virtual void addStorageData(bsoncxx::builder::basic::document& storage) override;
 	virtual void readSpecificDataFromDataBase(const bsoncxx::document::view& doc_view, std::map<ot::UID, EntityBase*>& entityMap) override;
 
 private:
+	std::map<ot::UID, SurfaceField> surfaceFields;
 	PropertyBundlePlane propertyBundlePlane;
 	PropertyBundleScaling propertyBundleScaling;
 	PropertyBundleVisUnstructuredVectorVolume propertyBundleVisUnstructuredVector;

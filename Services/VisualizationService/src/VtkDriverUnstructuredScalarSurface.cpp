@@ -196,6 +196,18 @@ void VtkDriverUnstructuredScalarSurface::AssembleNode(osg::Node* parent)
 	{
 		AddNodeContour(parent);
 	}
+	else if (visData->GetSelectedVisType() == PropertiesVisUnstructuredScalarSurface::VisualizationType::Contour3D)
+	{
+		vtkNew<vtkGeometryFilter> surface;
+		if (dataConnection != nullptr) surface->SetInputConnection(dataConnection);
+		else surface->SetInputData(dataSource->GetVtkGrid());
+		surface->Update();
+		if (surface->GetOutput()->GetNumberOfPolys() > 0)
+		{
+			const double color[] = {visData->GetColor2dIsolinesR(), visData->GetColor2dIsolinesG(), visData->GetColor2dIsolinesB()};
+			AddSurfaceContourNode(surface->GetOutputPort(), parent, visData->GetShow2dIsolines(), color);
+		}
+	}
 	else if (visData->GetSelectedVisType() == PropertiesVisUnstructuredScalarSurface::VisualizationType::Points)
 	{
 		AddNodePoints(parent);

@@ -23,6 +23,7 @@
 #include "OTModelEntities/EntityAPI.h"
 #include "OTModelEntities/EntitySolverGetDP.h"
 #include "OTModelEntities/EntityUnits.h"
+#include "OTServiceFoundation/UiComponent.h"
 #include "OTModelAPI/ModelServiceAPI.h"
 #include "OTServiceFoundation/ModelComponent.h"
 
@@ -75,6 +76,8 @@ void SolverThermalStationary::writeInputFile(std::ofstream& controlFile, Applica
 		}
 	}
 
+	fixedTemperatureBodies.clear();
+	std::map<size_t, size_t> sourceVolumes;
 	std::map<size_t, double> conductivityByVolume;
 	std::map<size_t, double> powerByVolume;
 	std::map<size_t, double> temperatureBySurface;
@@ -147,6 +150,8 @@ void SolverThermalStationary::writeInputFile(std::ofstream& controlFile, Applica
 				throw std::string("Missing mesh surface or invalid Fixed Temperature for ") + name;
 			}
 			temperatureBySurface.emplace(surface->second, value);
+			sourceVolumes.emplace(surface->second, volume->second);
+			fixedTemperatureBodies.emplace(surface->second, bodyName);
 		}
 	}
 
@@ -179,6 +184,18 @@ void SolverThermalStationary::writeInputFile(std::ofstream& controlFile, Applica
 	{
 		controlFile << "  Surface" << surface.first << " = Region[{" << surface.first << "}];\n";
 	}
+	for (const auto& [surface, sourceVolume] : sourceVolumes)
+	{
+		controlFile << "  Outside" << surface << " = Region[{}];\n";
+		for (const auto& volume : conductivityByVolume)
+		{
+			if (volume.first != sourceVolume)
+			{
+				controlFile << "  Outside" << surface << " += Region[{Body" << volume.first << "}];\n";
+			}
+		}
+	}
+
 	if (boundary != groupNameToIdMap.end())
 	{
 		controlFile << "  OuterBoundary = Region[{" << boundary->second << "}];\n";
@@ -279,10 +296,23 @@ PostOperation {
     Operation {
       Print[temperature, OnElementsOf Domain, Depth resultDepth, Format Table, File "temperature.pos"];
       Print[heatFlowDensity, OnElementsOf Domain, Depth resultDepth, Format Table, File "heat-flow-density.pos"];
-    }
-  }
-}
 )getdp";
+	if (conductivityByVolume.size() > 1)
+	{
+		for (const auto& [surface, name] : fixedTemperatureBodies)
+		{
+			controlFile << "      Print[temperature, OnGrid Surface" << surface
+				<< ", Depth resultDepth, Format Table, File \"heat-flux-wall-" << surface << ".pos\"];\n";
+			controlFile << "      Print[heatFlowDensity, OnElementsOf Outside" << surface
+				<< ", Depth resultDepth, Format Table, File \"heat-flux-adjacent-" << surface << ".pos\"];\n";
+		}
+	}
+	else
+	{
+		fixedTemperatureBodies.clear();
+	}
+	controlFile << "    }\n  }\n}\n";
+
 	if (meshOrder == 3 && !powerByVolume.empty())
 	{
 		controlFile << "PostOperation { { Name ComputeVolumes; NameOfPostProcessing ThermalResults; Operation {\n";
@@ -313,6 +343,29 @@ void SolverThermalStationary::convertResults(const std::string& tempDirPath, App
 	double maximumTemperature = 0.0;
 	convertScalarVolume(tempDirPath, app, resultParent, meshID, meshVersion,
 		minimumTemperature, maximumTemperature, "temperature", "Temperature/Volume", temperatureUnit, "Temperature");
+	std::map<ot::UID, EntityVisUnstructuredVectorVolume::SurfaceField> surfaceFields;
+	for (const auto& [surface, name] : fixedTemperatureBodies)
+	{
+		ot::EntityInformation body;
+		if (!ot::ModelServiceAPI::getEntityInformation("Geometry/" + name, body) || body.getEntityID() == ot::invalidUID)
+		{
+			app->getUiComponent()->displayMessage("Heat Flow Density: unable to identify the body " + name + ".\n");
+			continue;
+		}
+
+		const auto suffix = std::to_string(surface) + ".pos";
+		EntityVisUnstructuredVectorVolume::SurfaceField field;
+		if (convertNormalHeatFlowSurface(tempDirPath + "\\heat-flux-wall-" + suffix,
+			tempDirPath + "\\heat-flux-adjacent-" + suffix, app, resultParent, field))
+		{
+			surfaceFields.emplace(body.getEntityID(), field);
+		}
+		else
+		{
+			app->getUiComponent()->displayMessage("Heat Flow Density: no adjacent material faces found for " + name + ".\n");
+		}
+	}
+
 	convertVectorVolume(tempDirPath, app, resultParent, meshID, meshVersion,
-		"heat-flow-density", "Heat Flow Density", "W/m^2", "Heat Flow Density");
+		"heat-flow-density", "Heat Flow Density", "W/m^2", "Heat Flow Density", surfaceFields);
 }

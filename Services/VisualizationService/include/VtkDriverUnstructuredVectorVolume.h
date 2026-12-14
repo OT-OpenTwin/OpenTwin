@@ -21,6 +21,7 @@
 
 #include "VisualizationServiceTypes.h"
 #include "VtkDriverWithScaling.h"
+#include "OTModelEntities/EntityVisUnstructuredVectorVolume.h"
 #include "vtkRectilinearGrid.h"
 #include "OTModelEntities/EntityResultBase.h"
 #include "OTModelEntities/Properties/Bundle/PropertyBundleDataHandlePlane.h"
@@ -68,6 +69,7 @@ private:
 
 	DataSourceUnstructuredMesh* dataSource;
 	ot::UID contourBody = ot::invalidUID;
+	EntityVisUnstructuredVectorVolume* vectorResult = nullptr;
 	vtkAlgorithmOutput* dataConnection;
 
 	std::list<vtkObject*> objectsToDelete;

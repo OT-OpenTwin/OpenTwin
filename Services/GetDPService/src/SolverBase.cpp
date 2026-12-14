@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <set>
 #include <limits>
 
 #undef min
@@ -56,7 +57,7 @@ namespace {
         explicit ResultNodeIndex(bool refined) : m_refined(refined) {}
 
         std::vector<size_t> addCell(const std::vector<std::string>& row, size_t corners,
-            std::list<std::string>& nodes, std::list<std::string>* values = nullptr)
+            std::list<std::string>& nodes, std::list<std::string>* values = nullptr, bool insert = true)
         {
             std::array<std::array<double, 3>, 4> coordinates{};
             double tolerance = 0.0;
@@ -96,7 +97,7 @@ namespace {
                 const size_t offset = 2 + 3 * corner;
                 const std::string node = row[offset] + " " + row[offset + 1] + " " + row[offset + 2];
                 const size_t nextIndex = nodes.size();
-                const size_t index = getOrInsert(node, coordinates[corner], tolerance, nextIndex);
+                const size_t index = getOrInsert(node, coordinates[corner], tolerance, nextIndex, insert);
                 if (index == nextIndex)
                 {
                     nodes.push_back(node);
@@ -108,11 +109,13 @@ namespace {
         }
 
     private:
-        size_t getOrInsert(const std::string& node, const std::array<double, 3>& coordinates, double tolerance, size_t nextIndex)
+        size_t getOrInsert(const std::string& node, const std::array<double, 3>& coordinates, double tolerance, size_t nextIndex, bool insert)
         {
             if (!m_refined)
             {
-                return m_exactNodes.emplace(node, nextIndex).first->second;
+                if (insert) return m_exactNodes.emplace(node, nextIndex).first->second;
+                const auto existing = m_exactNodes.find(node);
+                return existing == m_exactNodes.end() ? std::numeric_limits<size_t>::max() : existing->second;
             }
 
             const auto [x, y, z] = coordinates;
@@ -125,6 +128,7 @@ namespace {
                 return existing->second;
             }
 
+            if (!insert) return std::numeric_limits<size_t>::max();
             m_refinedNodes.insert({ ResultPoint(x, y, z), nextIndex });
             return nextIndex;
         }
@@ -134,7 +138,7 @@ namespace {
         bgi::rtree<std::pair<ResultPoint, size_t>, bgi::quadratic<16>> m_refinedNodes;
     };
 
-    bool readResultRow(std::ifstream& file, std::vector<std::string>& fields, const std::string& fileName)
+    bool readResultRow(std::istream& file, std::vector<std::string>& fields, const std::string& fileName)
     {
         if (!(file >> fields.front())) return false;
         for (size_t column = 1; column < fields.size(); ++column)
@@ -423,6 +427,130 @@ void SolverBase::readScalarResultMesh(const std::string& fileName, size_t corner
     }
 }
 
+void SolverBase::readNormalHeatFlowSurface(std::istream& wall, std::istream& adjacent,
+    std::list<std::string>& nodes, std::list<std::array<double, 3>>& vectors, std::list<std::vector<size_t>>& cells)
+{
+    ResultNodeIndex index(true);
+    std::list<std::string> indexedNodes;
+    std::set<std::vector<size_t>> wallFaces;
+    std::vector<std::string> wallRow(17);
+    while (readResultRow(wall, wallRow, "fixed-temperature surface table"))
+    {
+        auto face = index.addCell(wallRow, 3, indexedNodes);
+        std::sort(face.begin(), face.end());
+        wallFaces.insert(std::move(face));
+    }
+
+    std::vector<std::string> row(29);
+    while (!wallFaces.empty() && readResultRow(adjacent, row, "adjacent material heat flux table"))
+    {
+        const auto tet = index.addCell(row, 4, indexedNodes, nullptr, false);
+        if (std::count(tet.begin(), tet.end(), std::numeric_limits<size_t>::max()) > 1)
+        {
+            continue;
+        }
+
+        for (size_t opposite = 0; opposite < 4; ++opposite)
+        {
+            std::array<size_t, 3> corners = {(opposite + 1) % 4, (opposite + 2) % 4, (opposite + 3) % 4};
+            std::vector<size_t> face = {tet[corners[0]], tet[corners[1]], tet[corners[2]]};
+            std::sort(face.begin(), face.end());
+            const auto match = wallFaces.find(face);
+            if (match == wallFaces.end())
+            {
+                continue;
+            }
+
+            std::array<double, 3> edge1{}, edge2{}, inward{}, averageFlux{};
+            for (size_t axis = 0; axis < 3; ++axis)
+            {
+                const double origin = std::stod(row[2 + 3 * corners[0] + axis]);
+                edge1[axis] = std::stod(row[2 + 3 * corners[1] + axis]) - origin;
+                edge2[axis] = std::stod(row[2 + 3 * corners[2] + axis]) - origin;
+                inward[axis] = std::stod(row[2 + 3 * opposite + axis]) - origin;
+                for (size_t corner : corners)
+                {
+                    averageFlux[axis] += std::stod(row[17 + 3 * corner + axis]) / 3.0;
+                }
+            }
+
+            const std::array<double, 3> normal = {
+                edge1[1] * edge2[2] - edge1[2] * edge2[1],
+                edge1[2] * edge2[0] - edge1[0] * edge2[2],
+                edge1[0] * edge2[1] - edge1[1] * edge2[0]
+            };
+            const double twiceArea = std::hypot(normal[0], normal[1], normal[2]);
+            if (twiceArea == 0.0)
+            {
+                continue;
+            }
+
+            // Positive flux points from the source into the adjacent tetrahedron.
+            const double inwardDot = normal[0] * inward[0] + normal[1] * inward[1] + normal[2] * inward[2];
+            if (inwardDot == 0.0)
+            {
+                continue;
+            }
+            const double normalFlux = (inwardDot > 0.0 ? 1.0 : -1.0) *
+                (normal[0] * averageFlux[0] + normal[1] * averageFlux[1] + normal[2] * averageFlux[2]) / twiceArea;
+            if (!std::isfinite(normalFlux))
+            {
+                throw std::string("Invalid normal heat flux in adjacent material table.");
+            }
+
+            if (inwardDot < 0.0)
+            {
+                std::swap(corners[1], corners[2]);
+            }
+            wallFaces.erase(match);
+            // The three vertex samples integrate a linear flux exactly on
+            // this triangle. Do not mix the mean with neighbouring faces.
+            const double normalScale = normalFlux / twiceArea * (inwardDot > 0.0 ? 1.0 : -1.0);
+            vectors.push_back({normal[0] * normalScale, normal[1] * normalScale, normal[2] * normalScale});
+            std::vector<size_t> cell;
+            for (size_t corner : corners)
+            {
+                const size_t offset = 2 + 3 * corner;
+                cell.push_back(nodes.size());
+                nodes.push_back(row[offset] + " " + row[offset + 1] + " " + row[offset + 2]);
+            }
+            cells.push_back(std::move(cell));
+        }
+    }
+}
+
+bool SolverBase::convertNormalHeatFlowSurface(const std::string& wallFile, const std::string& adjacentFile,
+    Application* app, EntityBase* resultParent, EntityVisUnstructuredVectorVolume::SurfaceField& field)
+{
+    std::list<std::string> nodes;
+    std::list<std::array<double, 3>> vectors;
+    std::list<std::vector<size_t>> cells;
+    std::ifstream wall(wallFile);
+    std::ifstream adjacent(adjacentFile);
+    if (!wall || !adjacent)
+    {
+        throw std::string("Unable to read GetDP normal heat flux tables: ") + wallFile + ", " + adjacentFile;
+    }
+    readNormalHeatFlowSurface(wall, adjacent, nodes, vectors, cells);
+    if (cells.empty())
+    {
+        return false;
+    }
+
+    long long meshID = -1, meshVersion = -1;
+    storeMesh(3, 5, nodes, cells, 5 * cells.size(), app, resultParent, meshID, meshVersion);
+    std::list<double> magnitudes;
+    for (const auto& vector : vectors)
+    {
+        magnitudes.push_back(std::hypot(vector[0], vector[1], vector[2]));
+    }
+    long long sourceID = -1, sourceVersion = -1;
+    storeMeshVectorData(nodes.size(), cells.size(), magnitudes, vectors, app, resultParent, sourceID, sourceVersion);
+    field = {static_cast<ot::UID>(sourceID), static_cast<ot::UID>(sourceVersion),
+        static_cast<ot::UID>(meshID), static_cast<ot::UID>(meshVersion)};
+    return true;
+}
+
 void SolverBase::convertScalarVolume(const std::string& tempDirPath, Application* app, EntityBase* resultParent,
     long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, double& globalMinValue, double& globalMaxValue,
     const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title)
@@ -669,7 +797,8 @@ void SolverBase::storeMeshScalarData(size_t numberPoints, size_t numberCells, st
     visualizationMeshData = nullptr;
 }
 
-void SolverBase::convertVectorVolume(const std::string& tempDirPath, Application* app, EntityBase* resultParent, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title)
+void SolverBase::convertVectorVolume(const std::string& tempDirPath, Application* app, EntityBase* resultParent, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion, const std::string& fileStem, const std::string& resultName, const std::string& unit, const std::string& title,
+    const std::map<ot::UID, EntityVisUnstructuredVectorVolume::SurfaceField>& surfaceFields)
 {
     const std::string resultFileName = tempDirPath + "\\" + fileStem + ".pos";
     std::ifstream resultFile(resultFileName);
@@ -713,7 +842,7 @@ void SolverBase::convertVectorVolume(const std::string& tempDirPath, Application
     storeMeshVectorData(nodeList.size(), cellList.size(), magnitudeList, vectorList, app, resultParent, vectorDataID, vectorDataVersion);
 
     // Create the vector volume item
-    EntityVis2D3D* visualizationEntity = new EntityVisUnstructuredVectorVolume(app->getModelComponent()->createEntityUID(), nullptr, nullptr, nullptr);
+    auto* visualizationEntity = new EntityVisUnstructuredVectorVolume(app->getModelComponent()->createEntityUID(), nullptr, nullptr, nullptr);
 
     visualizationEntity->setResultType(EntityResultBase::UNSTRUCTURED_VECTOR);
     visualizationEntity->setName(resultParent->getName() + "/Results/" + resultName);
@@ -730,6 +859,7 @@ void SolverBase::convertVectorVolume(const std::string& tempDirPath, Application
     visualizationEntity->createProperties();
 
     visualizationEntity->setSource(vectorDataID, vectorDataVersion);
+    visualizationEntity->setSurfaceFields(surfaceFields);
     visualizationEntity->setMesh(globalVisualizationMeshID, globalVisualizationMeshVersion);
 
     visualizationEntity->storeToDataBase();

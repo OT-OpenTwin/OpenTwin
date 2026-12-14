@@ -624,3 +624,32 @@ TEST(TetrahedralContourTest, RestoresBodySelectionForAnExistingScalarContour)
 	EXPECT_TRUE(body->getVisible());
 	EXPECT_EQ(body->getValueName(), "Geometry");
 }
+
+TEST(TetrahedralContourTest, PersistsSurfaceFieldsWithTheVectorResult)
+{
+	class StoredVectorVolume : public EntityVisUnstructuredVectorVolume
+	{
+	public:
+		using EntityBase::serialiseAsMongoDocument;
+	};
+
+	StoredVectorVolume original;
+	original.setResultType(EntityResultBase::UNSTRUCTURED_VECTOR);
+	original.createProperties();
+	original.setSource(100, 1);
+	original.setSurfaceFields({{42, {101, 2, 102, 3}}});
+	const auto document = original.serialiseAsMongoDocument();
+
+	EntityVisUnstructuredVectorVolume restored;
+	std::map<ot::UID, EntityBase*> entities;
+	restored.restoreFromDataBase(nullptr, nullptr, nullptr, document.view(), entities);
+
+	EXPECT_EQ(restored.getSourceID(), 100);
+	EXPECT_EQ(restored.getSurfaceField(43), nullptr);
+	const auto* field = restored.getSurfaceField(42);
+	ASSERT_NE(field, nullptr);
+	EXPECT_EQ(field->sourceID, 101);
+	EXPECT_EQ(field->sourceVersion, 2);
+	EXPECT_EQ(field->meshID, 102);
+	EXPECT_EQ(field->meshVersion, 3);
+}

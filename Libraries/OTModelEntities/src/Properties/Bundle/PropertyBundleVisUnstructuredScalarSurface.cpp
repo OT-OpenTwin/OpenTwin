@@ -24,7 +24,8 @@ void PropertyBundleVisUnstructuredScalarSurface:: setProperties(EntityBase * _th
 	EntityPropertiesSelection::createProperty(m_groupNameGeneral, m_properties.GetNameVisType(),
 		{
 			m_properties.GetValuePoints(),
-			m_properties.GetValueContour2D()
+			m_properties.GetValueContour2D(),
+			m_properties.GetValueContour3D()
 		}, m_properties.GetValueContour2D(), m_defaultCategory, _thisObject->getProperties());
 	
 	EntityPropertiesBoolean::createProperty(m_groupNameGeneral, m_properties.GetNameShow2DMesh(), false, m_defaultCategory, _thisObject->getProperties());
@@ -87,9 +88,11 @@ bool PropertyBundleVisUnstructuredScalarSurface::updatePropertyVisibility(Entity
 		}
 		return changes;
 	}
-	else if(type == PropertiesVisUnstructuredScalarSurface::VisualizationType::Contour2D)
+	else if(type == PropertiesVisUnstructuredScalarSurface::VisualizationType::Contour2D ||
+		type == PropertiesVisUnstructuredScalarSurface::VisualizationType::Contour3D)
 	{
 		bool changes = false;
+		const bool showMeshProperties = type == PropertiesVisUnstructuredScalarSurface::VisualizationType::Contour2D;
 		if (maxPoints->getVisible())
 		{
 			maxPoints->setVisible(false);
@@ -100,14 +103,14 @@ bool PropertyBundleVisUnstructuredScalarSurface::updatePropertyVisibility(Entity
 			pointScale->setVisible(false);
 			changes |= true;
 		}
-		if (!show2dMesh->getVisible())
+		if (show2dMesh->getVisible() != showMeshProperties)
 		{
-			show2dMesh->setVisible(true);
+			show2dMesh->setVisible(showMeshProperties);
 			changes |= true;
 		}
-		if (!color2dMesh->getVisible())
+		if (color2dMesh->getVisible() != showMeshProperties)
 		{
-			color2dMesh->setVisible(true);
+			color2dMesh->setVisible(showMeshProperties);
 			changes |= true;
 		}
 		if (!show2dIsolines->getVisible())
