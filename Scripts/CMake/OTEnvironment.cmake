@@ -120,6 +120,36 @@ endfunction()
 # ============================================================
 # setup checks
 # ============================================================
+if(OT_PLATFORM_LINUX)
+    if(NOT "$ENV{OPENTWIN_DEV_ENV_DEFINED}" STREQUAL "1" OR "$ENV{OT_CLIBD}" MATCHES "windows-")
+        if(DEFINED ENV{OPENTWIN_DEV_ROOT} AND NOT "$ENV{OPENTWIN_DEV_ROOT}" STREQUAL "")
+            find_program(_ot_python3 NAMES python3)
+            if(NOT _ot_python3)
+                message(FATAL_ERROR "python3 is required to initialize the Linux OpenTwin environment.")
+            endif()
+            execute_process(
+                COMMAND "${_ot_python3}" -B "$ENV{OPENTWIN_DEV_ROOT}/Scripts/Python/helpers.py" dump-env-json
+                RESULT_VARIABLE _ot_env_rc
+                OUTPUT_VARIABLE _ot_env_json
+                ERROR_VARIABLE _ot_env_err
+            )
+            if(NOT _ot_env_rc EQUAL 0)
+                message(FATAL_ERROR "Failed to load Linux OpenTwin environment (rc=${_ot_env_rc}): ${_ot_env_err}")
+            endif()
+            string(JSON _ot_env_len LENGTH "${_ot_env_json}")
+            if(_ot_env_len GREATER 0)
+                math(EXPR _ot_env_last "${_ot_env_len} - 1")
+                foreach(_idx RANGE 0 ${_ot_env_last})
+                    string(JSON _k MEMBER "${_ot_env_json}" ${_idx})
+                    string(JSON _v GET "${_ot_env_json}" "${_k}")
+                    set(ENV{${_k}} "${_v}")
+                endforeach()
+            endif()
+            message(STATUS "[OT] Loaded Linux environment from SetupEnvironment.py")
+        endif()
+    endif()
+endif()
+
 if(NOT DEFINED ENV{OPENTWIN_DEV_ENV_DEFINED} OR NOT "$ENV{OPENTWIN_DEV_ENV_DEFINED}" STREQUAL "1")
     message(WARNING
         "OPENTWIN_DEV_ENV_DEFINED is not 1. Did you configure through the OpenTwin build scripts (Scripts/Python)?"

@@ -22,8 +22,6 @@ from .config import definitions
 from .expansion import expand, load_module
 from .platform import REQUIRED as PLATFORM_REQUIRED, WINDOWS, native_path
 
-# WSL has its own PATH
-WSLENV_EXCLUDE = {"PATH"}
 WINDOWS_PATH = re.compile(r"^[A-Za-z]:[\\/][^;]*$")
 
 
@@ -83,12 +81,8 @@ def wslenv(env: Mapping[str, str], names: Iterable[str]) -> str:
     return ":".join(filter(None, [env.get("WSLENV"), *entries]))
 
 
-def _set_wslenv(env: dict[str, str], before: Mapping[str, str]) -> None:
-    # Visual Studio building in WSL starts wsl.exe from this environment
-    names = list(definitions.REQUIRED)
-    names += [name for name, value in env.items()
-              if before.get(name) != value and name not in names and name not in WSLENV_EXCLUDE]
-    env["WSLENV"] = wslenv(env, names)
+def _set_wslenv(env: dict[str, str]) -> None:
+    env["WSLENV"] = wslenv(env, [*definitions.REQUIRED, "OT_CMAKE_DIR"])
 
 
 def _thirdparty_rpaths(env: dict[str, str], third: Path) -> None:
@@ -115,7 +109,6 @@ def _thirdparty_rpaths(env: dict[str, str], third: Path) -> None:
 def build_env(base: str | Path | None = None) -> dict[str, str]:
     check_required()
     env = os.environ.copy()
-    before = dict(env)
     dev = Path(base or env["OPENTWIN_DEV_ROOT"])
     third = Path(env["OPENTWIN_THIRDPARTY_ROOT"])
 
@@ -131,6 +124,24 @@ def build_env(base: str | Path | None = None) -> dict[str, str]:
 
     env[definitions.READY_FLAG] = "1"
     if WINDOWS:
-        _set_wslenv(env, before)
+        _set_wslenv(env)
     print("OpenTwin Developer environment was set up successfully.")
+    return env
+
+
+def build_cmake_env() -> dict[str, str]:
+    check_required()
+    env = {name: os.environ[name] for name in definitions.REQUIRED}
+    dev = Path(env["OPENTWIN_DEV_ROOT"])
+    third = Path(env["OPENTWIN_THIRDPARTY_ROOT"])
+
+    _thirdparty(env, third)
+    if not WINDOWS:
+        _thirdparty_rpaths(env, third)
+    _projects(env, dev)
+    _dev_paths(env, dev)
+    _certificates(env, dev)
+    _composites(env)
+    _service_args(env, dev)
+    env[definitions.READY_FLAG] = "1"
     return env

@@ -13,6 +13,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import contextlib
+import json
 import os
 import sys
 from pathlib import Path
@@ -21,11 +23,19 @@ from typing import Callable, Mapping, Sequence
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ot_dev import cli
+from ot_dev.core.environment import build_cmake_env
 from ot_dev.tools.archives import compress_all, compress_file, decompress_all, decompress_file
 from ot_dev.tools.checks import check_failed_builds
 from ot_dev.tools.external import (build_solution, run_cmake_gui, run_cmake_gui_qt, run_devenv, run_python,
                                    run_qtcreator, update_file_headers, update_py_constants)
 from ot_dev.tools.scheme import register_scheme
+
+
+def _dump_env_json() -> int:
+    with contextlib.redirect_stdout(sys.stderr):
+        env = build_cmake_env()
+    json.dump(env, sys.stdout)
+    return 0
 
 
 def _argument(arguments: Sequence[str], index: int) -> str | None:
@@ -48,10 +58,11 @@ COMMANDS: dict[str, Callable[[Mapping[str, str], Sequence[str]], int]] = {
     "run-python": run_python,
     "check-failed-builds": lambda env, a: check_failed_builds(env),
     "register-scheme": lambda env, a: register_scheme(env),
+    "dump-env-json": lambda env, a: _dump_env_json(),
 }
 
 # run with the caller's environment instead of build_env()
-PLAIN = {"check-failed-builds", "register-scheme"}
+PLAIN = {"check-failed-builds", "register-scheme", "dump-env-json"}
 
 
 def main(argv: Sequence[str]) -> int:
