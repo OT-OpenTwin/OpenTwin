@@ -578,6 +578,7 @@ namespace ot {
 		OT_CORE_API_EXPORT std::string toJson(const ConstJsonArray& _arr);
 		
 		OT_CORE_API_EXPORT std::string toPrettyString(JsonValue& _value);
+		OT_CORE_API_EXPORT std::string toPrettyString(const JsonValue& _value);
 
 		//! @brief Merges two objects recursively. Identical fields get their values overwritten by the _srcObject, except they are arrays or documents, which get extended.
 		//! @param _allocator 

@@ -40,7 +40,7 @@ bool BlockHandlerDisplay::executeSpecialized()
 	{
 		if (m_showData)
 		{
-			ot::JsonValue& data = incomming->second->getData();
+			const ot::JsonValue& data = incomming->second->getData();
 			const std::string dataPretty = ot::json::toPrettyString(data);
 		
 			displayMessage += "Data: \n" + dataPretty;
@@ -48,7 +48,7 @@ bool BlockHandlerDisplay::executeSpecialized()
 
 		if (m_showMetadata)
 		{
-			ot::JsonValue& metadata =incomming->second->getMetadata();
+			const ot::JsonValue& metadata =incomming->second->getMetadata();
 			const std::string metaDataPretty = ot::json::toPrettyString(metadata);
 			displayMessage += "\nMetadata:\n" + metaDataPretty;
 		}

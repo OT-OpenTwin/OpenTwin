@@ -63,7 +63,7 @@ bool BlockHandlerRefinement::executeSpecialized()
 		std::list<std::string> names = { firstEntity->getEntityName() };
 		temp.AddMember("EntityNames", ot::JsonArray(names, temp.GetAllocator()), temp.GetAllocator());
 
-		m_output.setData(std::move(temp["EntityNames"]));
+		m_output.setData(temp["EntityNames"], ot::PipelineData::EntityNames);
 
 		m_dataPerPort[m_outputConnector] = &m_output;
 		return true;

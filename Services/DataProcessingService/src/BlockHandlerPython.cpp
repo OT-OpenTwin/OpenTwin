@@ -110,12 +110,10 @@ bool BlockHandlerPython::executeSpecialized()
         for (auto& dataPortEntry : m_dataPerPort)
         {
             const std::string portName = dataPortEntry.first;
-            PipelineData* incommingPortData  = dataPortEntry.second;
+            ot::PipelineData* incommingPortData  = dataPortEntry.second;
             if (incommingPortData != nullptr)
             {
-                const ot::JsonValue& portData = incommingPortData->getData(); 
-                const ot::JsonValue& portMetadata   = incommingPortData->getMetadata();
-                m_pythonServiceInterface->addPortData(portName, &portData, &portMetadata);
+                m_pythonServiceInterface->addPortData(portName, *incommingPortData);
             }
             else
             {
@@ -139,11 +137,10 @@ bool BlockHandlerPython::executeSpecialized()
 			SolverReport::instance().addToContentAndDisplay("Python script executed with state: " + returnMessage.getStatusString() + ".\n", _uiComponent);
             ot::ReturnValues& returnValues = returnMessage.getValues();
 
-            ot::JsonDocument& values = returnValues.getValues();
+            const ot::JsonDocument& values = returnValues.getValues();
             if (values.HasMember(OT_ACTION_CMD_PYTHON_Portdata))
             {
-                ot::JsonValue& portData = values[OT_ACTION_CMD_PYTHON_Portdata];
-				const std::string temp = ot::json::toJson(portData);
+                const ot::JsonValue& portData = values[OT_ACTION_CMD_PYTHON_Portdata];
 
                 for (auto valueIt = portData.MemberBegin(); valueIt != portData.MemberEnd(); valueIt++)
                 {
@@ -153,17 +150,10 @@ bool BlockHandlerPython::executeSpecialized()
                     auto output = std::find(m_outputs.begin(), m_outputs.end(), portName);
                     if (output != m_outputs.end())
                     {
-                        auto& portValues = valueIt->value;
-                        PipelineData pipelineData;
-
-                        if (portValues.HasMember("Data") == false || portValues.HasMember("Meta") == false)
-                        {
-                            throw std::exception(("Output port " + portName + " is missing 'Data' or 'Meta' fields.").c_str());
-
-                        }
-                        pipelineData.setData(std::move(portValues["Data"]));
-                        const std::string tt = ot::json::toJson(portValues["Meta"]);
-                        pipelineData.setMetadata(std::move(portValues["Meta"]));
+                        if (!valueIt->value.IsObject())
+                            throw std::invalid_argument("Output port " + portName + " must contain a pipeline payload.");
+                        ot::PipelineData pipelineData;
+                        pipelineData.setFromJsonObject(valueIt->value.GetObject());
                         m_outputData.push_back(std::move(pipelineData));
                         m_dataPerPort[portName] = &(m_outputData.back());
                         m_outputs.remove(portName);

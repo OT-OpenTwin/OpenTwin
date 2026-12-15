@@ -96,7 +96,7 @@ bool BlockHandlerDatabaseAccess::executeSpecialized()
 	auto endTime = std::chrono::high_resolution_clock::now();
 	if (ot::json::exists(result, "Data"))
 	{
-		m_queriedData.setData(std::move(result["Data"]));
+		m_queriedData.setData(result["Data"], ot::PipelineData::ResultData);
 	}
 	return true;
 
@@ -121,7 +121,7 @@ void BlockHandlerDatabaseAccess::collectMetadataForPipeline(EntityBlockDatabaseA
 	////Now we setup the datastream
 	ot::Connector outputConnector = _blockEntity->getConnectorOutput();
 	const std::string outputConnectorName = outputConnector.getConnectorName();
-	m_queriedData.setMetadataCampaign(&m_campaign);
+	m_queriedData.setMetadataCampaign(m_campaign);
 	m_dataPerPort[outputConnectorName] = &m_queriedData;
 }
 

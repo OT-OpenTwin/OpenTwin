@@ -34,7 +34,7 @@ public:
 private:
 	std::list<std::string> m_requiredInput;
 	std::list<std::string> m_outputs;
-	std::list<PipelineData> m_outputData;
+	std::list<ot::PipelineData> m_outputData;
 	std::string m_scriptName;
 	ot::EntityIdentifier m_scriptIdentifier;
 	std::string m_entityName;

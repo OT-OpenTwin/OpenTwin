@@ -22,7 +22,7 @@
 #include "OTCore/Variable/Variable.h"
 #include "OTServiceFoundation/BusinessLogicHandler.h"
 #include "GraphNode.h"
-#include "PipelineData.h"
+#include "OTCore/Pipeline/PipelineData.h"
 #include "OTBlockEntities/EntityBlock.h"
 
 class BlockHandler : public BusinessLogicHandler
@@ -33,13 +33,13 @@ public:
 	BlockHandler(ot::EntityBlock* _blockEntity, const HandlerMap& _allHandler);
 	virtual ~BlockHandler() = default;
 	void executeOwnNode(std::shared_ptr<GraphNode> _ownNode);
-	virtual void setData(PipelineData* _data, const std::string& _targetPort);
+	virtual void setData(ot::PipelineData* _data, const std::string& _targetPort);
 	virtual std::string getBlockType() const = 0;
 
 protected:
 	std::string m_blockName;
 	virtual bool executeSpecialized() = 0;
-	std::map<std::string, PipelineData*> m_dataPerPort;
+	std::map<std::string, ot::PipelineData*> m_dataPerPort;
 
 
 	const std::string getErrorIncompatibleDataFormat()

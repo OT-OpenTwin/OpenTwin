@@ -20,8 +20,8 @@ static PyObject *findMatchingDataPoint(PythonClassMatchFinder *_self, PyObject *
 		throw PythonException("Search port has not been set. Call setSearchPort() first.");
 	}
 	
-	const ot::JsonValue *data = DataBuffer::instance().findPortData(_self->m_searchPort);
-	if (!data || !data->IsArray())
+	const auto* payload = DataBuffer::instance().findPipelineData(_self->m_searchPort);
+	if (!payload || payload->getType() != ot::PipelineData::ResultData || !payload->getData().IsArray())
 	{
 		throw PythonException("Search port '" + _self->m_searchPort + "' does not contain a datapoint array.");
 	}
@@ -44,7 +44,7 @@ static PyObject *findMatchingDataPoint(PythonClassMatchFinder *_self, PyObject *
 	}
 
 	ot::JSONToVariableConverter converter;
-	for (const ot::JsonValue &entry : data->GetArray())
+	for (const ot::JsonValue &entry : payload->getData().GetArray())
 	{
 		if (!entry.IsObject() || !entry.HasMember("Values") ||
 		    !entry.HasMember("Series") || !entry.HasMember("Quantity") ||

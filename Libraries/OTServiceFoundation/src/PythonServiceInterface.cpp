@@ -40,10 +40,10 @@ void ot::PythonServiceInterface::addScriptWithParameter(const std::string& _scri
 	m_executionOrders.push_back(order);
 }
 
-void ot::PythonServiceInterface::addPortData(const std::string& _portName, const ot::JsonValue* _data, const ot::JsonValue* _metadata)
+void ot::PythonServiceInterface::addPortData(const std::string& _portName, const PipelineData& _data)
 {
 	assert(m_portDataByPortName.find(_portName) == m_portDataByPortName.end());
-	m_portDataByPortName.insert(std::pair<std::string, std::pair<const ot::JsonValue*, const ot::JsonValue*>>(_portName, std::pair(_data,_metadata)));
+	m_portDataByPortName.emplace(_portName, &_data);
 }
 
 void ot::PythonServiceInterface::addManifestUID(ot::UID _manifestUID)
@@ -151,18 +151,7 @@ std::string ot::PythonServiceInterface::writePortDataToDatabase()
 			ot::JsonString portName(portDataByPortName.first.c_str(), doc.GetAllocator());
 			portDataEntry.AddMember("Name", portName, doc.GetAllocator());
 
-			const ot::JsonValue* portData = portDataByPortName.second.first;
-			assert(portData != nullptr);
-			ot::JsonValue portDataCopy;
-			portDataCopy.CopyFrom(*portData, doc.GetAllocator());
-			portDataEntry.AddMember("Data", portDataCopy, doc.GetAllocator());
-
-
-			const ot::JsonValue* portMetaData = portDataByPortName.second.second;
-			assert(portMetaData != nullptr);
-			ot::JsonValue portMetaDataCopy;
-			portMetaDataCopy.CopyFrom(*portMetaData, doc.GetAllocator());
-			portDataEntry.AddMember("Meta", portMetaDataCopy, doc.GetAllocator());
+			portDataByPortName.second->addToJsonObject(portDataEntry, doc.GetAllocator());
 
 			portDataEntries.PushBack(portDataEntry, doc.GetAllocator());
 		}

@@ -98,3 +98,20 @@ TEST_F(FixturePythonAPI, ExecuteCommand)
 	CPythonObjectBorrowed result = _wrapper.getGlobalVariable("result", _moduleName);
 	EXPECT_EQ(builder.getInt32Value(result, "result"), 42);
 }
+
+TEST_F(FixturePythonAPI, PipelinePortsPreserveTypedDataAndMetadata)
+{
+	SetupModule(
+		"import json\n"
+		"import OpenTwin\n"
+		"OpenTwin.SetPortData('Selection', '[42, 84]', 'EntityIDs')\n"
+		"OpenTwin.SetPortMetaData('Selection', '{\"Origin\": \"Model\"}')\n"
+		"data_type = OpenTwin.GetPortDataType('Selection')\n"
+		"second_id = json.loads(OpenTwin.GetPortData('Selection'))[1]\n"
+		"origin = json.loads(OpenTwin.GetPortMetaData('Selection'))['Origin']\n");
+
+	PythonObjectBuilder builder;
+	EXPECT_EQ(builder.getStringValue(_wrapper.getGlobalVariable("data_type", _moduleName), "data_type"), "EntityIDs");
+	EXPECT_EQ(builder.getInt32Value(_wrapper.getGlobalVariable("second_id", _moduleName), "second_id"), 84);
+	EXPECT_EQ(builder.getStringValue(_wrapper.getGlobalVariable("origin", _moduleName), "origin"), "Model");
+}

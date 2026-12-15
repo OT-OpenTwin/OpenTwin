@@ -21,6 +21,7 @@
 
 // OpenTwin header
 #include "OTCore/DataStruct/GenericDataStruct.h"
+#include "OTCore/Pipeline/PipelineData.h"
 #include "OTCore/ReturnMessage.h"
 #include "OTCore/Variable/Variable.h"
 #include "OTServiceFoundation/FoundationAPIExport.h"
@@ -46,7 +47,7 @@ namespace ot
 		PythonServiceInterface operator=(PythonServiceInterface&& _other) = delete;
 
 		void addScriptWithParameter(const std::string& _scriptName, const std::string& _functionName = "", const PythonParameter& _parameter = PythonParameter());
-		void addPortData(const std::string& _portName, const ot::JsonValue*  _data, const JsonValue* _metadata);
+		void addPortData(const std::string& _portName, const PipelineData& _data);
 		void addManifestUID(ot::UID _manifestUID);
 		
 		ot::ReturnMessage sendExecutionOrder();
@@ -67,7 +68,7 @@ namespace ot
 		
 		std::list<ExecutionOrder> m_executionOrders;
 
-		std::map<std::string, std::pair<const ot::JsonValue*, const ot::JsonValue*>> m_portDataByPortName;
+		std::map<std::string, const PipelineData*> m_portDataByPortName;
 		
 		ot::JsonDocument assembleMessage();
 

@@ -61,7 +61,7 @@ void BlockHandler::executeOwnNode(std::shared_ptr<GraphNode> ownNode)
 	}
 }
 
-void BlockHandler::setData(PipelineData* data, const std::string& targetPort)
+void BlockHandler::setData(ot::PipelineData* data, const std::string& targetPort)
 {
 	m_dataPerPort[targetPort] =  data;
 }

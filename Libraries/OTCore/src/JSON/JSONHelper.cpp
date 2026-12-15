@@ -1560,6 +1560,11 @@ std::string ot::json::toJson(const ConstJsonArray& _arr) {
 
 std::string ot::json::toPrettyString(JsonValue& _value)
 {
+	return toPrettyString(static_cast<const JsonValue&>(_value));
+}
+
+std::string ot::json::toPrettyString(const JsonValue& _value)
+{
 	rapidjson::StringBuffer buffer;
 	rapidjson::PrettyWriter<rapidjson::StringBuffer> writer(buffer);  // PrettyWriter = indented JSON
 	_value.Accept(writer);

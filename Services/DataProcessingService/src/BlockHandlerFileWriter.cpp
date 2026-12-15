@@ -69,7 +69,7 @@ bool BlockHandlerFileWriter::executeSpecialized()
 		m_fileStream << m_headline<<"\n";
 	}
 
-	PipelineData* incommingPortData = m_dataPerPort[m_input.getConnectorName()];
+	ot::PipelineData* incommingPortData = m_dataPerPort[m_input.getConnectorName()];
 	if (incommingPortData != nullptr)
 	{
 		m_fileStream <<	ot::json::toJson(incommingPortData->getData());

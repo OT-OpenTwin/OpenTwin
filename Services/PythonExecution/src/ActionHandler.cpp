@@ -302,9 +302,7 @@ void ActionHandler::loadPortDataToBuffer(const ot::JsonDocument& _doc)
 		for (uint32_t i = 0; i < portData.Size(); i++) {
 			auto portDataEntry = ot::json::getObject(portData, i);
 			const std::string portName = ot::json::getString(portDataEntry, "Name");
-			const ot::JsonValue& data = portDataEntry["Data"];
-			const ot::JsonValue& metadata = portDataEntry["Meta"];
-			DataBuffer::instance().addNewPortData(portName, ot::json::toJson(data), ot::json::toJson(metadata));
+			DataBuffer::instance().addNewPortData(portName, portDataEntry);
 		}
 
 		gridFSHandle.DeleteGridFSData(id, DataBase::instance().getCollectionName());
@@ -313,16 +311,8 @@ void ActionHandler::loadPortDataToBuffer(const ot::JsonDocument& _doc)
 
 std::string ActionHandler::writeReturnDataToDatabase()
 {
-	std::list<PortData*> modifiedPortData = DataBuffer::instance().getModifiedPortData();
 	ot::JsonDocument returnDataDoc;
-
-	for (PortData* portData : modifiedPortData)
-	{
-		const std::string& portName = portData->getPortName();
-		ot::JsonValue& data = portData->getDataAndMetadata();
-		ot::JsonValue portDataEntry(data.Move(), returnDataDoc.GetAllocator());
-		returnDataDoc.AddMember(ot::JsonValue(portName.c_str(), returnDataDoc.GetAllocator()).Move(), portDataEntry.Move(), returnDataDoc.GetAllocator());
-	}
+	DataBuffer::instance().addModifiedPortDataToJson(returnDataDoc);
 
 	auto& scriptReturnValues = DataBuffer::instance().getReturnDataByScriptName();
 	for (auto& scriptReturnValue : scriptReturnValues)

@@ -45,7 +45,7 @@ private:
 	bool m_sortByID = false;
 	uint32_t m_documentLimit = 0;
 
-	PipelineData m_queriedData;
+	ot::PipelineData m_queriedData;
 
 	void collectMetadataForPipeline(EntityBlockDatabaseAccess* _blockEntity);
 

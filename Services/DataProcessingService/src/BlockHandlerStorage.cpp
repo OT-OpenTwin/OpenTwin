@@ -100,10 +100,12 @@ bool BlockHandlerStorage::executeSpecialized()
 			{
 				throw std::exception(("No data found in port: " + portName).c_str());
 			}
-			PipelineData* dataPipeline = pipelineByName->second;
+			ot::PipelineData* dataPipeline = pipelineByName->second;
 
-			const MetadataCampaign* pipelineCampaign = dataPipeline->getMetadataCampaign();
-			if (pipelineCampaign == nullptr)
+			if (dataPipeline->getType() != ot::PipelineData::ResultData)
+				throw std::invalid_argument("Store in Database requires ResultData on port " + portName + ".");
+			const auto pipelineCampaign = dataPipeline->getMetadataCampaign();
+			if (!pipelineCampaign)
 			{
 				throw std::exception(("Metadata are missing in port: " + portName).c_str());
 			}
@@ -114,7 +116,7 @@ bool BlockHandlerStorage::executeSpecialized()
 			std::map < std::string, MetadataParameter> occurringParametersByLabel;
 			
 			
-			ot::JsonValue& dataEntries = dataPipeline->getData();
+			const ot::JsonValue& dataEntries = dataPipeline->getData();
 			std::set<std::string> referredSeriesNames;
 			if (dataEntries.IsArray())
 			{

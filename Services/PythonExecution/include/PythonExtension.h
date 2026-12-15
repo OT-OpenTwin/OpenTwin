@@ -51,6 +51,7 @@ namespace PythonExtensions {
     static PyObject* OT_GetText(PyObject* _self, PyObject* _args);
     
     static PyObject* OT_GetPortData(PyObject* _self, PyObject* _args);
+    static PyObject* OT_GetPortDataType(PyObject* _self, PyObject* _args);
     
     static PyObject* OT_GetPortMetaData(PyObject* _self, PyObject* _args);
 
@@ -76,8 +77,9 @@ namespace PythonExtensions {
         {"FlushEntity", OT_FlushEntity, METH_VARARGS, "Apply all changes on requested entity."},
         {"GetPythonScript", OT_GetScript, METH_VARARGS, "Executes another python script that is stored within OpenTwin."},
         {"GetPortData", OT_GetPortData, METH_VARARGS, "For Block Items. Gets datachunks from the ingoing ports."},
+        {"GetPortDataType", OT_GetPortDataType, METH_VARARGS, "GetPortDataType(portName) returns the port's pipeline data type."},
         {"GetPortMetaData", OT_GetPortMetaData, METH_VARARGS, "For Block Items. Gets meta data from the ingoing ports."},
-        {"SetPortData", OT_SetPortData, METH_VARARGS, "For Block Items. Sets datachunks from the outgoing ports."},
+        {"SetPortData", OT_SetPortData, METH_VARARGS, "SetPortData(portName, jsonData, dataType=None). The default type for a new port is ResultData."},
         {"SetPortMetaData", OT_SetPortMetaData, METH_VARARGS, "For Block Items. Sets metadata of the outgoing ports."},
         {"GetTestStruct", OT_GetTestStruct, METH_NOARGS, "Testing python/c++ classes."},
         {"GetFolderItemNames", OT_GetFolderEntities, METH_VARARGS, "Retrieving all entities of a given folder."},

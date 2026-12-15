@@ -20,7 +20,7 @@
 #pragma once
 
 // OpenTwin header
-#include "PipelineData.h"
+#include "DataDocument.h"
 #include "OTCore/DataStruct/GenericDataStruct.h"
 #include "OTCore/DataStruct/GenericDataStructSingle.h"
 #include "OTCore/DataStruct/GenericDataStructVector.h"

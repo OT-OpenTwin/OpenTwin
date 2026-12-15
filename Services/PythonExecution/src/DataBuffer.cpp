@@ -26,36 +26,49 @@ DataBuffer& DataBuffer::instance(void) {
 	return g_instance;
 }
 
-void DataBuffer::addNewPortData(const std::string& _portName, const std::string& _serialisedData, const std::string& _serialisedMetaData)
+void DataBuffer::addNewPortData(const std::string& _portName, const ot::ConstJsonObject& _payload)
 {
-	assert(m_portData.find(_portName) == m_portData.end());
-	m_portData.insert(std::pair<std::string, PortData>(_portName, PortData(_portName, _serialisedData,_serialisedMetaData, false)));
+	ot::PipelineData data;
+	data.setFromJsonObject(_payload);
+	m_portData.emplace(_portName, PortData{std::move(data), false});
 }
 
-void DataBuffer::overridePortData(const std::string& _portName, const std::string& _serialisedData)
+void DataBuffer::overridePortData(const std::string& _portName, const std::string& _serialisedData, const std::optional<std::string>& _type)
 {
-	if (m_portData.find(_portName) == m_portData.end())
+	ot::JsonDocument data;
+	if (!data.fromJson(_serialisedData))
+		throw std::invalid_argument("Invalid JSON data on port " + _portName + ".");
+
+	auto port = m_portData.find(_portName);
+	if (port == m_portData.end())
 	{
-		const std::string metadata = "{}";
-		m_portData.insert(std::pair<std::string, PortData>(_portName, PortData(_portName, _serialisedData,metadata, true)));
+		ot::PipelineData payload;
+		payload.setData(data, _type.value_or(ot::PipelineData::ResultData));
+		overridePortData(_portName, std::move(payload));
 	}
 	else
 	{
-		m_portData.find(_portName)->second.overrideData(_serialisedData);
+		port->second.m_data.setData(data, _type.value_or(port->second.m_data.getType()));
+		port->second.m_modified = true;
 	}
 }
+
+void DataBuffer::overridePortData(const std::string& _portName, ot::PipelineData&& _data)
+{
+	m_portData.insert_or_assign(_portName, PortData{std::move(_data), true});
+}
+
 void DataBuffer::overridePortMetaData(const std::string& _portName, const std::string& _serialisedMetaData)
 {
-	if (m_portData.find(_portName) == m_portData.end())
-	{
-		const std::string data = "{}";
-		m_portData.insert(std::pair<std::string, PortData>(_portName, PortData(_portName, data, _serialisedMetaData, true)));
-	}
-	else
-	{
-		m_portData.find(_portName)->second.overrideMetaData(_serialisedMetaData);
-	}
+	ot::JsonDocument metadata;
+	if (!metadata.fromJson(_serialisedMetaData) || !metadata.IsObject())
+		throw std::invalid_argument("Invalid JSON metadata on port " + _portName + ".");
+
+	auto& port = m_portData[_portName];
+	port.m_data.setMetadata(metadata);
+	port.m_modified = true;
 }
+
 void DataBuffer::clearData()
 {
 	m_portData.clear();
@@ -92,38 +105,36 @@ PyObject* DataBuffer::getPortMetaData(const std::string& _portName)
 	}
 }
 
-const ot::JsonValue* DataBuffer::findPortMetadata(const std::string &_portName)
+const ot::PipelineData* DataBuffer::findPipelineData(const std::string& _portName) const
 {
-	auto portEntry = m_portData.find(_portName);
-	PortData &portData = portEntry->second;
-	if (portEntry != m_portData.end())
-	{
-		const ot::JsonValue &metaData = portData.getMetadata();
-		return &metaData;
-	}
-	else
-	{
-		return nullptr;
-	}
+	auto port = m_portData.find(_portName);
+	return port != m_portData.end() ? &port->second.m_data : nullptr;
 }
 
-const ot::JsonValue *DataBuffer::findPortData(const std::string &_portName)
+const ot::JsonValue* DataBuffer::findPortMetadata(const std::string& _portName)
 {
-	auto portEntry = m_portData.find(_portName);
-	return portEntry != m_portData.end() ? &portEntry->second.getData() : nullptr;
+	const auto* payload = findPipelineData(_portName);
+	return payload ? &payload->getMetadata() : nullptr;
 }
 
-std::list<PortData*> DataBuffer::getModifiedPortData()
+const ot::JsonValue* DataBuffer::findPortData(const std::string& _portName)
 {
-	std::list<PortData*> modifiedPorts;
-	for (auto& item : m_portData) {
-		PortData& portData = item.second;
-		if (portData.getModified()) 
+	const auto* payload = findPipelineData(_portName);
+	return payload ? &payload->getData() : nullptr;
+}
+
+void DataBuffer::addModifiedPortDataToJson(ot::JsonDocument& _document) const
+{
+	auto& allocator = _document.GetAllocator();
+	for (const auto& [name, port] : m_portData)
+	{
+		if (port.m_modified)
 		{
-			modifiedPorts.push_back(&portData);
+			ot::JsonObject payload;
+			port.m_data.addToJsonObject(payload, allocator);
+			_document.AddMember(ot::JsonString(name, allocator), payload, allocator);
 		}
 	}
-	return modifiedPorts;
 }
 
 void DataBuffer::addReturnData(const std::string& _scriptName, const std::string& _returnData)

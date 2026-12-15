@@ -35,5 +35,5 @@ private:
 	std::string m_selectedZone = "";
 	std::string m_outputConnector = "";
 
-	PipelineData m_output;
+	ot::PipelineData m_output;
 };

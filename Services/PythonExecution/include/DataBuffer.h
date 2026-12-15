@@ -25,15 +25,16 @@
 
 #include "OTCore/Variable/Variable.h"
 #include "OTCore/ReturnValues.h"
-#include "PortData.h"
+#include "OTCore/Pipeline/PipelineData.h"
 #include "PythonObjectWrapper/CPythonObject.h"
 
 class DataBuffer {
 public:
 	static DataBuffer& instance(void);
 
-	void addNewPortData(const std::string& _portName, const std::string& _serialisedData, const std::string& _serialisedMetaData);
-	void overridePortData(const std::string& _portName, const std::string& _serialisedData);
+	void addNewPortData(const std::string& _portName, const ot::ConstJsonObject& _payload);
+	void overridePortData(const std::string& _portName, const std::string& _serialisedData, const std::optional<std::string>& _type = std::nullopt);
+	void overridePortData(const std::string& _portName, ot::PipelineData&& _data);
 	void overridePortMetaData(const std::string& _portName, const std::string& _serialisedMetaData);
 
 	void clearData();
@@ -41,13 +42,20 @@ public:
 	PyObject* getPortMetaData(const std::string& _portName);
 	const ot::JsonValue* findPortMetadata(const std::string &_portName);
 	const ot::JsonValue* findPortData(const std::string &_portName);
+	const ot::PipelineData* findPipelineData(const std::string& _portName) const;
 
 
-	std::list<PortData*> getModifiedPortData();
+	void addModifiedPortDataToJson(ot::JsonDocument& _document) const;
 	void addReturnData(const std::string& _scriptName,const std::string& _returnData);
 	std::map<std::string, ot::JsonDocument>& getReturnDataByScriptName() { return m_returnDataByScriptName; }
 
 private:
+	struct PortData
+	{
+		ot::PipelineData m_data;
+		bool m_modified = false;
+	};
+
 	std::map<std::string, PortData> m_portData;
 	std::map<std::string,ot::JsonDocument> m_returnDataByScriptName;
 };
