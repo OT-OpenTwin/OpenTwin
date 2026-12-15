@@ -358,6 +358,8 @@ def create_deployment(plan) -> None:
     plan.copy(r"%OT_PYTHON_BIN%\Release\python.exe", "%OT_DEPLOYMENT_DIR%")
     plan.copy(r"%OT_PYTHON_BIN%\Release\%OT_PYTHON_BIN_NAME%_release._pth", r"%OT_DEPLOYMENT_DIR%\%OT_PYTHON_BIN_NAME%._pth")
     plan.copy(r"%OT_PYTHON_BIN%\Release\%OT_PYTHON_BIN_NAME%.dll", "%OT_DEPLOYMENT_DIR%")
+    # Windows wheels built against Python's stable ABI link against python3.dll.
+    plan.copy(r"%OT_PYTHON_BIN%\Release\python3.dll", "%OT_DEPLOYMENT_DIR%")
 
     # Python environments
     # plan.tree(r"%OT_PYTHON_ROOT%\Environments\PyritEnvironment\*.*", r"%OT_DEPLOYMENT_DIR%\PythonEnvironments\PyritEnvironment")
@@ -515,6 +517,7 @@ def create_frontend_installer(plan) -> None:
     plan.mkdir(r"%OPENTWIN_FRONTEND_DEPLOYMENT%\PythonEnvironments")
     # plan.copy(r"%OT_PYTHON_ROOT%\python.exe", "%OPENTWIN_FRONTEND_DEPLOYMENT%")
     plan.copy(r"%OT_PYTHON_BIN%\Release\python311.dll", "%OPENTWIN_FRONTEND_DEPLOYMENT%")
+    plan.copy(r"%OT_PYTHON_BIN%\Release\python3.dll", "%OPENTWIN_FRONTEND_DEPLOYMENT%")
     plan.tree(r"%OT_PYTHON_ROOT%\Environments\CoreEnvironment\Lib\*.*", r"%OPENTWIN_FRONTEND_DEPLOYMENT%\PythonEnvironments\CoreEnvironment\Lib")
     plan.tree(r"%OT_PYTHON_ROOT%\Environments\CoreEnvironment\DLLs\Release\*.*", r"%OPENTWIN_FRONTEND_DEPLOYMENT%\PythonEnvironments\CoreEnvironment\DLLs")
 
