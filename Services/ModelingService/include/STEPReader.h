@@ -47,7 +47,7 @@ public:
 
 private:
 	void importSTEPFileWorker(const std::string &fileName, bool removeFile, const std::string &originalName);
-	void readStepFile(std::string fileName, const std::string &rootName, bool removeFile, std::string &messages);
+	void readStepFile(std::string fileName, const std::string &rootName, bool removeFile, double metersPerUnit, std::string &messages);
 	std::string getNameFromLabel(const TDF_Label &label);
 	std::string getEntityName(const std::string &prefix, const TDF_Label &label, const TopoDS_Shape &theShape, STEPCAFControl_Reader *aReader);
 	Quantity_Color readColor(const TDF_Label &label, const TopoDS_Shape &shape);

@@ -25,6 +25,8 @@
 
 #include "OTCommunication/Msg.h"
 #include "OTModelEntities/DataBase.h"
+#include "OTModelEntities/EntityAPI.h"
+#include "OTModelEntities/EntityUnits.h"
 #include "OTServiceFoundation/ModelComponent.h"
 #include "OTServiceFoundation/uiComponent.h"
 #include "OTModelAPI/ModelServiceAPI.h"
@@ -70,6 +72,7 @@
 
 #include <iostream>
 #include <filesystem>
+#include <memory>
 
 std::string STEPReader::materialsFolder;
 ot::UID STEPReader::materialsFolderID = 0;
@@ -95,6 +98,23 @@ void STEPReader::importSTEPFileWorker(const std::string &fileName, bool removeFi
 
 	application->getUiComponent()->displayMessage("____________________________________________________________\n\nReading STEP file\n\n");
 
+	ot::EntityInformation unitsInfo;
+	std::unique_ptr<EntityBase> unitsEntity;
+	if (ot::ModelServiceAPI::getEntityInformation("Units", unitsInfo))
+	{
+		unitsEntity.reset(ot::EntityAPI::readEntityFromEntityIDandVersion(unitsInfo.getEntityID(), unitsInfo.getEntityVersion()));
+	}
+	auto *units = dynamic_cast<EntityUnits*>(unitsEntity.get());
+	const double metersPerUnit = units ? units->getScaleToSIDimension() : 0.0;
+	if (metersPerUnit <= 0.0)
+	{
+		if (removeFile) std::remove(fileName.c_str());
+		application->getUiComponent()->displayMessage("STEP import failed: Unable to determine the project length unit.\n");
+		application->getUiComponent()->closeProgressInformation();
+		application->getUiComponent()->unlockUI(lockFlags);
+		return;
+	}
+
 	std::string rootName = determineUniqueRootName(originalName);
 
 	// The step file import reads the entities into a flat list and assigns the entity names. The entities are not yet added to the model. All entities are EntityGeometry
@@ -104,7 +124,7 @@ void STEPReader::importSTEPFileWorker(const std::string &fileName, bool removeFi
 	ot::ModelServiceAPI::enableMessageQueueing(true);
 
 	std::string messages;
-	readStepFile(fileName, rootName, removeFile, messages);
+	readStepFile(fileName, rootName, removeFile, metersPerUnit, messages);
 
 	// Disable write caching to database (this will also flush all pending writes)
 	DataBase::instance().setWritingQueueEnabled(false);
@@ -592,7 +612,7 @@ void STEPReader::splitCompoundShapes(TopoDS_Shape &itemShape, std::list<TopoDS_S
 	}
 }
 
-void STEPReader::readStepFile(std::string fileName, const std::string &rootName, bool removeFile, std::string &messages)
+void STEPReader::readStepFile(std::string fileName, const std::string &rootName, bool removeFile, double metersPerUnit, std::string &messages)
 {
 
 	// Set up the reader and the document
@@ -606,6 +626,7 @@ void STEPReader::readStepFile(std::string fileName, const std::string &rootName,
 	Handle(TDocStd_Document) doc;
 	Handle(XCAFApp_Application) anApp = XCAFApp_Application::GetApplication();
 	anApp->NewDocument("MDTV-XCAF", doc);
+	XCAFDoc_DocumentTool::SetLengthUnit(doc, metersPerUnit);
 
 	// Transfer file to a document
 	try
