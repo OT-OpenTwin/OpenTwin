@@ -12,37 +12,33 @@ static PyObject *getSeriesName(PythonStructDatasetInfo *self, void *)
 {
 	PythonObjectBuilder builder;
 	CPythonObjectNew seriesName = builder.setString(self->m_datasetInfo.m_seriesName);
-	seriesName.DropOwnership();
-	return seriesName;
+	return seriesName.release();
 }
 
 static PyObject *getQuantityName(PythonStructDatasetInfo *self, void *)
 {
 	PythonObjectBuilder builder;
 	CPythonObjectNew quantityName = builder.setString(self->m_datasetInfo.m_quantityName);
-	quantityName.DropOwnership();
-	return quantityName;
+	return quantityName.release();
 }
 
 static PyObject *getQuantityUnit(PythonStructDatasetInfo *self, void *)
 {
 	PythonObjectBuilder builder;
 	CPythonObjectNew quantityUnit = builder.setString(self->m_datasetInfo.m_quantityUnit);
-	quantityUnit.DropOwnership();
-	return quantityUnit;
+	return quantityUnit.release();
 }
 
 static PyObject *getDependingParameter(PythonStructDatasetInfo *self, void *)
 {
 	PythonObjectBuilder builder;
 	CPythonObjectNew dependingParameter = builder.setStringList(self->m_datasetInfo.m_dependingParameter);
-	dependingParameter.DropOwnership();
-	return dependingParameter;
+	return dependingParameter.release();
 }
 
 static PyObject *toPyDict(const std::map<std::string, std::string> &_map)
 {
-	PyObject *result = PyDict_New();
+	CPythonObjectNew result(PyDict_New());
 	if (!result)
 		return nullptr;
 	PythonObjectBuilder builder;
@@ -53,11 +49,10 @@ static PyObject *toPyDict(const std::map<std::string, std::string> &_map)
 		int rc = (key && val) ? PyDict_SetItem(result, key, val) : -1;
 		if (rc < 0)
 		{
-			Py_DECREF(result);
 			return nullptr;
 		}
 	}
-	return result;
+	return result.release();
 }
 
 static PyObject *getDependingParameterUnits(PythonStructDatasetInfo *self, void *)
@@ -130,8 +125,8 @@ static bool fromPyDict(PyObject *_obj, std::map<std::string, std::string> &_out)
 			return false;
 		}
 		std::string k, v;
-		k =	builder.getStringValue(key, "Dict key");
-		v = builder.getStringValue(value, "Dict value");
+		k =	builder.getStringValue(CPythonObjectBorrowed(key), "Dict key");
+		v = builder.getStringValue(CPythonObjectBorrowed(value), "Dict value");
 		_out[std::move(k)] = std::move(v);
 	}
 	return true;
@@ -161,7 +156,7 @@ static int PythonStructDatasetInfo_init(PythonStructDatasetInfo *self, PyObject 
 		PythonObjectBuilder builder;
 		if (sn)
 		{
-			seriesName = builder.getStringValue(sn, "series_name");
+			seriesName = builder.getStringValue(CPythonObjectBorrowed(sn), "series_name");
 		}
 		else
 		{
@@ -169,7 +164,7 @@ static int PythonStructDatasetInfo_init(PythonStructDatasetInfo *self, PyObject 
 		}
 		if (qn)
 		{
-			quantityName = builder.getStringValue(qn, "quantity_name");
+			quantityName = builder.getStringValue(CPythonObjectBorrowed(qn), "quantity_name");
 		}
 		else
 		{
@@ -177,7 +172,7 @@ static int PythonStructDatasetInfo_init(PythonStructDatasetInfo *self, PyObject 
 		}
 		if (qu)
 		{
-			quantityUnit = builder.getStringValue(qu, "quantity_unit");
+			quantityUnit = builder.getStringValue(CPythonObjectBorrowed(qu), "quantity_unit");
 		}
 		else
 		{
@@ -185,7 +180,7 @@ static int PythonStructDatasetInfo_init(PythonStructDatasetInfo *self, PyObject 
 		}	
 		if (dp)
 		{
-			dependingParameter = builder.getStringList(dp,"depending_parameter");
+			dependingParameter = builder.getStringList(CPythonObjectBorrowed(dp),"depending_parameter");
 		}
 		else
 		{
@@ -220,49 +215,20 @@ static PyObject *PythonStructDatasetInfo_repr(PythonStructDatasetInfo *self)
 {
 	const DatasetInfoData &d = self->m_datasetInfo;
 
-	PyObject *series = PyUnicode_FromStringAndSize(d.m_seriesName.data(), d.m_seriesName.size());
-	PyObject *qName = PyUnicode_FromStringAndSize(d.m_quantityName.data(), d.m_quantityName.size());
-	PyObject *qUnit = PyUnicode_FromStringAndSize(d.m_quantityUnit.data(), d.m_quantityUnit.size());
+	PythonObjectBuilder builder;
+	CPythonObjectNew series = builder.setString(d.m_seriesName);
+	CPythonObjectNew qName = builder.setString(d.m_quantityName);
+	CPythonObjectNew qUnit = builder.setString(d.m_quantityUnit);
+	CPythonObjectNew params = builder.setStringList(d.m_dependingParameter);
+	CPythonObjectNew units(toPyDict(d.m_dependingParameterUnits));
+	if (!series || !qName || !qUnit || !params || !units)
+		return nullptr;
 
-	PyObject *params = PyList_New(0);
-	for (const auto &p : d.m_dependingParameter)
-	{
-		PyObject *s = PyUnicode_FromStringAndSize(p.data(), p.size());
-		if (!s)
-		{
-			Py_DECREF(params);
-			params = nullptr;
-			break;
-		}
-		PyList_Append(params, s); // does not steal the reference
-		Py_DECREF(s);
-	}
-
-	PyObject *units = PyDict_New();
-	for (const auto &kv : d.m_dependingParameterUnits)
-	{
-		PyObject *k = PyUnicode_FromStringAndSize(kv.first.data(), kv.first.size());
-		PyObject *v = PyUnicode_FromStringAndSize(kv.second.data(), kv.second.size());
-		if (k && v)
-			PyDict_SetItem(units, k, v); // does not steal references
-		Py_XDECREF(k);
-		Py_XDECREF(v);
-	}
-
-	PyObject *result = nullptr;
-	if (series && qName && qUnit && params && units)
-	{
-		result = PyUnicode_FromFormat(
-		    "DatasetInfo(series_name=%R, quantity_name=%R, quantity_unit=%R, "
-		    "depending_parameter=%R, depending_parameter_units=%R)",
-		    series, qName, qUnit, params, units);
-	}
-	Py_XDECREF(series);
-	Py_XDECREF(qName);
-	Py_XDECREF(qUnit);
-	Py_XDECREF(params);
-	Py_XDECREF(units);
-	return result;
+	return PyUnicode_FromFormat(
+	    "DatasetInfo(series_name=%R, quantity_name=%R, quantity_unit=%R, "
+	    "depending_parameter=%R, depending_parameter_units=%R)",
+	    static_cast<PyObject *>(series), static_cast<PyObject *>(qName),
+	    static_cast<PyObject *>(qUnit), static_cast<PyObject *>(params), static_cast<PyObject *>(units));
 }
 
 // ── Type object ────────────────────────────────────────────────────────────
@@ -289,12 +255,8 @@ bool PythonStructDatasetInfo_registerType(PyObject *module)
 	if (PyType_Ready(&PythonStructDatasetInfoType) < 0)
 		return false;
 
-	Py_INCREF(&PythonStructDatasetInfoType);
-	if (PyModule_AddObject(module, "DatasetInfo", (PyObject *)&PythonStructDatasetInfoType) < 0)
-	{
-		Py_DECREF(&PythonStructDatasetInfoType);
+	if (PyModule_AddObjectRef(module, "DatasetInfo", (PyObject *)&PythonStructDatasetInfoType) < 0)
 		return false;
-	}
 	return true;
 }
 

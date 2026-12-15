@@ -58,8 +58,7 @@ PyObject* EntityBuffer::getTableCellValue(const std::string& _absoluteEntityName
 
 		PythonObjectBuilder builder;
 		auto pCellValue = builder.setString(cellValue.getConstCharPtr());
-		Py_INCREF(pCellValue);
-		return pCellValue;
+		return pCellValue.release();
 	}
 	else
 	{
@@ -80,8 +79,7 @@ PyObject* EntityBuffer::getAllPropertyGroups(const std::string& _absoluteEntityN
 	std::list<std::string> allGroups =	entity->getProperties().getListOfGroups();
 	PythonObjectBuilder builder;
 	CPythonObjectNew list =  builder.setStringList(allGroups);
-	Py_INCREF(list);
-	return list;
+	return list.release();
 }
 
 void EntityBuffer::saveChangedEntities()
@@ -132,8 +130,7 @@ PyObject* EntityBuffer::getTextEntityContent(const std::string& _absoluteEntityN
 
 	PythonObjectBuilder builder;
 	auto pCellValue = builder.setString(content);
-	Py_INCREF(pCellValue);
-	return pCellValue;
+	return pCellValue.release();
 }
 
 

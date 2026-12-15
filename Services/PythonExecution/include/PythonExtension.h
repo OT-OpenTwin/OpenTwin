@@ -28,6 +28,7 @@
 #include "Python classes/PythonStructDatasetInfo.h"
 #include "Python classes/PythonClassMatchFinder.h"
 #include "EntityBuilder.h"
+#include "PythonObjectWrapper/CPythonObjectNew.h"
 
 //! @brief C Python Extension that hold functions for OpenTwin that can be called from a python script.
 //! Neither of the function parameter's memory is owned. They have to be turned into CPythonObjectBorrowed within the function implementation.
@@ -104,40 +105,40 @@ namespace PythonExtensions {
     PyMODINIT_FUNC
         PyInit_OpenTwin(void)
     {
-        PyObject* m = PyModule_Create(&OTModule);
+        CPythonObjectNew m(PyModule_Create(&OTModule));
         if (!m) return nullptr;
 
         // Register custom types
         if (!TestStruct_registerType(m)) {
-            Py_DECREF(m);
+
             return nullptr;
         }
         if (!PythonStructValueComparison_registerType(m)) 
         { 
-            Py_DECREF(m); 
+
             return nullptr; 
         }
 	    if (!PythonStructUnitDimension_registerType(m)) 
 		{ 
-			Py_DECREF(m); 
+
 			return nullptr; 
 		}
         if (!EntityBuilder_registerType(m))
         {
-            Py_DECREF(m);
+
             return nullptr;
         }
 		if (!PythonStructDatasetInfo_registerType(m))
 		{
-		    Py_DECREF(m);
+
 		    return nullptr;
 		}
 		if (!PythonClassMatchFinder_registerType(m))
 		{
-			Py_DECREF(m);
+
 		    return nullptr;
 		}
-        return m;
+        return m.release();
     }
 
 };

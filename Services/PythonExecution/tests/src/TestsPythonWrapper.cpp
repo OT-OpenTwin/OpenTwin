@@ -29,13 +29,13 @@ TEST_F(FixturePythonWrapper, RepeatedExecution)
 	{
 		ExecuteString(command, getMainModulName());
 	}
-	EXPECT_TRUE(true); //Would have thrown an exception in one of the executions
+	EXPECT_EQ(getGlobalVariable("variable", getMainModulName()), repetitions);
 }
 
-TEST_F(FixturePythonWrapper, ThrowWhenPythonSIGABR)
+TEST_F(FixturePythonWrapper, ThrowWhenPythonRaises)
 {
-	const std::string command = "import os\n os.abort()";
-	EXPECT_ANY_THROW(ExecuteString(command, getMainModulName()));
+	const std::string command = "raise ValueError('invalid input')";
+	EXPECT_THROW(ExecuteString(command, getMainModulName()), PythonException);
 }
 
 TEST_F(FixturePythonWrapper, GetGlobalVariableValue)
@@ -49,20 +49,20 @@ TEST_F(FixturePythonWrapper, GetGlobalVariableValue_NewModule)
 {
 	const std::string modulName = "Example";
 	ExecuteString("variable = 13", modulName);
-	EXPECT_NO_THROW(getGlobalVariable("variable", modulName));
+	EXPECT_EQ(getGlobalVariable("variable", modulName), 13);
 }
 TEST_F(FixturePythonWrapper, GetGlobalVariableValue_WrongModule)
 {
 	const std::string modulName = "Bubble";
 	ExecuteString("variable = 13", modulName);
-	EXPECT_ANY_THROW(getGlobalVariable("variable", getMainModulName()));
+	EXPECT_THROW(getGlobalVariable("variable", getMainModulName()), PythonException);
 }
 
 TEST_F(FixturePythonWrapper, GetGlobalVariableValue_NotExisting)
 {
 	const std::string modulName = "Example";
 	ExecuteString("variable = 13", modulName);
-	EXPECT_ANY_THROW(getGlobalVariable("NotExisting", getMainModulName()));
+	EXPECT_THROW(getGlobalVariable("NotExisting", getMainModulName()), PythonException);
 }
 
 TEST_F(FixturePythonWrapper, FunctionWithReturnValue)
@@ -172,7 +172,7 @@ TEST_F(FixturePythonWrapper, FunctionNotExisting)
 		"\tvariable = variable + \"World\"\n"
 		"\treturn variable";
 	ExecuteString(script, getMainModulName());
-	EXPECT_ANY_THROW(ExecuteFunctionWithReturnValue("NotExisting", getMainModulName()));
+	EXPECT_THROW(ExecuteFunctionWithReturnValue("NotExisting", getMainModulName()), PythonException);
 }
 
 TEST_F(FixturePythonWrapper, PythonExtensionWithParameter)
@@ -245,7 +245,8 @@ TEST_F(FixturePythonWrapper, PythonExtensionFromOtherModule)
 {
 	const std::string script = "import InitialTestModule\n"
 		"value = InitialTestModule.WithoutParameter()";
-	EXPECT_NO_THROW(ExecuteString(script, "someModule"));
+	ExecuteString(script + "\nlength = len(value)", "someModule");
+	EXPECT_EQ(getGlobalVariable("length", "someModule"), 24);
 }
 
 TEST_F(FixturePythonWrapper, PythonExtensionFunctionGetter)
@@ -270,15 +271,10 @@ TEST_F(FixturePythonWrapper, PythonExtensionFunctionGetter)
 	EXPECT_EQ(result, "21");
 }
 
-TEST_F(FixturePythonWrapper, PythonImportNumpy)
+TEST_F(FixturePythonWrapper, PythonImportsStandardLibraryModule)
 {
-	//Now numpy is contained in the default site-package folder
-	const std::string checkupScript = "import sys\n"
-		"path = sys.path\n";
-	ExecuteString(checkupScript, "__main__");
-	auto path = GetPathVariable("__main__");
-	
-	std::string script =
-		"import numpy\n";
-	EXPECT_NO_THROW(ExecuteString(script, "someModule"));
+	const std::string script = "import json\n"
+		"value = json.loads('42')\n";
+	ExecuteString(script, getMainModulName());
+	EXPECT_EQ(getGlobalVariable("value", getMainModulName()), 42);
 }

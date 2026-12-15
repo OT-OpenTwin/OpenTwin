@@ -179,14 +179,12 @@ static PyObject *PythonClassMatchFinder_repr(PythonClassMatchFinder *self)
 {
 	try
 	{
-		PyObject *port = PyUnicode_FromStringAndSize(self->m_searchPort.data(),
-		                                             static_cast<Py_ssize_t>(self->m_searchPort.size()));
+		CPythonObjectNew port(PyUnicode_FromStringAndSize(self->m_searchPort.data(),
+		                                                  static_cast<Py_ssize_t>(self->m_searchPort.size())));
 		if (!port)
 			return nullptr;
-		PyObject *result = PyUnicode_FromFormat("MatchFinder(search_port=%R, dataset_set=%s)",
-		                                        port, self->m_hasDatasetInfo ? "True" : "False");
-		Py_DECREF(port);
-		return result;
+		return PyUnicode_FromFormat("MatchFinder(search_port=%R, dataset_set=%s)",
+		                            static_cast<PyObject *>(port), self->m_hasDatasetInfo ? "True" : "False");
 	}
 	catch (const std::exception &e)
 	{
@@ -238,11 +236,7 @@ bool PythonClassMatchFinder_registerType(PyObject *module)
 	if (PyType_Ready(&PythonClassMatchFinderType) < 0)
 		return false;
 
-	Py_INCREF(&PythonClassMatchFinderType);
-	if (PyModule_AddObject(module, "MatchFinder", (PyObject *)&PythonClassMatchFinderType) < 0)
-	{
-		Py_DECREF(&PythonClassMatchFinderType);
+	if (PyModule_AddObjectRef(module, "MatchFinder", (PyObject *)&PythonClassMatchFinderType) < 0)
 		return false;
-	}
 	return true;
 }

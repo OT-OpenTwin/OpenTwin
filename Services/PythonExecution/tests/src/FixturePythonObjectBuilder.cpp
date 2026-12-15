@@ -18,8 +18,9 @@
 // @otlicense-end
 
 #include "FixturePythonObjectBuilder.h"
+#include "FixturePythonWrapper.h"
 
 FixturePythonObjectBuilder::FixturePythonObjectBuilder()
 {
-	_wrapper.initializePythonInterpreter();
+	getTestPythonWrapper();
 }

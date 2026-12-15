@@ -27,5 +27,4 @@ class FixturePythonObjectBuilder : public testing::Test
 public:
 	FixturePythonObjectBuilder();
 private:
-	PythonWrapper _wrapper;
 };

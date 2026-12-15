@@ -110,12 +110,8 @@ bool PythonStructUnitDimension_registerType(PyObject *module)
 	if (PyType_Ready(&PythonStructUnitDimensionType) < 0)
 		return false;
 
-	Py_INCREF(&PythonStructUnitDimensionType);
-	if (PyModule_AddObject(module, "UnitDimension", (PyObject *)&PythonStructUnitDimensionType) < 0)
-	{
-		Py_DECREF(&PythonStructUnitDimensionType);
+	if (PyModule_AddObjectRef(module, "UnitDimension", (PyObject *)&PythonStructUnitDimensionType) < 0)
 		return false;
-	}
 	return true;
 }
 

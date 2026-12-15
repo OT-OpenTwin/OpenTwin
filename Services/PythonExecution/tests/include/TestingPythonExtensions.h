@@ -27,14 +27,15 @@ namespace TestingPythonExtensions
  
     static PyObject* getFunction(PyObject* self, PyObject* args)
     {
-        PythonObjectBuilder pyObBuilder;
-        std::string scriptName = pyObBuilder.getStringValue(PyTuple_GetItem(args, 0), "Parameter 1");
-        std::string functionName = pyObBuilder.getStringValue(PyTuple_GetItem(args, 1), "Parameter 2");
-        PyObject* module = PyImport_ImportModule(scriptName.c_str());
-        assert(module != nullptr);
-        PyObject* function = PyObject_GetAttrString(module, functionName.c_str());
-        assert(function != nullptr);
-        return function;
+        const char* scriptName = nullptr;
+        const char* functionName = nullptr;
+        if (!PyArg_ParseTuple(args, "ss", &scriptName, &functionName))
+            return nullptr;
+
+        CPythonObjectNew module(PyImport_ImportModule(scriptName));
+        if (!module)
+            return nullptr;
+        return PyObject_GetAttrString(module, functionName);
     }
 
     static PyObject* WithOneParameter(PyObject* self, PyObject* args)
@@ -68,7 +69,7 @@ namespace TestingPythonExtensions
             result += 7;
         }
         
-        return pyObBuilder.setInt32(result);
+        return pyObBuilder.setInt32(result).release();
     }
 
     static PyMethodDef OTMethods[] = {

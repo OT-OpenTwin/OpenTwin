@@ -18,41 +18,32 @@
 // @otlicense-end
 
 #pragma once
+#pragma once
 #include <gtest/gtest.h>
-#include "CPythonObjectNew.h"
-#include <list>
 #include "PythonObjectBuilder.h"
-#include "PythonAPI.h"
 #include "PythonModuleAPI.h"
-#include "OTCore/Variable/Variable.h"
-#include "OTCore/ReturnMessage.h"
+#include "FixturePythonWrapper.h"
 
 class FixturePythonAPI : public testing::Test
 {
 public:
-	FixturePythonAPI()
+	CPythonObjectNew CreateParameterSet(const std::list<ot::Variable>& parameterSet)
 	{
-		EntityBase::setUidGenerator(new ot::UniqueUIDGenerator(123, 456));
+		PythonObjectBuilder builder;
+		return builder.setVariableTuple(parameterSet);
 	}
-	CPythonObjectNew CreateParameterSet(std::list<ot::Variable>& parameterSet) 
-	{ 
-		PythonObjectBuilder pyObBuilder;
-		return pyObBuilder.setVariableTuple(parameterSet); 
-	};
-	
-	std::string GetModuleEntryPoint() { 
-		PythonModuleAPI moduleAPI;
-		return moduleAPI.GetModuleEntryPoint(_moduleName); 
-	};
-	
-	ot::ReturnMessage ExecuteCommand(const std::string& command)
+
+	std::string GetModuleEntryPoint()
 	{
-		return _api.Execute(command);
+		CPythonObjectNew module(PyImport_ImportModule(_moduleName.c_str()));
+		if (!module)
+			throw PythonException();
+		return PythonModuleAPI::instance().getModuleEntryPoint(module);
 	}
 
 	void SetupModule(const std::string& script);
-private:
-	PythonWrapper _wrapper;
-	PythonAPI _api;
-	const std::string _moduleName = "example";
+
+protected:
+	PythonWrapper& _wrapper = getTestPythonWrapper();
+	const std::string _moduleName = std::string("ModuleTest_") + testing::UnitTest::GetInstance()->current_test_info()->name();
 };

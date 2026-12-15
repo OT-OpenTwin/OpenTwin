@@ -1,4 +1,5 @@
-﻿#include "EntityBuilder.h"
+﻿#include "PythonObjectWrapper/CPythonObjectNew.h"
+#include "EntityBuilder.h"
 
 // ── Type object ────────────────────────────────────────────────────────────
 
@@ -9,20 +10,17 @@ PyTypeObject EntityBuilderType = { PyVarObject_HEAD_INIT(NULL, 0) };
 
 static PyObject* EntityBuilder_get_name(EntityBuilder* self, void*)
 {
-    Py_INCREF(self->m_name);
-    return self->m_name;
+    return Py_NewRef(self->m_name);
 }
 
 static PyObject* EntityBuilder_get_entityType(EntityBuilder* self, void*)
 {
-    Py_INCREF(self->m_entityType);
-    return self->m_entityType;
+    return Py_NewRef(self->m_entityType);
 }
 
 static PyObject* EntityBuilder_get_data(EntityBuilder* self, void*)
 {
-    Py_INCREF(self->m_data);
-    return self->m_data;
+    return Py_NewRef(self->m_data);
 }
 
 // ── Setters ────────────────────────────────────────────────────────────────
@@ -30,41 +28,35 @@ static PyObject* EntityBuilder_get_data(EntityBuilder* self, void*)
 
 static int EntityBuilder_set_name(EntityBuilder* self, PyObject* value, void*)
 {
-    if (!PyUnicode_Check(value))
+    if (!value || !PyUnicode_Check(value))
     {
         PyErr_SetString(PyExc_TypeError, "name must be a string");
         return -1;  // -1 signals failure for setters
     }
-    Py_XDECREF(self->m_name);  // Release old value
-    Py_INCREF(value);
-    self->m_name = value;
+    Py_XSETREF(self->m_name, Py_NewRef(value));
     return 0;  // 0 signals success
 }
 
 static int EntityBuilder_set_entityType(EntityBuilder* self, PyObject* value, void*)
 {
-    if (!PyUnicode_Check(value))
+    if (!value || !PyUnicode_Check(value))
     {
         PyErr_SetString(PyExc_TypeError, "entityType must be a string");
         return -1;
     }
-    Py_XDECREF(self->m_entityType);
-    Py_INCREF(value);
-    self->m_entityType = value;
+    Py_XSETREF(self->m_entityType, Py_NewRef(value));
     return 0;
 }
 
 static int EntityBuilder_set_data(EntityBuilder* self, PyObject* value, void*)
 {
     // Accept dict or None — reject everything else
-    if (value != Py_None && !PyDict_Check(value))
+    if (!value || (value != Py_None && !PyDict_Check(value)))
     {
         PyErr_SetString(PyExc_TypeError, "data must be a dict or None");
         return -1;
     }
-    Py_XDECREF(self->m_data);
-    Py_INCREF(value);
-    self->m_data = value;
+    Py_XSETREF(self->m_data, Py_NewRef(value));
     return 0;
 }
 
@@ -123,9 +115,9 @@ static PyMethodDef EntityBuilder_methods[] = {
 
 static void EntityBuilder_dealloc(EntityBuilder* self)
 {
-    Py_XDECREF(self->m_name);
-    Py_XDECREF(self->m_entityType);
-    Py_XDECREF(self->m_data);
+    Py_CLEAR(self->m_name);
+    Py_CLEAR(self->m_entityType);
+    Py_CLEAR(self->m_data);
     Py_TYPE(self)->tp_free((PyObject*)self);
 }
 
@@ -160,14 +152,16 @@ static int EntityBuilder_init(EntityBuilder* self, PyObject* args, PyObject* kwa
         return -1;
     }
 
-    Py_XDECREF(self->m_name);
-    Py_XDECREF(self->m_entityType);
-    Py_XDECREF(self->m_data);
+    CPythonObjectNew pyName(PyUnicode_FromString(name));
+    if (!pyName)
+        return -1;
+    CPythonObjectNew pyEntityType(PyUnicode_FromString(entityType));
+    if (!pyEntityType)
+        return -1;
 
-    self->m_name = PyUnicode_FromString(name);
-    self->m_entityType = PyUnicode_FromString(entityType);
-    self->m_data = data;
-    Py_INCREF(self->m_data);
+    Py_XSETREF(self->m_name, pyName.release());
+    Py_XSETREF(self->m_entityType, pyEntityType.release());
+    Py_XSETREF(self->m_data, Py_NewRef(data));
 
     return 0;
 }
@@ -191,12 +185,8 @@ bool EntityBuilder_registerType(PyObject* module)
     if (PyType_Ready(&EntityBuilderType) < 0)
         return false;
 
-    Py_INCREF(&EntityBuilderType);
-    if (PyModule_AddObject(module, "EntityBuilder", (PyObject*)&EntityBuilderType) < 0)
-    {
-        Py_DECREF(&EntityBuilderType);
+    if (PyModule_AddObjectRef(module, "EntityBuilder", (PyObject*)&EntityBuilderType) < 0)
         return false;
-    }
     return true;
 }
 

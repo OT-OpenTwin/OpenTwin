@@ -69,8 +69,7 @@ PyObject* DataBuffer::getPortData(const std::string& _portName)
 	if (data!= nullptr) 
 	{
 		CPythonObjectNew pObject = builder.setString(ot::json::toJson(*data));
-		Py_INCREF(pObject);
-		return pObject;
+		return pObject.release();
 	}
 	else {
 		throw std::exception(("Python script tried to get data from a unknown port: " + _portName).c_str());
@@ -85,8 +84,7 @@ PyObject* DataBuffer::getPortMetaData(const std::string& _portName)
 	if (metadata != nullptr) 
 	{
 		CPythonObjectNew pObject = builder.setString(ot::json::toJson(*metadata));
-		Py_INCREF(pObject);
-		return pObject;
+		return pObject.release();
 	}
 	else {
 		throw std::exception(("Python script tried to get metadata from a unknown port: " + _portName).c_str());

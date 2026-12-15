@@ -1,3 +1,4 @@
+#include "PythonObjectWrapper/CPythonObjectNew.h"
 #include "Python classes/PythonStructValueComparison.h"
 
 
@@ -6,20 +7,17 @@
 
 static PyObject* PythonStructValueComparison_get_name(PythonStructValueComparison* self, void*)
 {
-    Py_INCREF(self->m_name);
-    return self->m_name;
+    return Py_NewRef(self->m_name);
 }
 
 static PyObject* PythonStructValueComparison_get_comparator(PythonStructValueComparison* self, void*)
 {
-    Py_INCREF(self->m_comparator);
-    return self->m_comparator;
+    return Py_NewRef(self->m_comparator);
 }
 
 static PyObject* PythonStructValueComparison_get_value(PythonStructValueComparison* self, void*)
 {
-    Py_INCREF(self->m_value);
-    return self->m_value;
+    return Py_NewRef(self->m_value);
 }
 
 // ── GetSet table ───────────────────────────────────────────────────────────
@@ -41,9 +39,9 @@ static PyMethodDef PythonStructValueComparison_methods[] = {
 
 static void PythonStructValueComparison_dealloc(PythonStructValueComparison* self)
 {
-    Py_XDECREF(self->m_name);
-    Py_XDECREF(self->m_comparator);
-    Py_XDECREF(self->m_value);
+    Py_CLEAR(self->m_name);
+    Py_CLEAR(self->m_comparator);
+    Py_CLEAR(self->m_value);
     Py_TYPE(self)->tp_free((PyObject*)self);
 }
 
@@ -77,12 +75,8 @@ bool PythonStructValueComparison_registerType(PyObject* module)
     if (PyType_Ready(&PythonStructValueComparisonType) < 0)
         return false;
 
-    Py_INCREF(&PythonStructValueComparisonType);
-    if (PyModule_AddObject(module, "ValueComparison", (PyObject*)&PythonStructValueComparisonType) < 0)
-    {
-        Py_DECREF(&PythonStructValueComparisonType);
+    if (PyModule_AddObjectRef(module, "ValueComparison", (PyObject*)&PythonStructValueComparisonType) < 0)
         return false;
-    }
     return true;
 }
 
@@ -95,17 +89,18 @@ PyObject* PythonStructValueComparison_create(const ot::ValueComparisonDescriptio
         return nullptr;
     }
 
-    PythonStructValueComparison* obj = PyObject_New(PythonStructValueComparison, &PythonStructValueComparisonType);
-    if (!obj) return nullptr;
+    CPythonObjectNew object(PythonStructValueComparisonType.tp_alloc(&PythonStructValueComparisonType, 0));
+    if (!object) return nullptr;
+    auto* obj = reinterpret_cast<PythonStructValueComparison*>(static_cast<PyObject*>(object));
 
     obj->m_name = PyUnicode_FromString(_valueComparison.getName().c_str());
-    if (!obj->m_name) { Py_DECREF(obj); return nullptr; }
+    if (!obj->m_name) return nullptr;
 
     obj->m_comparator = PyUnicode_FromString(_valueComparison.getComparator().c_str());
-    if (!obj->m_comparator) { Py_DECREF(obj); return nullptr; }
+    if (!obj->m_comparator) return nullptr;
 
     obj->m_value = PyUnicode_FromString(_valueComparison.getValue().c_str());
-    if (!obj->m_value) { Py_DECREF(obj); return nullptr; }
+    if (!obj->m_value) return nullptr;
 
-    return (PyObject*)obj;
+    return object.release();
 }

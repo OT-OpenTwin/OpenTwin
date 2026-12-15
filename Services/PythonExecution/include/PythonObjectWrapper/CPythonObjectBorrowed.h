@@ -34,12 +34,6 @@ public:
 
     void reset(PyObject* ref)
     {
-        if (_ref != nullptr)
-        {
-            Py_XDECREF(_ref);
-            _ref = nullptr;
-        }
-        _ref = ref;
-        Py_XINCREF(_ref);
+        CPythonObject::reset(CPythonObjectBorrowed(ref));
     }
 };

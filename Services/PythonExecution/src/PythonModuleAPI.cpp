@@ -37,7 +37,7 @@ void PythonModuleAPI::setEntryPoint(const std::string& _moduleName, const std::s
 std::string PythonModuleAPI::getModuleEntryPoint(const std::string& _moduleName) const
 {
 
-	CPythonObjectBorrowed pyhtonModule(PyImport_ImportModule(_moduleName.c_str()));
+	CPythonObjectNew pyhtonModule(PyImport_ImportModule(_moduleName.c_str()));
 	if (pyhtonModule == nullptr)
 	{
 		const std::string entityName =	PythonLoadedModules::instance().getEntityName(_moduleName);
@@ -68,7 +68,7 @@ std::string PythonModuleAPI::getModuleEntryPoint(CPythonObject& _module) const
 {
 	CPythonObjectBorrowed globalDictionary = PyModule_GetDict(_module);
 	PythonObjectBuilder pythonObjectBuilder;
-	CPythonObjectBorrowed allGlobalDictItems = pythonObjectBuilder.getDictItem(globalDictionary);
+	CPythonObjectNew allGlobalDictItems = pythonObjectBuilder.getDictItem(globalDictionary);
 
 	bool firstOfFunctionNames = false;
 	std::string entryPointName = "";
@@ -108,7 +108,7 @@ bool PythonModuleAPI::hasScriptHasEntryPoint(const CPythonObject& _module, const
 {
 	CPythonObjectBorrowed globalDictionary = PyModule_GetDict(_module);
 	PythonObjectBuilder pythonObjectBuilder;
-	CPythonObjectBorrowed allGlobalDictItems = pythonObjectBuilder.getDictItem(globalDictionary);
+	CPythonObjectNew allGlobalDictItems = pythonObjectBuilder.getDictItem(globalDictionary);
 
 	bool foundEntryPoint = false;
 	std::string entryPointName = m_defaultEntryPoint;

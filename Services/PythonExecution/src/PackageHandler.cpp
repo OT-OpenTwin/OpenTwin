@@ -432,8 +432,12 @@ void PackageHandler::installPackage(const std::string& _packageName)
             std::string message = "Failed to pip install package";
             PyObject* exc, * val, * tb;
             PyErr_Fetch(&exc, &val, &tb);
+            PyErr_NormalizeException(&exc, &val, &tb);
+            CPythonObjectNew exceptionType(exc);
+            CPythonObjectNew exceptionValue(val);
+            CPythonObjectNew traceback(tb);
 
-            CPythonObjectNew code = PyObject_GetAttrString(val, "code");
+            CPythonObjectNew code = val ? PyObject_GetAttrString(exceptionValue, "code") : nullptr;
             long exit_code = 0;
             if (code && code != Py_None) 
             {
@@ -460,7 +464,11 @@ void PackageHandler::installPackage(const std::string& _packageName)
 void PackageHandler::dropImportCache()
 {
     CPythonObjectNew importlib = PyImport_ImportModule("importlib");
-    PyObject_CallMethod(importlib, "invalidate_caches", nullptr);
+    if (!importlib)
+        throw PythonException();
+    CPythonObjectNew result(PyObject_CallMethod(importlib, "invalidate_caches", nullptr));
+    if (!result)
+        throw PythonException();
 }
 
 EntityPythonManifest* PackageHandler::loadManifestEntity(ot::UID _manifestUID)

@@ -18,8 +18,9 @@
 // @otlicense-end
 
 #include "FixturePropertyPythonObjectInterface.h"
+#include "FixturePythonWrapper.h"
 
 FixturePropertyPythonObjectInterface::FixturePropertyPythonObjectInterface()
 {
-	_wrapper.initializePythonInterpreter();
+	getTestPythonWrapper();
 }

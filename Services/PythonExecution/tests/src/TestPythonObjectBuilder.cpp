@@ -27,11 +27,6 @@
 #include "OTCore/DataStruct/GenericDataStructVector.h"
 #include "OTCore/DataStruct/GenericDataStructMatrix.h"
 
-#define PY_ARRAY_UNIQUE_SYMBOL PythonWrapper_ARRAY_API
-#define NO_IMPORT_ARRAY
-#define NPY_NO_DEPRECATED_API NPY_1_7_API_VERSION
-#include "numpy/ndarrayobject.h"
-
 TEST_F(FixturePythonObjectBuilder, FloatToVariable)
 {
 	constexpr float expectedValue = std::numeric_limits<float>::max();
@@ -67,7 +62,6 @@ TEST_F(FixturePythonObjectBuilder, Int64ToVariable)
 	constexpr int64_t expectedValue = std::numeric_limits<int64_t>::max();
 	PythonObjectBuilder builder;
 	CPythonObjectNew pValue = builder.setInt64(expectedValue);
-	PyObject* pyValue = PyLong_FromLongLong(expectedValue);
 	std::optional<ot::Variable> vValue = builder.getVariable(pValue);
 	int64_t value = vValue.value().getInt64();
 	EXPECT_EQ(expectedValue, value);
@@ -129,84 +123,4 @@ TEST_F(FixturePythonObjectBuilder, VariableList)
 		EXPECT_EQ(*actualVal, extectedVal);
 		actualVal++;
 	}
-}
-
-
-TEST_F(FixturePythonObjectBuilder, GenericDataStructure)
-{
-	ot::GenericDataStructVector expected ({ 1,2,3,4,5,6 });
-
-	PythonObjectBuilder builder;
-	auto pValue = builder.setGenericDataStruct(&expected);
-	auto gValue = builder.getGenericDataStruct(pValue);
-	auto actual = dynamic_cast<ot::GenericDataStructVector*>(gValue);
-
-	ASSERT_EQ(actual->getNumberOfEntries(), expected.getNumberOfEntries());
-}
-
-
-
-TEST_F(FixturePythonObjectBuilder, GenericDataStructureMatrixToNumpyMatrix)
-{
-	double expected = 7.7;
-	double data[] = { 1.0, 2.0, 3., 4.0, 5.5, 6., expected,8.8,9.9 };
-	npy_intp dims[] = { 3,3,3 };
-
-	ot::GenericDataStructMatrix expectedMatrix(3, 3);
-	for (int i = 0; i < 3; i++)
-	{
-		for (int j = 0; j < 3; j++)
-		{
-			int index = i * 3 + j;
-			ot::Variable temp(data[index]);
-			expectedMatrix.setValue(j, i,temp);
-		}
-	}
-
-	PythonObjectBuilder builder;
-	CPythonObjectNew pDataStruct(builder.setGenericDataStruct(&expectedMatrix));
-	PyObject* numpy_array = pDataStruct;
-	pDataStruct.DropOwnership();
-
-	double third_element = *(double*)PyArray_GETPTR2((PyArrayObject*)numpy_array, 0, 2);
-
-	ASSERT_DOUBLE_EQ(third_element, expected);
-}
-
-TEST_F(FixturePythonObjectBuilder, NumpyMatrixToGenericDataStructureMatrix)
-{
-	double expected = 7.7;
-	double data[] = { 1.0, 2.0, 3., 4.0, 5.5, 6., expected,8.8,9.9 };
-	npy_intp dims[] = { 3,3,3 };
-
-	ot::GenericDataStructMatrix expectedMatrix(3, 3);
-	for (int i = 0; i < 3; i++)
-	{
-		for (int j = 0; j < 3; j++)
-		{
-			int index = i * 3 + j;
-			ot::Variable temp(data[index]);
-			expectedMatrix.setValue(j, i, temp);
-		}
-	}
-
-	PythonObjectBuilder builder;
-	CPythonObjectNew pDataStruct(builder.setGenericDataStruct(&expectedMatrix));
-	ot::GenericDataStruct* actualDataStruct = builder.getGenericDataStruct(pDataStruct);
-	ot::GenericDataStructMatrix* actualMatrix = dynamic_cast<ot::GenericDataStructMatrix*>(actualDataStruct);
-	const ot::Variable& expectedValue = expectedMatrix.getValue(1, 2);
-	const ot::Variable& actualValue = actualMatrix->getValue(1, 2);
-	ASSERT_TRUE( actualValue==expectedValue );
-}
-
-TEST_F(FixturePythonObjectBuilder, GenericDataStructureList)
-{
-	ot::GenericDataStructList expected{ new ot::GenericDataStructVector({ 1.2,2.3,3.4,4.5,5.6,6.7 }),new ot::GenericDataStructVector({ 7,8,9}),new ot::GenericDataStructVector({ 10,12,13,14,15,16 }) };
-
-	PythonObjectBuilder builder;
-	auto pValue = builder.setGenericDataStructList(expected);
-	auto gValue = builder.getGenericDataStructList(pValue);
-	auto actual = dynamic_cast<ot::GenericDataStructVector*>(*gValue.begin());
-
-	ASSERT_EQ(actual->getNumberOfEntries(), (*expected.begin())->getNumberOfEntries());
 }

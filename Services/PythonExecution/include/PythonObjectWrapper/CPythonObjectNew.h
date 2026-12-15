@@ -30,12 +30,7 @@ public:
     using CPythonObject::reset;
     void reset(PyObject* ref)
     {
-        if (_ref != nullptr)
-        {
-            Py_XDECREF(_ref);
-            _ref = nullptr;
-        }
-        _ref = ref;
+        CPythonObject::reset(CPythonObjectNew(ref));
     }
 
 

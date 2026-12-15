@@ -39,10 +39,9 @@ PythonObjectBuilder::PythonObjectBuilder()
 
 void PythonObjectBuilder::StartTupleAssemply(int size)
 {
-	if (size != 0)
-	{
-		_assembly = (PyTuple_New(size));
-	}
+	_assembly.reset(size != 0 ? PyTuple_New(size) : nullptr);
+	if (size != 0 && !_assembly)
+		throw PythonException();
 	_assemblySize = size;
 	_currentSize = 0;
 }
@@ -51,9 +50,8 @@ void PythonObjectBuilder::operator<<(CPythonObject* newEntry)
 {
 	if (_currentSize < _assemblySize)
 	{
-		int success = PyTuple_SetItem(_assembly,_currentSize,*newEntry);
-		assert(success == 0);
-		newEntry->DropOwnership();
+		if (!*newEntry || PyTuple_SetItem(_assembly, _currentSize, newEntry->release()) < 0)
+			throw PythonException();
 		_currentSize++;
 	}
 	else
@@ -64,9 +62,7 @@ void PythonObjectBuilder::operator<<(CPythonObject* newEntry)
 
 CPythonObjectNew PythonObjectBuilder::getAssembledTuple()
 {
-	CPythonObjectNew returnValue(_assembly);
-	_assembly = nullptr;
-	return returnValue;
+	return CPythonObjectNew(_assembly.release());
 }
 
 
@@ -90,11 +86,14 @@ double PythonObjectBuilder::getDoubleValue(const CPythonObject& pValue, const st
 
 std::string PythonObjectBuilder::getStringValue(const CPythonObject& pValue, const std::string& varName)
 {
-	if (PyUnicode_Check(pValue) != 1)
+	if (!pValue || PyUnicode_Check(pValue) != 1)
 	{
 		throw std::exception(("The variable " + varName + " is not of the requested type.").c_str());
 	}
-	return std::string(PyUnicode_AsUTF8(pValue));
+	const char* value = PyUnicode_AsUTF8(pValue);
+	if (!value)
+		throw PythonException();
+	return value;
 }
 
 bool PythonObjectBuilder::getBoolValue(const CPythonObject& pValue, const std::string& varName)
@@ -157,13 +156,13 @@ bool PythonObjectBuilder::getBoolValueFromTuple(const CPythonObject& pValue, int
 	return getBoolValue(tupleEntity, varName);
 }
 
-CPythonObjectBorrowed PythonObjectBuilder::getDictItem(const CPythonObject& pValue)
+CPythonObjectNew PythonObjectBuilder::getDictItem(const CPythonObject& pValue)
 {
 	if (!PyDict_Check(pValue))
 	{
 		throw std::exception("PythonObjectBuilder received invalid type. Expected type: PyDict.");
 	}
-	return CPythonObjectBorrowed(PyDict_Items(pValue));
+	return CPythonObjectNew(PyDict_Items(pValue));
 }
 
 
@@ -353,17 +352,17 @@ CPythonObjectNew PythonObjectBuilder::setBool(const bool value)
 CPythonObjectNew PythonObjectBuilder::setStringList(const std::list<std::string>& _values)
 {
 	uint64_t assemblySize = _values.size();
-	PyObject* assembly = PyList_New(assemblySize);
+	CPythonObjectNew assembly(PyList_New(assemblySize));
+	if (!assembly) return nullptr;
 	uint64_t counter = 0;
 	for (const std::string& value : _values)
 	{
 		CPythonObjectNew pValue = setString(value);
-		int success = PyList_SetItem(assembly, counter, pValue);
-		assert(success == 0);
-		pValue.DropOwnership();
+		if (!pValue || PyList_SetItem(assembly, counter, pValue.release()) < 0)
+			return nullptr;
 		counter++;
 	}
-	return CPythonObjectNew(assembly);
+	return assembly;
 }
 
 
@@ -371,18 +370,18 @@ CPythonObjectNew PythonObjectBuilder::setStringList(const std::list<std::string>
 CPythonObjectNew PythonObjectBuilder::setVariableTuple(const std::list<ot::Variable>& values)
 {
 	uint64_t assemblySize = values.size();
-	PyObject* assembly = PyTuple_New(assemblySize);
+	CPythonObjectNew assembly(PyTuple_New(assemblySize));
+	if (!assembly) return nullptr;
 	uint64_t counter = 0;
 	for (const ot::Variable& value : values)
 	{
 
 		CPythonObjectNew pValue = setVariable(value);
-		int success = PyTuple_SetItem(assembly, counter, pValue);
-		assert(success == 0);
-		pValue.DropOwnership();
+		if (!pValue || PyTuple_SetItem(assembly, counter, pValue.release()) < 0)
+			return nullptr;
 		counter++;
 	}
-	return CPythonObjectNew(assembly);
+	return assembly;
 }
 
 
@@ -390,35 +389,35 @@ CPythonObjectNew PythonObjectBuilder::setVariableTuple(const std::list<ot::Varia
 CPythonObjectNew PythonObjectBuilder::setVariableList(const std::list<ot::Variable>& values)
 {
 	uint64_t assemblySize =values.size();
-	PyObject* assembly = PyList_New(assemblySize);
+	CPythonObjectNew assembly(PyList_New(assemblySize));
+	if (!assembly) return nullptr;
 	uint64_t counter = 0;
 	for (const ot::Variable& value : values)
 	{
 		
 		CPythonObjectNew pValue = setVariable(value);
-		int success = PyList_SetItem(assembly, counter, pValue);
-		assert(success == 0);
-		pValue.DropOwnership();
+		if (!pValue || PyList_SetItem(assembly, counter, pValue.release()) < 0)
+			return nullptr;
 		counter++;
 	}
-	return CPythonObjectNew(assembly);
+	return assembly;
 }
 
 CPythonObjectNew PythonObjectBuilder::setVariableList(const std::vector<ot::Variable>& values)
 {
 	uint64_t assemblySize = values.size();
-	PyObject* assembly = PyList_New(assemblySize);
+	CPythonObjectNew assembly(PyList_New(assemblySize));
+	if (!assembly) return nullptr;
 	uint64_t counter = 0;
 	for (const ot::Variable& value : values)
 	{
 		CPythonObjectNew pValue = setVariable(value);
-		int success = PyList_SetItem(assembly, counter, pValue);
-		assert(success == 0);
-		pValue.DropOwnership();
+		if (!pValue || PyList_SetItem(assembly, counter, pValue.release()) < 0)
+			return nullptr;
 		counter++;
 	}
 
-	return CPythonObjectNew(assembly);
+	return assembly;
 }
 
 CPythonObjectNew PythonObjectBuilder::setVariable(const ot::Variable& value)
@@ -458,8 +457,8 @@ CPythonObjectNew PythonObjectBuilder::setVariable(const ot::Variable& value)
 CPythonObjectNew PythonObjectBuilder::setVariableList(rapidjson::GenericArray<false, rapidjson::Value>& valueJSONArray)
 {
 	uint64_t assemblySize = valueJSONArray.Size();
-	//PyObject* assembly = PyTuple_New(assemblySize);
-	PyObject* assembly = PyList_New(assemblySize);
+	CPythonObjectNew assembly(PyList_New(assemblySize));
+	if (!assembly) return nullptr;
 	uint64_t counter = 0;
 
 	for (auto& value : valueJSONArray)
@@ -494,38 +493,34 @@ CPythonObjectNew PythonObjectBuilder::setVariableList(rapidjson::GenericArray<fa
 			throw std::exception("Type is not supported by the python service.");
 		}
 
-		int success = PyList_SetItem(assembly, counter, pValue);
-		assert(success == 0);
-		pValue.DropOwnership();
+		if (!pValue || PyList_SetItem(assembly, counter, pValue.release()) < 0)
+			return nullptr;
 		counter++;
 	}
 
-	return CPythonObjectNew(assembly);
+	return assembly;
 }
 
 
 CPythonObjectNew PythonObjectBuilder::ConvertKwargsMap(const PythonParameter& _parameter)
 {
-	PyObject* kwargs = PyDict_New();
+	CPythonObjectNew kwargs(PyDict_New());
+	if (!kwargs) return nullptr;
 	if (_parameter.getPythonParameterType() == PyhonParameterBuilderGeneric::getTypeName())
 	{
 		const std::map<std::string, std::list<ot::Variable>>& kwargsMap = PyhonParameterBuilderGeneric::extract(_parameter);
-		if (!kwargs) return nullptr;
 
 		for (const auto& [key, varList] : kwargsMap)
 		{
-			// You already have this converter — reuse it
 			CPythonObjectNew pyValue = setVariableList(varList);
 			if (!pyValue)
 			{
-				Py_DECREF(kwargs);
-				return nullptr;  // ConvertListToPyObject already set the exception
+				return nullptr;
 			}
 
 			// PyDict_SetItemString does NOT steal the reference — you own pyValue after this
 			if (PyDict_SetItemString(kwargs, key.c_str(), pyValue) < 0)
 			{
-				Py_DECREF(kwargs);
 				return nullptr;
 			}
 		}
@@ -534,18 +529,18 @@ CPythonObjectNew PythonObjectBuilder::ConvertKwargsMap(const PythonParameter& _p
 	{
 		std::list<ot::ValueComparisonDescription> comparisons =	PyhonParameterBuilderValueComparisons::extract(_parameter);
 		uint64_t assemblySize = comparisons.size();
-		PyObject* allComparisons = PyList_New(assemblySize);
+		CPythonObjectNew allComparisons(PyList_New(assemblySize));
+		if (!allComparisons) return nullptr;
 		uint64_t counter = 0;
 		for (const ot::ValueComparisonDescription& comparison : comparisons)
 		{
-			PyObject* entry =	PythonStructValueComparison_create(comparison);
-			int success = PyList_SetItem(allComparisons, counter, entry);
-			assert(success == 0);
+			CPythonObjectNew entry(PythonStructValueComparison_create(comparison));
+			if (!entry || PyList_SetItem(allComparisons, counter, entry.release()) < 0)
+				return nullptr;
 			counter++;
 		}
 		if (PyDict_SetItemString(kwargs, "comparisons", allComparisons) < 0)
 		{
-			Py_DECREF(kwargs);
 			return nullptr;
 		}
 	}
@@ -554,5 +549,5 @@ CPythonObjectNew PythonObjectBuilder::ConvertKwargsMap(const PythonParameter& _p
 		assert(false);
 	}
 
-	return CPythonObjectNew(kwargs);  // New reference — caller must Py_DECREF
+	return kwargs;
 }

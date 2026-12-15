@@ -189,19 +189,19 @@ CPythonObjectNew PythonWrapper::getFunction(const std::string& _functionName, co
 
 CPythonObjectNew PythonWrapper::getModule(const std::string& _moduleName) {
 	assert(m_interpreterSuccessfullyInitialized);
-	PythonObjectBuilder builder;
-	PyObject* module(PyImport_ImportModule(_moduleName.c_str()));
+	CPythonObjectNew module(PyImport_ImportModule(_moduleName.c_str()));
 
 	if (module == nullptr)
 	{
-		PyObject* type, * value, * traceback;
-		PyErr_Fetch(&type, &value, &traceback);
 		if (_moduleName == "__main__")
 		{
 			throw PythonException();
 		}
+		PyErr_Clear();
 		CPythonObjectBorrowed newModule(PyImport_AddModule(_moduleName.c_str()));
-		return PyImport_ImportModule(_moduleName.c_str());
+		if (!newModule)
+			throw PythonException();
+		return CPythonObjectNew(newModule.release());
 	}
 	else
 	{

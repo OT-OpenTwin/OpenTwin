@@ -93,11 +93,8 @@ TEST_F(FixturePythonAPI, CreateParameterSet_Double)
 
 TEST_F(FixturePythonAPI, ExecuteCommand)
 {
-	const std::string command = "file1 = open(r\"MyFile.txt\", \"w\")\n"
-		"file1.write(\"Hello World\")\n"
-		"file1.close()\n";
-
-	ot::ReturnMessage msg =	ExecuteCommand(command);
-	ASSERT_EQ(msg.getStatus(), ot::ReturnMessage::Ok);
-
+	SetupModule("result = 6 * 7");
+	PythonObjectBuilder builder;
+	CPythonObjectBorrowed result = _wrapper.getGlobalVariable("result", _moduleName);
+	EXPECT_EQ(builder.getInt32Value(result, "result"), 42);
 }

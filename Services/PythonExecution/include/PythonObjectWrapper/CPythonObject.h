@@ -24,7 +24,6 @@
 //! This decrements the reference count on destruction.
 class CPythonObject{
 public:
-    CPythonObject(PyObject* ref) : _ref{ ref } {}
     Py_ssize_t getRefCount() const { return _ref != nullptr ? Py_REFCNT(_ref) : 0; }
     
     CPythonObject& operator=(const CPythonObject& other) = delete;
@@ -32,8 +31,12 @@ public:
 
     CPythonObject& operator=(CPythonObject&& other) noexcept
     {
-        this->_ref = other._ref;
-        other._ref = nullptr;
+        if (this != &other)
+        {
+            PyObject* oldRef = _ref;
+            _ref = other.release();
+            Py_XDECREF(oldRef);
+        }
         return *this;
     };
 
@@ -45,21 +48,8 @@ public:
 
     void reset(CPythonObject&& other)
     {
-        if (_ref != nullptr)
-        {
-            Py_XDECREF(_ref);
-            _ref = nullptr;
-        }
-        _ref = other._ref;
-        other._ref = nullptr;
+        *this = static_cast<CPythonObject&&>(other);
     }
-
-    // Allow setting of the (optional) argument with PyArg_ParseTupleAndKeywords
-    //PyObject** operator&() {
-    //    Py_XDECREF(_ref);
-    //    _ref = nullptr;
-    //    return &_ref;
-    //}
 
     // Access the argument
     operator PyObject* () const { return _ref; }
@@ -68,10 +58,16 @@ public:
 
     void DropOwnership() { _ref = nullptr; }
 
-    void FreePythonObject() 
+    PyObject* release()
     {
-        Py_XDECREF(_ref); 
+        PyObject* ref = _ref;
         _ref = nullptr;
+        return ref;
+    }
+
+    void FreePythonObject()
+    {
+        Py_XDECREF(release());
     };
 
     ~CPythonObject()
@@ -79,5 +75,6 @@ public:
         Py_XDECREF(_ref); 
     }
 protected:
+    explicit CPythonObject(PyObject* ref) : _ref{ ref } {}
     PyObject* _ref;
 };

@@ -134,7 +134,10 @@ void PythonInterpreterAPI::execute(std::list<std::string>& _scripts, std::list<P
 			if (!args)
 				throw PythonException();
 			
-			CPythonObjectNew kwargs (parametersForScript.getAdditionalParameter().ObjectEmpty() ? nullptr : pyObBuilder.ConvertKwargsMap(parametersForScript));
+			const bool hasKwargs = !parametersForScript.getAdditionalParameter().ObjectEmpty();
+			CPythonObjectNew kwargs(hasKwargs ? pyObBuilder.ConvertKwargsMap(parametersForScript) : CPythonObjectNew(nullptr));
+			if (hasKwargs && !kwargs)
+				throw PythonException();
 
 			OT_LOG_D("Execute script " + scriptEntity.getEntityName());
 			CPythonObjectNew pReturnValue = m_wrapper.executeFunction(entryPoint, args,kwargs, moduleName);

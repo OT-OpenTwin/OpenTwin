@@ -18,14 +18,29 @@
 // @otlicense-end
 
 #include "FixturePythonWrapper.h"
-#include "CPythonObjectNew.h"
+#include "PythonObjectWrapper/CPythonObjectNew.h"
 #include "PythonObjectBuilder.h"
 #include "TestingPythonExtensions.h"
 
-FixturePythonWrapper::FixturePythonWrapper()
+PythonWrapper& getTestPythonWrapper()
 {
-	int errorCode = PyImport_AppendInittab("InitialTestModule", TestingPythonExtensions::PyInit_Testing);
-	_wrapper.initializePythonInterpreter();
+	static PythonWrapper wrapper;
+	static const bool initialized = [&]()
+	{
+		if (PyImport_AppendInittab("InitialTestModule", TestingPythonExtensions::PyInit_Testing) < 0)
+			throw std::runtime_error("Failed to register InitialTestModule.");
+		InterpreterPathSettings settings("Core");
+		wrapper.initializePythonInterpreter(settings);
+		return true;
+	}();
+	(void)initialized;
+	return wrapper;
+}
+
+FixturePythonWrapper::FixturePythonWrapper()
+	: _wrapper(getTestPythonWrapper()),
+	  _mainModuleName(std::string("WrapperTest_") + testing::UnitTest::GetInstance()->current_test_info()->name())
+{
 }
 
 void FixturePythonWrapper::ExecuteString(const std::string& command, const std::string& moduleName)
@@ -35,8 +50,9 @@ void FixturePythonWrapper::ExecuteString(const std::string& command, const std::
 
 std::string FixturePythonWrapper::ExecuteFunctionWithReturnValue(const std::string& functionName, const std::string& moduleName)
 {
-	CPythonObjectNew parameter(nullptr);
-	CPythonObjectNew returnVal = _wrapper.executeFunction(functionName, parameter, moduleName);
+	CPythonObjectNew parameter(PyTuple_New(0));
+	CPythonObjectNew kwargs(nullptr);
+	CPythonObjectNew returnVal = _wrapper.executeFunction(functionName, parameter, kwargs, moduleName);
 	PythonObjectBuilder pyObBuilder;
 	return pyObBuilder.getStringValue(returnVal, "return Value");
 }
@@ -49,7 +65,8 @@ int FixturePythonWrapper::ExecuteFunctionWithParameter(const std::string& functi
 	pyObBuilder << &value;
 	CPythonObjectNew pythonParameter = pyObBuilder.getAssembledTuple();
 
-	CPythonObjectNew returnVal = _wrapper.executeFunction(functionName, pythonParameter, moduleName);
+	CPythonObjectNew kwargs(nullptr);
+	CPythonObjectNew returnVal = _wrapper.executeFunction(functionName, pythonParameter, kwargs, moduleName);
 	return pyObBuilder.getInt32Value(returnVal, "return Value");
 }
 
@@ -66,7 +83,8 @@ int FixturePythonWrapper::ExecuteFunctionWithMultipleParameter(const std::string
 
 	CPythonObjectNew pythonParameter = pyObBuilder.getAssembledTuple();
 	
-	CPythonObjectNew returnVal = _wrapper.executeFunction(functionName, pythonParameter, moduleName);
+	CPythonObjectNew kwargs(nullptr);
+	CPythonObjectNew returnVal = _wrapper.executeFunction(functionName, pythonParameter, kwargs, moduleName);
 	return pyObBuilder.getInt32Value(returnVal, "return Value");
 }
 
@@ -76,21 +94,4 @@ int32_t FixturePythonWrapper::getGlobalVariable(const std::string& varName, cons
 	PythonObjectBuilder pyObBuilder;
 	CPythonObjectBorrowed variable = _wrapper.getGlobalVariable(varName, moduleName);
 	return pyObBuilder.getInt32Value(variable, varName);
-}
-
-std::list<std::string> FixturePythonWrapper::GetPathVariable(const std::string& moduleName)
-{
-	PythonObjectBuilder pyObBuilder;
-	CPythonObjectBorrowed variable = _wrapper.getGlobalVariable("path", moduleName);
-	return pyObBuilder.getStringList(variable, "path");
-}
-
-void FixturePythonWrapper::AddNumpyToPath()
-{
-	_wrapper.addToSysPath("C:\\ThirdParty\\Python\\Python310\\Lib\\site-packages");
-}
-
-void FixturePythonWrapper::ResetPythonPath()
-{
-	_wrapper.resetSysPath();
 }

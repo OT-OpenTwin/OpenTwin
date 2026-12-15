@@ -174,8 +174,7 @@ PyObject* PythonExtensions::OT_GetFolderEntities(PyObject* _self, PyObject* _arg
         std::list<std::string> folderItems = ot::ModelServiceAPI::getListOfFolderItems(absoluteEntityName, recursive);
         PythonObjectBuilder builder;
         CPythonObjectNew list = builder.setStringList(folderItems);
-        Py_INCREF(list);
-        return list;
+        return list.release();
     }
     catch (std::exception& _e)
     {
@@ -461,21 +460,16 @@ PyObject *PythonExtensions::OT_GetDatasetInfosForPort(PyObject *_self, PyObject 
 		throw PythonException("Port " + portName + " does not exist or has no metadata.");
 	}
 
-	PyObject *list = PyList_New(0);
+	CPythonObjectNew list(PyList_New(0));
 	if (!list)
 		return nullptr;
 	for (const auto &info : datasetInfoDatas)
 	{
-		PyObject *item = PythonStructDatasetInfo_create(info);
+		CPythonObjectNew item(PythonStructDatasetInfo_create(info));
 		if (!item || PyList_Append(list, item) < 0)
-		{
-			Py_XDECREF(item);
-			Py_DECREF(list);
 			return nullptr;
-		}
-		Py_DECREF(item);
 	}
-	return list;
+	return list.release();
 }
 
 namespace

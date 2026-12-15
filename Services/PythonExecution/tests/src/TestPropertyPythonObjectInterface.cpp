@@ -22,7 +22,7 @@
 #include "FixturePropertyPythonObjectInterface.h"
 #include "PropertyPythonObjectConverter.h"
 #include "PythonObjectBuilder.h"
-#include "EntityProperties.h"
+#include "OTModelEntities/Properties/EntityProperties.h"
 TEST_F(FixturePropertyPythonObjectInterface, PropertyDoubleValueType)
 {
 	const double expectedValue = 13.;
@@ -172,10 +172,10 @@ TEST_F(FixturePropertyPythonObjectInterface, PropertySelectionValueType)
 {
 	const std::string expectedValue = "Cheese";
 
-	std::unique_ptr<EntityPropertiesSelection> property(new EntityPropertiesSelection());
-	EntityProperties* properties = new EntityProperties();
-	property->createProperty("", "", {expectedValue}, expectedValue, "",*properties);
-	PropertyPythonObjectConverter interface(property.get());
+	EntityProperties properties;
+	EntityPropertiesSelection* property = EntityPropertiesSelection::createProperty("", "test", {expectedValue}, expectedValue, "", properties);
+	ASSERT_NE(property, nullptr);
+	PropertyPythonObjectConverter interface(property);
 	CPythonObjectNew value = interface.GetValue();
 
 	EXPECT_EQ(PyUnicode_Check(value), 1);
@@ -185,11 +185,10 @@ TEST_F(FixturePropertyPythonObjectInterface, PropertySelectionGetValue)
 {
 	const std::string expectedValue = "Cheese";
 
-	std::unique_ptr<EntityPropertiesSelection> handle(new EntityPropertiesSelection());
-	EntityProperties* properties = new EntityProperties();
-	handle->createProperty("", "test", { expectedValue }, expectedValue, "", *properties);
-	std::unique_ptr <EntityPropertiesBase> property(properties->getProperty("test"));
-	PropertyPythonObjectConverter interface(property.get());
+	EntityProperties properties;
+	EntityPropertiesSelection* property = EntityPropertiesSelection::createProperty("", "test", {expectedValue}, expectedValue, "", properties);
+	ASSERT_NE(property, nullptr);
+	PropertyPythonObjectConverter interface(property);
 	CPythonObjectNew value = interface.GetValue();
 	PythonObjectBuilder pyObBuilder;
 	EXPECT_EQ(pyObBuilder.getStringValue(value, ""), expectedValue);
@@ -199,11 +198,10 @@ TEST_F(FixturePropertyPythonObjectInterface, PropertySelectionSetValue)
 {
 	const std::string expectedValue = "Cheese";
 
-	std::unique_ptr<EntityPropertiesSelection> handle(new EntityPropertiesSelection());
-	EntityProperties* properties = new EntityProperties();
-	handle->createProperty("", "test", { expectedValue, "Bread"}, "Bread", "", *properties);
-	std::unique_ptr<EntityPropertiesSelection> property(dynamic_cast<EntityPropertiesSelection*>(properties->getProperty("test")));
-	PropertyPythonObjectConverter interface(property.get());
+	EntityProperties properties;
+	EntityPropertiesSelection* property = EntityPropertiesSelection::createProperty("", "test", {expectedValue, "Bread"}, "Bread", "", properties);
+	ASSERT_NE(property, nullptr);
+	PropertyPythonObjectConverter interface(property);
 	PythonObjectBuilder pyObBuilder;
 	CPythonObjectNew pvalue(pyObBuilder.setString(expectedValue));
 	interface.SetValue(pvalue);
@@ -248,5 +246,5 @@ TEST_F(FixturePropertyPythonObjectInterface, PropertyEntityListSetValue_NotSuppo
 	PropertyPythonObjectConverter interface(property.get());
 	PythonObjectBuilder pyObBuilder;
 	CPythonObjectNew pvalue(pyObBuilder.setString(expectedValue));
-	EXPECT_ANY_THROW(interface.SetValue(pvalue));
+	EXPECT_THROW(interface.SetValue(pvalue), std::exception);
 }
