@@ -37,12 +37,15 @@ public:
 	void createProperties(std::string& _meshFolderName, ot::UID& _meshFolderID, std::string& _meshName, ot::UID& _meshID);
 
 	virtual bool updateFromProperties(void) override;
+	bool useCartesianMeshFill();
 
 	virtual void fillContextMenu(const ot::MenuRequestData* _requestData, ot::MenuCfg& _menuCfg) override;
 
 protected:
+	void readSpecificDataFromDataBase(const bsoncxx::document::view& docView, std::map<ot::UID, EntityBase*>& entityMap) override;
 	virtual int getSchemaVersion(void) override { return 1; };
 
 private:
+	void createDiscretizationProperty(const std::string& defaultValue);
 };
 

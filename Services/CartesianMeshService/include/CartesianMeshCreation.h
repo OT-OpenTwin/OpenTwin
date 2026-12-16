@@ -238,6 +238,7 @@ public:
 	void updateMesh(Application *app, EntityBase *meshEntity, EntityUnits* entityUnits);
 
 private:
+	friend class CartesianMeshFillTest;
 	Application *getApplication(void) { return application; }
 	void setApplication(Application *app) { application = app; }
 	EntityMeshCartesian *getEntityMesh(void) { return entityMesh; }
@@ -252,9 +253,9 @@ private:
 	void fillSingleShape(EntityGeometry *shape, std::vector<EntityGeometry *> &meshFill, std::vector<char> &shapeFill, EntityMeshCartesianData *meshData, 
 						 std::map<EntityGeometry*, double> &shapePriorities, std::map<std::pair<EntityGeometry*, EntityGeometry*>, bool> &overlappingShapes,
 						 std::vector<CartesianMeshFillFront> &fillFrontElements, std::vector<std::map<EntityGeometry*, std::list<Geometry::Triangle*>>> *triangleInCellInformation);
-	void extractInterfaces(std::vector<EntityGeometry *> meshFill, EntityMeshCartesianData *meshData,
+	void extractInterfaces(const std::vector<EntityGeometry *>& meshFill, EntityMeshCartesianData *meshData,
 						   std::map<std::pair<EntityGeometry*, EntityGeometry*>, CartesianMeshBoundaryFacets *> &boundaryFacets);
-	void extractInterfacesW(std::vector<EntityGeometry *> meshFill, std::map<std::pair<EntityGeometry*, EntityGeometry*>, CartesianMeshBoundaryFacets *> &boundaryFacets,
+	void extractInterfacesW(const std::vector<EntityGeometry *>& meshFill, std::map<std::pair<EntityGeometry*, EntityGeometry*>, CartesianMeshBoundaryFacets *> &boundaryFacets,
 							size_t nu, size_t nv, size_t nw, size_t mu, size_t mv, size_t mw, int dirW);
 	void addBoundaryFacet(int direction, size_t facetIndex, EntityGeometry *from, EntityGeometry *to, std::map<std::pair<EntityGeometry*, EntityGeometry*>, CartesianMeshBoundaryFacets *> &boundaryFacets);
 	void storeBoundaryFaces(std::map<std::pair<EntityGeometry*, EntityGeometry*>, CartesianMeshBoundaryFacets *> &boundaryFacets);

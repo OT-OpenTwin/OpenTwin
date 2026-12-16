@@ -36,6 +36,8 @@ void EntitySolverOpenEMS::createProperties(std::string& _meshFolderName, ot::UID
 {
 	getProperties().createProperty(new EntityPropertiesEntityList("Mesh", _meshFolderName, _meshFolderID, _meshName, _meshID), "General");
 
+	createDiscretizationProperty("Cartesian MeshFill");
+
 	// Boundary conditions value list
 	std::list<std::string> boundaryValues{ "PEC", "PMC", "MUR", "PML_8" };
 
@@ -70,6 +72,29 @@ void EntitySolverOpenEMS::createProperties(std::string& _meshFolderName, ot::UID
 	updateFromProperties();
 
 	getProperties().forceResetUpdateForAllProperties();
+}
+
+void EntitySolverOpenEMS::createDiscretizationProperty(const std::string& defaultValue)
+{
+	EntityPropertiesSelection::createProperty("General", "Material Discretization", { "Geometry (STL)", "Cartesian MeshFill" },
+		defaultValue, "OpenEMSSolver", getProperties())->setToolTip(
+			"Use the original geometry or the non-conformal Cartesian mesh with HDF5 materials and PEC surfaces.");
+}
+
+void EntitySolverOpenEMS::readSpecificDataFromDataBase(const bsoncxx::document::view& docView, std::map<ot::UID, EntityBase*>& entityMap)
+{
+	EntitySolver::readSpecificDataFromDataBase(docView, entityMap);
+	if (!getProperties().getProperty("Material Discretization"))
+	{
+		createDiscretizationProperty("Geometry (STL)");
+		getProperties().forceResetUpdateForAllProperties();
+	}
+}
+
+bool EntitySolverOpenEMS::useCartesianMeshFill()
+{
+	auto selection = dynamic_cast<EntityPropertiesSelection*>(getProperties().getProperty("Material Discretization"));
+	return selection && selection->getValue() == "Cartesian MeshFill";
 }
 
 bool EntitySolverOpenEMS::updateFromProperties(void)

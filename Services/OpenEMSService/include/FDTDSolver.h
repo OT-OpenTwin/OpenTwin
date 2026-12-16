@@ -25,11 +25,13 @@
 #include <map>
 #include <set>
 #include <complex>
+#include <memory>
 
 class Application;
 
 class EntityBase;
 class EntityMeshCartesian;
+class EntityMeshCartesianData;
 class EntityUnits;
 class EntityFacetData;
 class ResultManager;
@@ -87,7 +89,8 @@ private:
 	bool storeSTLGeometry(EntityFacetData* facetData, const std::string& stlFileName);
 	std::map<std::string, int> createIntegerPriorities(const std::map<std::string, double>& shapeNameToPriorityMap, double tolerance = 1e-5);
 	void addBackgroundMaterial(std::stringstream& runCommand);
-	void readMeshLineInformation();
+	std::unique_ptr<EntityMeshCartesianData> readMeshLineInformation();
+	void addMeshFill(EntityMeshCartesianData& meshData, std::stringstream& runCommand);
 	void writeLinesArray(const std::string& direction, const std::vector<double>& linesArray, std::stringstream& runCommand);
 	void readExcitation();
 	void readFieldDumps();

@@ -18,6 +18,7 @@
 // @otlicense-end
 
 #include "FDTDSolver.h"
+#include "OpenEMSMeshFill.h"
 
 #include "Application.h"
 #include "ResultManager.h"
@@ -26,6 +27,8 @@
 #include "OTServiceFoundation/UiComponent.h"
 
 #include "OTModelEntities/EntitySolver.h"
+#include "OTModelEntities/EntitySolverOpenEMS.h"
+#include "OTModelEntities/EntityMeshCartesianItem.h"
 #include "OTModelEntities/EntityMeshCartesian.h"
 #include "OTModelEntities/EntityMeshCartesianData.h"
 #include "OTModelEntities/EntityUnits.h"
@@ -121,8 +124,17 @@ std::string FDTDSolver::generateRunCommand()
 	addPreparationData(runCommand);
 	addUnits(runCommand);
 	addSolverSetup(runCommand);
+	auto meshData = readMeshLineInformation();
 	addMesh(runCommand);
-	addGeometry(runCommand);
+	auto solver = dynamic_cast<EntitySolverOpenEMS*>(solverEntity);
+	if (solver && solver->useCartesianMeshFill())
+	{
+		addMeshFill(*meshData, runCommand);
+	}
+	else
+	{
+		addGeometry(runCommand);
+	}
 	addPorts(runCommand);
 	addFieldDumps(runCommand);
 	addFarfieldDumps(runCommand);
@@ -1175,13 +1187,14 @@ void FDTDSolver::checkCartesianMesh(std::stringstream& runCommand)
 
 }
 
-void FDTDSolver::readMeshLineInformation()
+std::unique_ptr<EntityMeshCartesianData> FDTDSolver::readMeshLineInformation()
 {
 	// Here we load the mesh data object and get the mesh line distribution from there
 	ot::EntityInformation meshDataInfo;
 	ot::ModelServiceAPI::getEntityInformation(meshEntity->getMeshDataStorageId(), meshDataInfo);
 
-	EntityMeshCartesianData *meshDataEntity = dynamic_cast<EntityMeshCartesianData*>(ot::EntityAPI::readEntityFromEntityIDandVersion(meshDataInfo.getEntityID(), meshDataInfo.getEntityVersion()));
+	std::unique_ptr<EntityMeshCartesianData> meshDataEntity(dynamic_cast<EntityMeshCartesianData*>(
+		ot::EntityAPI::readEntityFromEntityIDandVersion(meshDataInfo.getEntityID(), meshDataInfo.getEntityVersion())));
 	if (meshDataEntity == nullptr)
 	{
 		throw(std::string("Unable to read mesh data"));
@@ -1193,8 +1206,7 @@ void FDTDSolver::readMeshLineInformation()
 
 	minimumMeshStepWidth = meshDataEntity->getSmallestStepWidth();
 
-	delete meshDataEntity;
-	meshDataEntity = nullptr;
+	return meshDataEntity;
 }
 
 void FDTDSolver::writeLinesArray(const std::string& direction, const std::vector<double>& linesArray, std::stringstream& runCommand)
@@ -1211,8 +1223,6 @@ void FDTDSolver::writeLinesArray(const std::string& direction, const std::vector
 
 void FDTDSolver::addMesh(std::stringstream& runCommand)
 {
-	readMeshLineInformation();
-
 	runCommand << "#=================================================================================\n";
 	runCommand << "# Define mesh\n";
 	runCommand << "#=================================================================================\n";
@@ -1406,6 +1416,76 @@ void FDTDSolver::addUnits(std::stringstream& runCommand)
 	runCommand << "gunit = " << entityUnits->getScaleToSIDimension() << "\n";
 	runCommand << "funit = " << entityUnits->getScaleToSIFrequency() << "\n";
 	runCommand << "tunit = " << entityUnits->getScaleToSITime() << "\n";
+}
+
+void FDTDSolver::addMeshFill(EntityMeshCartesianData& meshData, std::stringstream& runCommand)
+{
+	auto conformal = dynamic_cast<EntityPropertiesBoolean*>(meshEntity->getProperties().getProperty("Conformal meshing"));
+	if (conformal && conformal->getValue())
+	{
+		throw std::runtime_error("Cartesian MeshFill requires a non-conformal mesh. Select Geometry (STL) for conformal meshes.");
+	}
+
+	const auto ids = ot::ModelServiceAPI::getIDsOfFolderItemsOfType(meshData.getName(), "EntityMeshCartesianItem", true);
+	std::list<ot::EntityInformation> info;
+	ot::ModelServiceAPI::getEntityInformation(ids, info);
+	if (ids.empty() || ids.size() != info.size() || !meshData.getMeshFaces())
+	{
+		throw std::runtime_error("Incomplete Cartesian mesh data. Please regenerate the mesh.");
+	}
+	DataBase::instance().prefetchDocumentsFromStorage(info);
+	std::vector<std::unique_ptr<EntityBase>> entities;
+	std::vector<EntityMeshCartesianItem*> items;
+	std::set<std::string> names;
+	for (const auto& entry : info)
+	{
+		entities.emplace_back(ot::EntityAPI::readEntityFromEntityIDandVersion(entry.getEntityID(), entry.getEntityVersion()));
+		auto item = dynamic_cast<EntityMeshCartesianItem*>(entities.back().get());
+		if (!item || item->getMaterial().empty()) throw std::runtime_error("Missing mesh material for " + entry.getEntityName());
+		items.push_back(item);
+		names.insert(item->getMaterial());
+	}
+
+	std::map<std::string, OpenEMSMeshFill::Material> byName;
+	ot::ModelServiceAPI::getEntityInformation(std::list<std::string>(names.begin(), names.end()), info);
+	DataBase::instance().prefetchDocumentsFromStorage(info);
+	for (const auto& entry : info)
+	{
+		std::unique_ptr<EntityBase> entity(ot::EntityAPI::readEntityFromEntityIDandVersion(entry.getEntityID(), entry.getEntityVersion()));
+		auto material = dynamic_cast<EntityMaterial*>(entity.get());
+		if (!material) throw std::runtime_error("Unable to read material " + entry.getEntityName());
+		auto& properties = material->getProperties();
+		auto type = dynamic_cast<EntityPropertiesSelection*>(properties.getProperty("Material type"));
+		if (!type || (type->getValue() != "PEC" && type->getValue() != "Volumetric"))
+		{
+			throw std::runtime_error("Unsupported MeshFill material: " + material->getName());
+		}
+		auto& values = byName[material->getName()];
+		values.pec = type->getValue() == "PEC";
+		if (!values.pec)
+		{
+			auto value = [&](const std::string& name, double fallback) {
+				auto property = dynamic_cast<EntityPropertiesDouble*>(properties.getProperty(name));
+				return property ? property->getValue() : fallback;
+			};
+			values.epsilon = value("Permittivity (relative)", 1.);
+			values.mu = value("Permeability (relative)", 1.);
+			values.conductivity = value("Conductivity", 0.);
+			values.density = material->getMassDensity();
+		}
+	}
+
+	// A material background is already a mesh item. Only unassigned cells are field free.
+	std::vector<OpenEMSMeshFill::Material> materials(1);
+	materials.front().pec = true;
+	for (auto item : items)
+	{
+		auto it = byName.find(item->getMaterial());
+		if (it == byName.end()) throw std::runtime_error("Unknown mesh material: " + item->getMaterial());
+		materials.push_back(it->second);
+	}
+	OpenEMSMeshFill::writeGeometry(meshData, items, materials, tempDirPath, runCommand);
+	maximumObjectPriority = 2;
 }
 
 void FDTDSolver::addGeometry(std::stringstream& runCommand)

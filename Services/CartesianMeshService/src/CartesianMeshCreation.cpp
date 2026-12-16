@@ -942,7 +942,7 @@ void CartesianMeshCreation::determineVolumeFill(std::list<EntityGeometry *> &geo
 	setProgress(100);
 }
 
-void CartesianMeshCreation::extractInterfaces(std::vector<EntityGeometry *> meshFill, EntityMeshCartesianData *meshData, std::map<std::pair<EntityGeometry*, EntityGeometry*>, CartesianMeshBoundaryFacets *> &boundaryFacets)
+void CartesianMeshCreation::extractInterfaces(const std::vector<EntityGeometry *>& meshFill, EntityMeshCartesianData *meshData, std::map<std::pair<EntityGeometry*, EntityGeometry*>, CartesianMeshBoundaryFacets *> &boundaryFacets)
 {
 	// Check for all facets with x-normal
 
@@ -959,7 +959,7 @@ void CartesianMeshCreation::extractInterfaces(std::vector<EntityGeometry *> mesh
 	extractInterfacesW(meshFill, boundaryFacets, nx, ny, nz, mx, my, mz, 2);
 }
 
-void CartesianMeshCreation::extractInterfacesW(std::vector<EntityGeometry *> meshFill, std::map<std::pair<EntityGeometry*, EntityGeometry*>, CartesianMeshBoundaryFacets *> &boundaryFacets,
+void CartesianMeshCreation::extractInterfacesW(const std::vector<EntityGeometry *>& meshFill, std::map<std::pair<EntityGeometry*, EntityGeometry*>, CartesianMeshBoundaryFacets *> &boundaryFacets,
 											   size_t nu, size_t nv, size_t nw, size_t mu, size_t mv, size_t mw, int dirW)
 {
 	// We have a local coordinate transform and extract the faces with a dirW normal
