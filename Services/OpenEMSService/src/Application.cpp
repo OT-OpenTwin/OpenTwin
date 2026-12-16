@@ -27,12 +27,10 @@
 // Open twin header
 #include "OTCore/Variable/Variable.h"
 #include "OTCore/TypeNames.h"
-#include "OTCore/ReturnMessage.h"
 #include "OTServiceFoundation/UiComponent.h"
 #include "OTServiceFoundation/ModelComponent.h"
 #include "OTModelAPI/ModelServiceAPI.h"
 #include "OTModelEntities/EntityAPI.h"
-#include "OTGui/Style/StyledTextBuilder.h"
 #include "OTModelEntities/TemplateDefaultManager.h"
 #include "OTModelEntities/DataBase.h"
 #include "OTModelEntities/EntitySolverOpenEMS.h"
@@ -48,7 +46,6 @@
 #include "OTCADEntities/EntityMicrostripPort.h"
 #include "OTCADEntities/EntityFarfieldDump.h"
 
-#include <fstream>
 #include <direct.h>
 #include <windows.h>
 #include <filesystem>
@@ -66,8 +63,7 @@ void Application::deleteInstance(void) {
 }
 
 Application::Application()
-	: ot::ApplicationBase(OT_INFO_SERVICE_TYPE_OPENEMS, OT_INFO_SERVICE_TYPE_OPENEMS, new UiNotifier(), new ModelNotifier()),
-	m_subprocessManager(nullptr)
+	: ot::ApplicationBase(OT_INFO_SERVICE_TYPE_OPENEMS, OT_INFO_SERVICE_TYPE_OPENEMS, new UiNotifier(), new ModelNotifier())
 {
 	m_addSolverButton = ot::ToolBarButtonCfg("OpenEMS", "Solver", "Create Solver", "Default/AddSolver");
 	m_addSolverButton.setButtonLockFlags(ot::LockType::ModelWrite);
@@ -113,37 +109,7 @@ Application::~Application()
 
 // Required functions
 
-void Application::run(void) {
-	if (m_subprocessManager) {
-		OT_LOG_E("Application already in run mode");
-		return;
-	}
-
-	// Create new subprocess manager
-	m_subprocessManager = new SubprocessManager(this);
-
-	DataBaseInfo info;
-	info.setSiteID(this->getSiteID());
-	info.setDataBaseUrl(DataBase::instance().getDataBaseServerURL());
-	info.setCollectionName(this->getCollectionName());
-	info.setUserName(DataBase::instance().getUserName());
-	info.setUserPassword(DataBase::instance().getUserPassword());
-
-	m_subprocessManager->setDataBaseInfo(info);
-
-	if (this->getUiComponent()) {
-		m_subprocessManager->setFrontendUrl(this->getUiComponent()->getServiceURL());
-	}
-	if (this->getModelComponent()) {
-		m_subprocessManager->setModelUrl(this->getModelComponent()->getServiceURL());
-	}
-}
-
 void Application::uiConnected(ot::components::UiComponent * _ui) {
-	if (m_subprocessManager) {
-		m_subprocessManager->setFrontendUrl(_ui->getServiceURL());
-	}
-	
 	enableMessageQueuing(OT_INFO_SERVICE_TYPE_UI, true);
 	//_ui->registerForModelEvents();
 	_ui->addMenuPage("OpenEMS");
@@ -164,45 +130,6 @@ void Application::uiConnected(ot::components::UiComponent * _ui) {
 	modelSelectionChanged();
 
 	enableMessageQueuing(OT_INFO_SERVICE_TYPE_UI, false);
-}
-
-void Application::uiDisconnected(const ot::components::UiComponent * _ui) {
-	if (m_subprocessManager) {
-		m_subprocessManager->setFrontendUrl("");
-	}
-}
-
-void Application::modelConnected(ot::components::ModelComponent * _model) {
-	if (m_subprocessManager) {
-		m_subprocessManager->setModelUrl(_model->getServiceURL());
-	}
-}
-
-void Application::modelDisconnected(const ot::components::ModelComponent * _model) {
-	if (m_subprocessManager) {
-		m_subprocessManager->setModelUrl("");
-	}
-}
-
-void Application::logFlagsChanged(const ot::LogFlags& _flags) {
-	if (!m_subprocessManager) {
-		return;
-	}
-
-	if (!m_subprocessManager->isConnected()) {
-		return;
-	}
-
-	OT_LOG_D("Updating log flags");
-
-	ot::JsonDocument doc;
-	doc.AddMember(OT_ACTION_MEMBER, ot::JsonString(OT_ACTION_CMD_SetLogFlags, doc.GetAllocator()), doc.GetAllocator());
-	ot::JsonArray flagsArr;
-	ot::addLogFlagsToJsonArray(_flags, flagsArr, doc.GetAllocator());
-	doc.AddMember(OT_ACTION_PARAM_LogFlags, flagsArr, doc.GetAllocator());
-
-	std::string response;
-	m_subprocessManager->sendRequest(doc, response);
 }
 
 // ##################################################################################################################################################################################################################
@@ -322,12 +249,6 @@ void Application::handleAddSolver()
 
 void Application::handleRunSolver()
 {
-	if (!m_subprocessManager)
-	{
-		this->getUiComponent()->displayMessage("\nERROR: Python subsystem is not initialized.\n");
-		return;
-	}
-
 	std::list<std::string> solverRunList = getSelectedOpenEMSSolvers();
 
 	if (solverRunList.empty())
@@ -680,7 +601,9 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::list<ot::E
 	}
 
 	// Start logging and solver execution
-	m_subprocessManager->startLogging();
+	SubprocessManager process(
+		[this](int progress) { this->getUiComponent()->setProgress(progress); },
+		[this](const std::string& text) { this->getUiComponent()->displayMessage(text); });
 
 	EntityPropertiesBoolean* debug = dynamic_cast<EntityPropertiesBoolean*>(solverEntity->getProperties().getProperty("Debug"));
 	assert(debug != nullptr);
@@ -690,80 +613,42 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::list<ot::E
 
 	FDTDSolver fdtdSolver(this, solverEntity, meshEntity.get(), getOpenEMSDir(), tempDirPath);
 
-	std::string returnMessage;
-	std::string solverCommand;
-
+	std::string errorMessage;
+	bool success = false;
 	this->getUiComponent()->setProgressInformation("Running FDTD Solver", false);
 
 	try
 	{
-		solverCommand = fdtdSolver.generateRunCommand();
-
-		if (debugFlag)
-		{
-			std::ofstream inputCommand(tempDirPath + "\\input.py");
-			inputCommand << solverCommand;
-			inputCommand.close();
-		}
-
-		m_subprocessManager->setEnergyStopLevel(fdtdSolver.getEnergyStopLevel());
-
-		ot::JsonDocument doc;
-		doc.AddMember(OT_ACTION_MEMBER, ot::JsonString(OT_ACTION_CMD_PYTHON_EXECUTE_Command, doc.GetAllocator()), doc.GetAllocator());
-		doc.AddMember(OT_ACTION_CMD_PYTHON_Command, ot::JsonString(solverCommand, doc.GetAllocator()), doc.GetAllocator());
-
-		if (!m_subprocessManager->sendRequest(doc, returnMessage)) {
-			returnMessage = ot::ReturnMessage(ot::ReturnMessage::Failed, "Failed to execute OpenEMS script").toJson();
-		}
+		const std::string script = fdtdSolver.generateRunCommand();
+		process.execute(getOpenEMSDir(), tempDirPath, script, fdtdSolver.getEnergyStopLevel());
+		success = true;
 	}
-	catch (std::string& error)
+	catch (const std::string& error)
 	{
-		returnMessage = ot::ReturnMessage(ot::ReturnMessage::Failed, error).toJson();
+		errorMessage = error;
+	}
+	catch (const std::exception& error)
+	{
+		errorMessage = error.what();
 	}
 	catch (...)
 	{
-		returnMessage = ot::ReturnMessage(ot::ReturnMessage::Failed, "Unknown error").toJson();
+		errorMessage = "Unknown error";
 	}
 
 	this->getUiComponent()->setProgress(100);
 	this->getUiComponent()->closeProgressInformation();
 
-	ot::ReturnMessage returnValue = ot::ReturnMessage::fromJson(returnMessage);
-	
-	bool success = true;
+	const std::string message = success ? "\nOpenEMS solver successfully completed.\n" :
+		"\nERROR: OpenEMS solver failed (" + errorMessage + ")\n";
+	this->getUiComponent()->displayMessage(message);
+	const std::string logFileText = process.getLogText() + message;
 
-	if (returnValue.getStatus() == ot::ReturnMessage::Ok)
-	{
-		std::string message = "\nOpenEMS solver successfully completed.\n";
-		m_subprocessManager->addLogText(message, true);
-	}
-	else if (returnValue.getStatus() == ot::ReturnMessage::Failed)
-	{
-		ot::StyledTextBuilder message;
-		message << "\n[" << ot::StyledText::Error << ot::StyledText::Bold << "ERROR" << ot::StyledText::ClearStyle << "] " << "OpenEMS solver failed : (" << returnValue.getWhat() << ")\n";
-
-		m_subprocessManager->addLogText("ERROR: OpenEMS solver failed (" + returnValue.getWhat() + ")\n", true);
-		success = false;
-	}
-	else
-	{
-		std::string message = "ERROR: Unknown return status: " + returnValue.getStatusString() + "\n";
-		m_subprocessManager->addLogText(message, true);
-		success = false;
-	}
-
-	std::string logFileText;
-	m_subprocessManager->endLogging(logFileText);
-	 
 	// Convert and store the results
 	if (success)
 	{
 		fdtdSolver.convertAndStoreResults(logFileText);
 	}
-
-	// Stop the python subprocess to ensure that all file handles are closed
-
-	m_subprocessManager->shutdownSubprocess();
 
 	// Remove the temp dir if requested
 	if (debugFlag)

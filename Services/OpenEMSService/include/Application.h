@@ -26,7 +26,6 @@
 // std header
 #include <string>
 
-class SubprocessManager;
 class EntityMeshCartesian;
 
 class Application : public ot::ApplicationBase, public ot::ButtonHandler {
@@ -54,22 +53,8 @@ public:
 
 	// Required functions
 
-	//! @brief Will be called when the service was successfully started, the hppt and/or websocket connection is established and the service may start its work
-	virtual void run(void) override;
-
 	//! @brief Will be called when a UI connected to the session and is ready to work
 	virtual void uiConnected(ot::components::UiComponent * _ui) override;
-
-	//! @brief Will be called when a UI disconnected from the session (is already closed)
-	virtual void uiDisconnected(const ot::components::UiComponent * _ui) override;
-
-	//! @brief Will be called when a model service connected to the session and is ready to work
-	virtual void modelConnected(ot::components::ModelComponent * _model) override;
-
-	//! @brief Will be called when a mode service disconnected from the session (is already closed)
-	virtual void modelDisconnected(const ot::components::ModelComponent * _model) override;
-
-	virtual void logFlagsChanged(const ot::LogFlags& _flags) override;
 
 	virtual void modelSelectionChanged() override;
 
@@ -94,7 +79,6 @@ private:
 	std::string getOpenEMSDir();
 	std::list<std::string> getSelectedOpenEMSSolvers();
 
-	SubprocessManager*	 m_subprocessManager;
 	ot::ToolBarButtonCfg m_addSolverButton;
 	ot::ToolBarButtonCfg m_runSolverButton;
 	ot::ToolBarButtonCfg m_addLumpedPortButton;

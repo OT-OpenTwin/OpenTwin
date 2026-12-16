@@ -1,0 +1,83 @@
+// @otlicense
+// File: test.cpp
+//
+// License:
+// Copyright 2025 by OpenTwin
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// @otlicense-end
+
+#include "gtest/gtest.h"
+#include "SubprocessManager.h"
+
+#include <QTemporaryDir>
+#include <QDir>
+
+TEST(OpenEMSProcess, RunPrivateInterpreter)
+{
+	QTemporaryDir workDir(QDir::tempPath() + "/OpenEMS test XXXXXX");
+	ASSERT_TRUE(workDir.isValid());
+	const std::string solverDir = qEnvironmentVariable("OPENTWIN_DEV_ROOT").toStdString() + "/Deployment/openEMSSolver";
+	int progress = 0;
+	std::string output;
+	SubprocessManager process(
+		[&](int value) { progress = value; },
+		[&](const std::string& text) { output += text; });
+	const std::string script = R"PY(
+import os, sys, pathlib, numpy, h5py, CSXCAD, openEMS
+if sys.platform == 'win32':
+    import ctypes, subprocess
+    kernel32 = ctypes.windll.kernel32
+    kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel32.GetPriorityClass.argtypes = [ctypes.c_void_p]
+    priority = kernel32.GetPriorityClass(kernel32.GetCurrentProcess())
+    assert priority == subprocess.ABOVE_NORMAL_PRIORITY_CLASS, hex(priority)
+runtime = pathlib.Path(os.environ["OPENEMS_INSTALL_PATH"]) / "runtime"
+for module in (numpy, h5py, CSXCAD, openEMS):
+    assert pathlib.Path(module.__file__).is_relative_to(runtime)
+print("Energy: 0.01 (-20 dB)")
+print("stderr captured", file=sys.stderr)
+fdtd = openEMS.openEMS(NrTS=100)
+fdtd.SetGaussExcite(1e9, 5e8)
+fdtd.SetBoundaryCond(['PEC'] * 6)
+csx = CSXCAD.ContinuousStructure()
+fdtd.SetCSX(csx)
+grid = csx.GetGrid()
+grid.SetDeltaUnit(0.001)
+for axis in 'xyz':
+    grid.AddLine(axis, numpy.arange(-10, 11, dtype=float))
+fdtd.AddLumpedPort(1, 50, [0,0,-1], [0,0,1], 'z', 1)
+output = pathlib.Path.cwd().resolve() / 'run'
+fdtd.Run(str(output), cleanup=False, verbose=0)
+for name in ('port_ut_1', 'port_it_1'):
+    samples = numpy.loadtxt(output / name, comments='%')
+    assert samples.size and numpy.isfinite(samples).all()
+)PY";
+	try
+	{
+		process.execute(solverDir, workDir.path().toStdString(), script, 1.e-4);
+	}
+	catch (const std::exception& error)
+	{
+		FAIL() << error.what() << "\n" << process.getLogText();
+	}
+	EXPECT_GE(progress, 50);
+	EXPECT_EQ(output, process.getLogText());
+	EXPECT_NE(output.find("Energy: 0.01"), std::string::npos);
+	EXPECT_NE(process.getLogText().find("stderr captured"), std::string::npos);
+
+	output.clear();
+	EXPECT_THROW(process.execute(solverDir, workDir.path().toStdString(), "raise ValueError('test error')", 1.e-4), std::runtime_error);
+	EXPECT_EQ(output, process.getLogText());
+	EXPECT_NE(process.getLogText().find("ValueError: test error"), std::string::npos);
+}

@@ -363,7 +363,6 @@ def create_deployment(plan) -> None:
 
     # Python environments
     # plan.tree(r"%OT_PYTHON_ROOT%\Environments\PyritEnvironment\*.*", r"%OT_DEPLOYMENT_DIR%\PythonEnvironments\PyritEnvironment")
-    plan.tree(r"%OT_PYTHON_ROOT%\Environments\OpenEMSEnvironment\*.*", r"%OT_DEPLOYMENT_DIR%\PythonEnvironments\OpenEMSEnvironment")
     plan.tree(r"%OT_PYTHON_ROOT%\Environments\PythonBuildTools\*.*", r"%OT_DEPLOYMENT_DIR%\PythonEnvironments\PythonBuildTools")
     plan.tree(r"%OT_PYTHON_ROOT%\Environments\CoreEnvironment\Lib\*.*", r"%OT_DEPLOYMENT_DIR%\PythonEnvironments\CoreEnvironment\Lib")
     plan.tree(r"%OT_PYTHON_ROOT%\Environments\CoreEnvironment\DLLs\Release\*.*", r"%OT_DEPLOYMENT_DIR%\PythonEnvironments\CoreEnvironment\DLLs")
