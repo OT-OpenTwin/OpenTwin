@@ -348,7 +348,7 @@ def create_deployment(plan) -> None:
 
     # openEMS
     plan.mkdir(r"%OT_DEPLOYMENT_DIR%\openEMSSolver")
-    plan.tree(r"%OPENTWIN_THIRDPARTY_ROOT%\openEMS\openEMS_v0.0.36\*.*", r"%OT_DEPLOYMENT_DIR%\openEMSSolver")
+    plan.tree(r"%OPENTWIN_THIRDPARTY_ROOT%\openEMS\openEMS_v0.37.0\*.*", r"%OT_DEPLOYMENT_DIR%\openEMSSolver")
 
     # ElmerFEM
     plan.mkdir(r"%OT_DEPLOYMENT_DIR%\ElmerFEM")

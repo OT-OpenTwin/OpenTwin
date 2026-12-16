@@ -45,6 +45,7 @@ void SubprocessManager::execute(const std::string& _solverDir, const std::string
 	environment.remove("PYTHONHOME");
 	environment.remove("PYTHONPATH");
 	environment.insert("OPENEMS_INSTALL_PATH", solverDir);
+	environment.insert("CSXCAD_INSTALL_PATH", solverDir);
 	environment.insert("PATH", solverDir + ";" + environment.value("PATH"));
 
 	QProcess process;

@@ -56,9 +56,12 @@ grid = csx.GetGrid()
 grid.SetDeltaUnit(0.001)
 for axis in 'xyz':
     grid.AddLine(axis, numpy.arange(-10, 11, dtype=float))
-fdtd.AddLumpedPort(1, 50, [0,0,-1], [0,0,1], 'z', 1)
+port = fdtd.AddLumpedPort(1, 50, [0,0,-1], [0,0,1], 'z', 1)
+assert len(csx.GetPropertiesByName('port_excite_1')) == 1
 output = pathlib.Path.cwd().resolve() / 'run'
 fdtd.Run(str(output), cleanup=False, verbose=0)
+port.CalcPort(str(output), numpy.array([1e9]))
+assert numpy.isfinite(port.uf_inc).all()
 for name in ('port_ut_1', 'port_it_1'):
     samples = numpy.loadtxt(output / name, comments='%')
     assert samples.size and numpy.isfinite(samples).all()
