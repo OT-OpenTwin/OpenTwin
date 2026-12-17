@@ -19,7 +19,7 @@
 
 #include "OpenEMSMeshFill.h"
 
-#include "OTModelEntities/CartesianMeshFill.h"
+#include "OTCartesianMesh/CartesianMeshFill.h"
 #include "OTModelEntities/EntityMeshCartesianData.h"
 
 #include <algorithm>

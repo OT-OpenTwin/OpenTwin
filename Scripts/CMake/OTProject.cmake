@@ -208,6 +208,11 @@ function(_ot_get_ot_root_envvar OUT_VAR DEP_TOKEN)
         return()
     endif()
 
+    if(DEP_TOKEN STREQUAL "OTCartesianMesh")
+        set(${OUT_VAR} "OT_CARTESIAN_MESH_ROOT" PARENT_SCOPE)
+        return()
+    endif()
+
     if(DEP_TOKEN STREQUAL "OTCADEntities")
         set(${OUT_VAR} "OT_CADMODELENTITIES_ROOT" PARENT_SCOPE)
         return()

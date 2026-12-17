@@ -113,4 +113,4 @@ private:
 	float z;
 };
 
-vector3 operator*(float lhs, const vector3& rhs);
+__declspec(dllexport) vector3 operator*(float lhs, const vector3& rhs);

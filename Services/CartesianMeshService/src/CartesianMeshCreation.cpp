@@ -20,11 +20,10 @@
 #include "CartesianMeshCreation.h"
 
 #include "Application.h"
-#include "CartesianMeshTree.h"
+#include "OTCartesianMesh/CartesianMeshRasterizer.h"
 #include "MeshLineCalculator.h"
 #include "ProblemType.h"
 #include "ProblemTypeElectromagneticHF.h"
-#include "WeldedMesh.h"
 
 #include "OTModelEntities/DataBase.h"
 #include "OTModelEntities/EntityAPI.h"
@@ -1131,74 +1130,8 @@ void CartesianMeshCreation::fillSingleShape(EntityGeometry *shape, std::vector<E
 	size_t my = meshData->getNumberLinesX();
 	size_t mz = meshData->getNumberLinesX() * meshData->getNumberLinesY();
 
-	// Reset the shape fill field
-	size_t ncells = meshData->getNumberCells();
-	for (size_t index = 0; index < ncells; index++) shapeFill[index] = 0;
-
-	// Now we render all the triangles one by one to get the cells filled along the object surface
-
-	float shapeXmin = FLT_MAX;
-	float shapeXmax = FLT_MIN;
-	float shapeYmin = FLT_MAX;
-	float shapeYmax = FLT_MIN;
-	float shapeZmin = FLT_MAX;
-	float shapeZmax = FLT_MIN;
-
-	unsigned int nx = (unsigned int) meshData->getNumberLinesX();
-	unsigned int ny = (unsigned int) meshData->getNumberLinesY();
-	unsigned int nz = (unsigned int) meshData->getNumberLinesZ();
-
-	double lengthX = meshData->getMeshLinesX()[meshData->getNumberLinesX() - 1] - meshData->getMeshLinesX()[0];
-	double lengthY = meshData->getMeshLinesY()[meshData->getNumberLinesY() - 1] - meshData->getMeshLinesY()[0];
-	double lengthZ = meshData->getMeshLinesZ()[meshData->getNumberLinesZ() - 1] - meshData->getMeshLinesZ()[0];
-
-	double meshLineTolerance = meshData->getSmallestStepWidth() * 0.2;
-	float delta = (float) (0.01 * meshLineTolerance);
-	float weldTol = (float) (1e-4 * meshData->getSmallestStepWidth());
-
-	CartesianMeshTree meshTree;
-
-	WeldedMesh mesh(facetData, (float) weldTol);
-
-	// We move the mesh nodes a little bit in the opposite normal direction. This is necessary to avoid filling neighboring voxels as well.
-	mesh.computeVertexNormals();
-	mesh.movePointsInward((float) meshLineTolerance);
-
-	for (auto &triangle : mesh.getTriangles())
-	{
-		float nodes[3][3];
-			
-		nodes[0][0] = (float) mesh.getPoints()[triangle.node[0]].getX();
-		nodes[0][1] = (float) mesh.getPoints()[triangle.node[0]].getY();
-		nodes[0][2] = (float) mesh.getPoints()[triangle.node[0]].getZ();
-								 
-		nodes[1][0] = (float) mesh.getPoints()[triangle.node[1]].getX();
-		nodes[1][1] = (float) mesh.getPoints()[triangle.node[1]].getY();
-		nodes[1][2] = (float) mesh.getPoints()[triangle.node[1]].getZ();
-								 
-		nodes[2][0] = (float) mesh.getPoints()[triangle.node[2]].getX();
-		nodes[2][1] = (float) mesh.getPoints()[triangle.node[2]].getY();
-		nodes[2][2] = (float) mesh.getPoints()[triangle.node[2]].getZ();
-
-		float xmin = std::min(nodes[0][0], std::min(nodes[1][0], nodes[2][0]));
-		float ymin = std::min(nodes[0][1], std::min(nodes[1][1], nodes[2][1]));
-		float zmin = std::min(nodes[0][2], std::min(nodes[1][2], nodes[2][2]));
-
-		float xmax = std::max(nodes[0][0], std::max(nodes[1][0], nodes[2][0]));
-		float ymax = std::max(nodes[0][1], std::max(nodes[1][1], nodes[2][1]));
-		float zmax = std::max(nodes[0][2], std::max(nodes[1][2], nodes[2][2]));
-
-		meshTree.renderTriangle(nodes, xmin, xmax, ymin, ymax, zmin, zmax, shapeFill, my, mz,
-							    meshData->getMeshLinesX(), meshData->getMeshLinesY(), meshData->getMeshLinesZ(),
-								0, nx-1, 0, ny-1, 0, nz-1, delta, triangleInCellInformation, *(triangle.triangle), shape);
-
-		shapeXmin = std::min(shapeXmin, xmin);
-		shapeXmax = std::max(shapeXmax, xmax);
-		shapeYmin = std::min(shapeYmin, ymin);
-		shapeYmax = std::max(shapeYmax, ymax);
-		shapeZmin = std::min(shapeZmin, zmin);
-		shapeZmax = std::max(shapeZmax, zmax);
-	}
+	const size_t ncells = meshData->getNumberCells();
+	const auto bounds = CartesianMeshRasterizer::renderSurface(*meshData, *facetData, shapeFill, shape, triangleInCellInformation);
 
 	// We will now set all points outside the bounding box of the shape to code outside (2)
 
@@ -1206,12 +1139,12 @@ void CartesianMeshCreation::fillSingleShape(EntityGeometry *shape, std::vector<E
 	for (size_t index = 0; index < ncells; index++) if (shapeFill[index] == 0) shapeFill[index] = 2;
 
 	// Now loop through all points inside the shape bounding box and turn the outside flags to unknown (code 0)
-	size_t x1 = meshData->findLowerIndex(0, shapeXmin);
-	size_t x2 = meshData->findUpperIndex(0, shapeXmax);
-	size_t y1 = meshData->findLowerIndex(1, shapeYmin);
-	size_t y2 = meshData->findUpperIndex(1, shapeYmax);
-	size_t z1 = meshData->findLowerIndex(2, shapeZmin);
-	size_t z2 = meshData->findUpperIndex(2, shapeZmax);
+	size_t x1 = meshData->findLowerIndex(0, bounds.low[0]);
+	size_t x2 = meshData->findUpperIndex(0, bounds.high[0]);
+	size_t y1 = meshData->findLowerIndex(1, bounds.low[1]);
+	size_t y2 = meshData->findUpperIndex(1, bounds.high[1]);
+	size_t z1 = meshData->findLowerIndex(2, bounds.low[2]);
+	size_t z2 = meshData->findUpperIndex(2, bounds.high[2]);
 
 	if (x1 > 0) x1--;
 	if (y1 > 0) y1--;

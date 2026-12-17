@@ -17,7 +17,7 @@
 // limitations under the License.
 // @otlicense-end
 
-#include "OTModelEntities/CartesianMeshFill.h"
+#include "OTCartesianMesh/CartesianMeshFill.h"
 #include "OTModelEntities/EntityMeshCartesianData.h"
 #include "OTModelEntities/EntityMeshCartesianFace.h"
 #include "OTModelEntities/EntityMeshCartesianFaceList.h"

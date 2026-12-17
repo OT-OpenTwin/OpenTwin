@@ -26,7 +26,6 @@ class EntityMeshCartesian;
 class EntityMeshCartesianData;
 class EntityGeometry;
 class EntityMeshCartesianFace;
-class CartesianMeshTree;
 class EntityFacetData;
 class EntityMeshCartesianNodes;
 class EntityCartesianVector;
@@ -48,7 +47,7 @@ class ProblemType;
 #include <embree3/rtcore.h>
 
 #include "CartesianMeshMaterial.h"
-#include "Vector3.h"
+#include "OTCartesianMesh/Vector3.h"
 
 class CartesianMeshFillFront
 {

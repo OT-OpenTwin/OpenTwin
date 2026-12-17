@@ -1,5 +1,5 @@
 // @otlicense
-// File: Vector3.cpp
+// File: main.cpp
 // 
 // License:
 // Copyright 2025 by OpenTwin
@@ -17,13 +17,10 @@
 // limitations under the License.
 // @otlicense-end
 
-#include "Vector3.h"
+#include <gtest/gtest.h>
 
-vector3 operator*(float lhs, const vector3& rhs)
-{
-	vector3 result;
-	result.setX(lhs * rhs.getX());
-	result.setY(lhs * rhs.getY());
-	result.setZ(lhs * rhs.getZ());
-	return result;
+int main(int argc, char** argv) {
+
+	testing::InitGoogleTest(&argc, argv);
+	return RUN_ALL_TESTS();
 }

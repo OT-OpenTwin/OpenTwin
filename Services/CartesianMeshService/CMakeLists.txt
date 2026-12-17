@@ -13,6 +13,7 @@ ot_add_dependency(CartesianMeshService
     OTGuiAPI
     OTServiceFoundation
     OTModelEntities
+    OTCartesianMesh
     OTDataStorage
     OTModelAPI
     OTCADEntities

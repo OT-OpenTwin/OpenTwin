@@ -19,7 +19,7 @@
 
 #include "WeldedMesh.h"
 
-#include "vector3.h"
+#include "OTCartesianMesh/Vector3.h"
 
 #include <cmath>
 #include <functional>
