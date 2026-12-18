@@ -48,6 +48,13 @@ TEST(GeneralPort, FactoryPreservesRectangularPortAndCreatesGeneralFaceAnnotation
 	auto invert = dynamic_cast<EntityPropertiesBoolean*>(port->getProperties().getProperty("Invert direction"));
 	ASSERT_NE(invert, nullptr);
 	EXPECT_FALSE(invert->getValue());
+	auto frequency = dynamic_cast<EntityPropertiesDouble*>(port->getProperties().getProperty("Mode frequency"));
+	auto count = dynamic_cast<EntityPropertiesInteger*>(port->getProperties().getProperty("Number of modes"));
+	ASSERT_NE(frequency, nullptr);
+	ASSERT_NE(count, nullptr);
+	EXPECT_DOUBLE_EQ(frequency->getValue(), 0.);
+	EXPECT_EQ(count->getValue(), 1);
+	EXPECT_EQ(original.getProperties().getProperty("Number of modes"), nullptr);
 	EntityFaceAnnotationData pick;
 	std::string name = "End";
 	pick.setData("Geometry/Guide", 42, name);

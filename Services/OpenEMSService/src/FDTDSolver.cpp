@@ -978,7 +978,7 @@ void FDTDSolver::readPorts()
 	for (auto port : portEntitiesInfo)
 	{
 		if (port.getEntityType() == EntityGeneralWaveguidePort::className())
-			throw std::string("The mode solver for general waveguide ports is not yet available.");
+			throw std::string("FDTD excitation with general waveguide ports is not yet available.");
 		EntityBase* portEntity = ot::EntityAPI::readEntityFromEntityIDandVersion(port.getEntityID(), port.getEntityVersion());
 
 		EntityWaveguidePort* waveguidePort = dynamic_cast<EntityWaveguidePort*>(portEntity);

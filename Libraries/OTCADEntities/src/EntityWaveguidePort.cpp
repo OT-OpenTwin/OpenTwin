@@ -29,6 +29,16 @@
 static EntityFactoryRegistrar<EntityWaveguidePort> registrar(EntityWaveguidePort::className());
 static EntityFactoryRegistrar<EntityGeneralWaveguidePort> generalRegistrar(EntityGeneralWaveguidePort::className());
 
+static void addModeProperties(EntityProperties& properties)
+{
+	if (!properties.getProperty("Mode frequency"))
+		EntityPropertiesDouble::createProperty("Port", "Mode frequency", 0., "GeneralWaveguidePort", properties)
+			->setToolTip("Frequency in project units. Zero uses the midpoint of the solver frequency range.");
+	if (!properties.getProperty("Number of modes"))
+		EntityPropertiesInteger::createProperty("Port", "Number of modes", 1, "GeneralWaveguidePort", properties)
+			->setToolTip("Number of modes in descending order of propagation constant squared.");
+}
+
 EntityWaveguidePort::EntityWaveguidePort() : EntityWaveguidePort(false)
 {
 }
@@ -55,6 +65,7 @@ void EntityWaveguidePort::createProperties(bool general)
 	{
 		EntityPropertiesSelection::createProperty("Port", "Port type", { "General" }, "General", "GeneralWaveguidePort", getProperties());
 		EntityPropertiesBoolean::createProperty("Port", "Invert direction", false, "GeneralWaveguidePort", getProperties());
+		addModeProperties(getProperties());
 		return;
 	}
 	EntityPropertiesSelection::createProperty("Port", "Port type", { "Rectangular" }, "Rectangular", "WaveguidePort", getProperties());
@@ -92,6 +103,7 @@ void EntityWaveguidePort::readSpecificDataFromDataBase(const bsoncxx::document::
 {
 	// We read the parent class information first 
 	EntityFaceAnnotation::readSpecificDataFromDataBase(doc_view, entityMap);
+	if (getClassName() == EntityGeneralWaveguidePort::className()) addModeProperties(getProperties());
 
 	resetModified();
 }

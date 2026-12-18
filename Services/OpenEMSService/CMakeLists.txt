@@ -14,6 +14,7 @@ ot_add_dependency(OpenEMSService
     OTServiceFoundation
     OTModelEntities
     OTCartesianMesh
+    OTPortModeSolver
     OTCADEntities
     OTDataStorage
     OTModelAPI

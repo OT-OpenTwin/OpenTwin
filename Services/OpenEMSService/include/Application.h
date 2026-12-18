@@ -64,6 +64,8 @@ public:
 	void handleAddMicrostripPort(void);
 	void handleAddWaveguidePort(void);
 	void handleAddGeneralPort();
+	void handleCalculatePortModes();
+	void calculatePortModes(ot::EntityInformation port, std::string solverName);
 	void startWaveguidePortSelection(bool general);
 	void handleAddFieldDump(void);
 	void handleAddFarfieldDump(void);
@@ -87,6 +89,7 @@ private:
 	ot::ToolBarButtonCfg m_addMicrostripPortButton;
 	ot::ToolBarButtonCfg m_addWaveguidePortButton;
 	ot::ToolBarButtonCfg m_addGeneralPortButton;
+	ot::ToolBarButtonCfg m_calculatePortModesButton;
 	ot::ToolBarButtonCfg m_addFieldDumpButton;
 	ot::ToolBarButtonCfg m_addFarfieldDumpButton;
 };

@@ -89,6 +89,9 @@ Application::Application()
 	m_addGeneralPortButton = ot::ToolBarButtonCfg("OpenEMS", "Ports", "Add General Port", "Default/FaceSelect");
 	m_addGeneralPortButton.setButtonLockFlags(ot::LockType::ModelWrite);
 	connectToolBarButton(m_addGeneralPortButton, this, &Application::handleAddGeneralPort);
+	m_calculatePortModesButton = ot::ToolBarButtonCfg("OpenEMS", "Ports", "Calculate Port Modes", "Default/FaceSelect");
+	m_calculatePortModesButton.setButtonLockFlags(ot::LockType::ModelWrite);
+	connectToolBarButton(m_calculatePortModesButton, this, &Application::handleCalculatePortModes);
 
 	m_addFieldDumpButton = ot::ToolBarButtonCfg("OpenEMS", "Field Dumps", "Add Field Dump", "Default/FieldDumpVisible");
 	m_addFieldDumpButton.setButtonLockFlags(ot::LockType::ModelWrite);
@@ -130,6 +133,7 @@ void Application::uiConnected(ot::components::UiComponent * _ui) {
 	_ui->addMenuButton(m_addMicrostripPortButton);
 	_ui->addMenuButton(m_addWaveguidePortButton);
 	_ui->addMenuButton(m_addGeneralPortButton);
+	_ui->addMenuButton(m_calculatePortModesButton);
 	_ui->addMenuButton(m_addFieldDumpButton);
 	_ui->addMenuButton(m_addFarfieldDumpButton);
 
@@ -606,7 +610,7 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::list<ot::E
 	// Delete previous solver results
 	if (!ot::ModelServiceAPI::getIDsOfFolderItemsOfType(solverEntity->getName() + "/Ports", EntityGeneralWaveguidePort::className(), false).empty())
 	{
-		getUiComponent()->displayMessage("The mode solver for general waveguide ports is not yet available. Existing results have been retained.\n");
+		getUiComponent()->displayMessage("General ports support Calculate Port Modes. FDTD excitation is not yet available. Existing results have been retained.\n");
 		return;
 	}
 	deleteSingleSolverResults(solverEntity);

@@ -52,6 +52,7 @@
 #include <vtkPolyDataMapper.h>
 #include <vtkTrivialProducer.h>
 #include <vtkCellDataToPointData.h>
+#include <vtkThreshold.h>
 #include <vtkProperty.h>
 #include <vtkPolyData.h>
 #include <vtkFloatArray.h>
@@ -138,6 +139,7 @@ std::string VtkDriverVectorVolumeComplex::buildSceneNode(DataSourceManagerItem *
 	if (dataSource != nullptr)
 	{
 		vtkNew<vtkCellDataToPointData> cellToPoint;
+		vtkNew<vtkThreshold> activeCells;
 		dataConnection = nullptr;
 
 		if (visData->GetSelectedVisType() != PropertiesVisCartesianVector::VisualizationType::Contour3D)
@@ -146,6 +148,14 @@ std::string VtkDriverVectorVolumeComplex::buildSceneNode(DataSourceManagerItem *
 
 			if (dataSource->GetHasCellScalar() || dataSource->GetHasCellVector())
 			{
+				// Exclude PEC and masked port cells before averaging to the display nodes.
+				if (dataSource->GetVtkGridAbs()->GetCellData()->HasArray("otActiveCell"))
+				{
+					activeCells->SetInputConnection(dataConnection);
+					activeCells->SetInputArrayToProcess(0, 0, 0, vtkDataObject::FIELD_ASSOCIATION_CELLS, "otActiveCell");
+					activeCells->ThresholdByUpper(0.5);
+					dataConnection = activeCells->GetOutputPort();
+				}
 				cellToPoint->SetInputConnection(dataConnection);
 				cellToPoint->ProcessAllArraysOn();
 				cellToPoint->Update();
