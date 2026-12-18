@@ -65,8 +65,12 @@ void InterpreterPathSettings::setupBasePaths()
 	}
 	else
 	{
-		m_manifestEnvironmentBase = sharedNoAdminRightsPath + "\\OpenTwin\\PythonEnvironments-" +
-			std::to_string(PY_MAJOR_VERSION) + "." + std::to_string(PY_MINOR_VERSION);
+		m_manifestEnvironmentBase = sharedNoAdminRightsPath + "\\OpenTwin\\PythonEnvironments";
+		// Python 3.11 uses the original manifest directory so existing environments can be reused.
+		if (PY_MAJOR_VERSION != 3 || PY_MINOR_VERSION != 11)
+		{
+			m_manifestEnvironmentBase += "-" + std::to_string(PY_MAJOR_VERSION) + "." + std::to_string(PY_MINOR_VERSION);
+		}
 	}
 	const std::string pythonRoot = ot::OperatingSystem::getEnvironmentVariableString("OT_PYTHON_ROOT");
 	if (!devEnvRoot.empty() && !pythonRoot.empty())

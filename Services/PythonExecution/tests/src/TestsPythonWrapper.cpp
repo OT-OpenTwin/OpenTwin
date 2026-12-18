@@ -24,11 +24,11 @@
 #include <cstdlib>
 #include <filesystem>
 
-TEST(PythonInitializationDeathTest, AddsVersionedManifestEnvironmentToSearchPath)
+TEST(PythonInitializationDeathTest, AddsExistingPython311ManifestEnvironmentToSearchPath)
 {
 	EXPECT_EXIT(
 		{
-			InterpreterPathSettings settings(static_cast<ot::UID>(313));
+			InterpreterPathSettings settings(static_cast<ot::UID>(42));
 			PythonWrapper wrapper;
 			wrapper.initializePythonInterpreter(settings);
 			wrapper.execute("import sys\npaths = sys.path\n");
@@ -36,22 +36,22 @@ TEST(PythonInitializationDeathTest, AddsVersionedManifestEnvironmentToSearchPath
 			PythonObjectBuilder builder;
 			const auto searchPaths = builder.getStringList(paths, "paths");
 			const auto basePath = std::filesystem::path(settings.getManifestEnvironmentsBasePath());
-			const auto environment = basePath / "313";
+			const auto environment = basePath / "42";
 			const bool found = std::any_of(searchPaths.begin(), searchPaths.end(), [&](const std::string& path)
 				{ return std::filesystem::path(path).lexically_normal() == environment; });
-			std::exit(found && basePath.filename() == "PythonEnvironments-3.13" ? EXIT_SUCCESS : EXIT_FAILURE);
+			std::exit(found && basePath.filename() == "PythonEnvironments" ? EXIT_SUCCESS : EXIT_FAILURE);
 		},
 		testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
-TEST_F(FixturePythonWrapper, UsesPython313WithSeparateBuildTools)
+TEST_F(FixturePythonWrapper, UsesPython311WithSeparateBuildTools)
 {
 	ExecuteString(
 		"import sys, pathlib, packaging, pip\n"
 		"version = sys.version_info.major * 100 + sys.version_info.minor\n"
 		"tools_are_separate = int(all(pathlib.Path(module.__file__).parent.parent.name == 'PythonBuildTools' for module in (packaging, pip)))\n",
 		getMainModulName());
-	EXPECT_EQ(getGlobalVariable("version", getMainModulName()), 313);
+	EXPECT_EQ(getGlobalVariable("version", getMainModulName()), 311);
 	EXPECT_EQ(getGlobalVariable("tools_are_separate", getMainModulName()), 1);
 }
 TEST_F(FixturePythonWrapper, RepeatedExecution)
