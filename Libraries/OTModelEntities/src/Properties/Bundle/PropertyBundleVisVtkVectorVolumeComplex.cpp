@@ -272,6 +272,40 @@ bool PropertyBundleVisVtkVectorVolumeComplex::updatePropertyVisibility(EntityBas
 	PropertiesVisCartesianVector::VisualizationQuantity quantity = m_properties.GetVisualizationQuantity(visQuantity->getValue());
 	assert(quantity != PropertiesVisCartesianVector::VisualizationQuantity::UNKNOWN);
 
+	const bool isArrowPlot = type == PropertiesVisCartesianVector::VisualizationType::Arrows2D ||
+		type == PropertiesVisCartesianVector::VisualizationType::Arrows3D;
+	// Component-wise magnitudes and phases do not define a vector direction.
+	if (isArrowPlot && (quantity == PropertiesVisCartesianVector::VisualizationQuantity::MAG ||
+		quantity == PropertiesVisCartesianVector::VisualizationQuantity::PHASE))
+	{
+		visQuantity->setValue(m_properties.GetValueQuantityPhaseProjected());
+		quantity = PropertiesVisCartesianVector::VisualizationQuantity::PHASE_PROJECTION;
+		changes = true;
+	}
+
+	auto quantities = visQuantity->getOptions();
+	const auto magnitude = m_properties.GetValueQuantityMag();
+	const auto angle = m_properties.GetValueQuantityPhase();
+	std::erase_if(quantities, [&](const auto& entry) { return entry.first == magnitude || entry.first == angle; });
+	if (!isArrowPlot)
+	{
+		const auto projected = std::find_if(quantities.begin(), quantities.end(),
+			[&](const auto& entry) { return entry.first == m_properties.GetValueQuantityPhaseProjected(); });
+		quantities.insert(projected, {
+			{ magnitude, ot::PropertyBase::ValueHandlingType::Value },
+			{ angle, ot::PropertyBase::ValueHandlingType::Value }
+		});
+	}
+	if (quantities != visQuantity->getOptions())
+	{
+		visQuantity->clearOptions();
+		for (const auto& entry : quantities)
+		{
+			visQuantity->addOption(entry);
+		}
+		changes = true;
+	}
+
 	if (quantity == PropertiesVisCartesianVector::VisualizationQuantity::PHASE_PROJECTION)
 	{
 		if (!phase->getVisible())
