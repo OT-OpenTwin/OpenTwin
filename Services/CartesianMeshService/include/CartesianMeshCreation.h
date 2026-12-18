@@ -238,6 +238,7 @@ public:
 
 private:
 	friend class CartesianMeshFillTest;
+	friend class CartesianFIT2DTest;
 	Application *getApplication(void) { return application; }
 	void setApplication(Application *app) { application = app; }
 	EntityMeshCartesian *getEntityMesh(void) { return entityMesh; }

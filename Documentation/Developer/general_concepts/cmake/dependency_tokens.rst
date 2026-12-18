@@ -50,6 +50,8 @@ so ``OTGuiAPI`` finds ``OT_GUIAPI_ROOT``. A few older names are mapped by hand:
      - ``OT_MODELENTITIES_ROOT``
    * - ``OTCartesianMesh``
      - ``OT_CARTESIAN_MESH_ROOT``
+   * - ``OTPortModeSolver``
+     - ``OT_PORT_MODE_SOLVER_ROOT``
    * - ``OTCADEntities``
      - ``OT_CADMODELENTITIES_ROOT``
    * - ``OTRubberband``
