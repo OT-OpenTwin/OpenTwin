@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: Plot1DAxisCfg.cpp
 // 
 // License:

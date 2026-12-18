@@ -187,7 +187,7 @@ size_t ResultCollectionExtender::getMemSize()
 	size_t total = sizeof(ResultCollectionExtender);
 
 	// --- std::list<const MetadataSeries*> m_seriesMetadataForStorage ---
-	// NON-OWNING pointer list — MetadataSeries objects are owned externally.
+	// NON-OWNING pointer list - MetadataSeries objects are owned externally.
 	// Count only list node overhead + pointer payload per entry.
 	total += m_seriesMetadataForStorage.size()
 		* (sizeof(const MetadataSeries*) + 2 * sizeof(void*));
@@ -208,7 +208,7 @@ size_t ResultCollectionExtender::getMemSize()
 	total += m_logger.getMemSize() - sizeof(ResultImportLogger);
 
 	// --- std::map<std::string, MetadataQuantity*> m_quantitiesUpForStorageByLabel ---
-	// NON-OWNING pointers — owned by MetadataCampaign.
+	// NON-OWNING pointers - owned by MetadataCampaign.
 	// Count only key heap cost + pointer payload + node overhead.
 	for (auto& [label, ptr] : m_quantitiesUpForStorageByLabel)
 	{
@@ -218,7 +218,7 @@ size_t ResultCollectionExtender::getMemSize()
 	}
 
 	// --- std::map<std::string, MetadataParameter*> m_parameterUpForStorageByLabel ---
-	// NON-OWNING pointers — same reasoning as above.
+	// NON-OWNING pointers - same reasoning as above.
 	for (auto& [label, ptr] : m_parameterUpForStorageByLabel)
 	{
 		total += ot::stringHeapSize(label);

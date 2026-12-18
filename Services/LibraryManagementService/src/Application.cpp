@@ -1272,7 +1272,7 @@ std::string Application::handleLibraryElementOverwritePromptResponse(ot::JsonDoc
 				continue;
 			}
 			ot::JsonDocument elementDoc;
-			elementDoc.CopyFrom(val, elementDoc.GetAllocator()); // ANNAHME, siehe Hinweis oben
+			elementDoc.CopyFrom(val, elementDoc.GetAllocator()); // ASSUMPTION, see note above
 			remainingElements.push_back(std::move(elementDoc));
 		}
 	}

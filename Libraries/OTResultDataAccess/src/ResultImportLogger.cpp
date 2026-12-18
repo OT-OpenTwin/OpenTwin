@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: ResultImportLogger.cpp
 // 
 // License:
@@ -70,7 +70,7 @@ size_t ResultImportLogger::getMemSize()
 
 	// --- std::list<ResultImportLoggerEntry> m_log ---
 	// Each node holds a ResultImportLoggerEntry (enum + string).
-	// The enum is a scalar — no heap cost beyond sizeof.
+	// The enum is a scalar - no heap cost beyond sizeof.
 	// The string may have a heap buffer.
 	for (const ResultImportLoggerEntry& entry : m_log)
 	{

@@ -2301,10 +2301,10 @@ osg::Geometry* Viewer::createFilledRect(const osg::Vec3& bottomLeft, float width
 	auto* geom = new osg::Geometry();
 
 	auto* verts = new osg::Vec3Array();
-	verts->push_back(bottomLeft);                                      // 0 unten links
-	verts->push_back(bottomLeft + osg::Vec3(width, 0.0f, 0.0f));      // 1 unten rechts
-	verts->push_back(bottomLeft + osg::Vec3(width, height, 0.0f));    // 2 oben rechts
-	verts->push_back(bottomLeft + osg::Vec3(0.0f, height, 0.0f));     // 3 oben links
+	verts->push_back(bottomLeft);                                      // 0 bottom left
+	verts->push_back(bottomLeft + osg::Vec3(width, 0.0f, 0.0f));      // 1 bottom right
+	verts->push_back(bottomLeft + osg::Vec3(width, height, 0.0f));    // 2 top right
+	verts->push_back(bottomLeft + osg::Vec3(0.0f, height, 0.0f));     // 3 top left
 	geom->setVertexArray(verts);
 
 	auto* cols = new osg::Vec4Array();

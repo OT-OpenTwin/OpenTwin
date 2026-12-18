@@ -1,9 +1,28 @@
+// @otlicense
+// File: PythonStructValueComparison.cpp
+// 
+// License:
+// Copyright 2025 by OpenTwin
+//  
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//  
+//     http://www.apache.org/licenses/LICENSE-2.0
+//  
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// @otlicense-end
+
 #include "PythonObjectWrapper/CPythonObjectNew.h"
 #include "Python classes/PythonStructValueComparison.h"
 
 
 
-// ── Getters ────────────────────────────────────────────────────────────────
+// -- Getters ----------------------------------------------------------------
 
 static PyObject* PythonStructValueComparison_get_name(PythonStructValueComparison* self, void*)
 {
@@ -20,7 +39,7 @@ static PyObject* PythonStructValueComparison_get_value(PythonStructValueComparis
     return Py_NewRef(self->m_value);
 }
 
-// ── GetSet table ───────────────────────────────────────────────────────────
+// -- GetSet table -----------------------------------------------------------
 
 static PyGetSetDef PythonStructValueComparison_getsetters[] = {
     {"name",       (getter)PythonStructValueComparison_get_name,       nullptr, "Name",       nullptr},
@@ -29,13 +48,13 @@ static PyGetSetDef PythonStructValueComparison_getsetters[] = {
     {NULL}
 };
 
-// ── Methods table ──────────────────────────────────────────────────────────
+// -- Methods table ----------------------------------------------------------
 
 static PyMethodDef PythonStructValueComparison_methods[] = {
     {NULL}
 };
 
-// ── Lifecycle ──────────────────────────────────────────────────────────────
+// -- Lifecycle --------------------------------------------------------------
 
 static void PythonStructValueComparison_dealloc(PythonStructValueComparison* self)
 {
@@ -53,11 +72,11 @@ static PyObject* PythonStructValueComparison_repr(PythonStructValueComparison* s
     );
 }
 
-// ── Type object ────────────────────────────────────────────────────────────
+// -- Type object ------------------------------------------------------------
 
 PyTypeObject PythonStructValueComparisonType = { PyVarObject_HEAD_INIT(NULL, 0) };
 
-// ── Registration ───────────────────────────────────────────────────────────
+// -- Registration -----------------------------------------------------------
 
 bool PythonStructValueComparison_registerType(PyObject* module)
 {

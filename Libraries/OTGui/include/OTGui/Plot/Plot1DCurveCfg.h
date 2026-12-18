@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: Plot1DCurveCfg.h
 // 
 // License:
@@ -184,7 +184,7 @@ namespace ot {
 		void setToolTip(std::string&& _toolTip) { m_toolTip = std::move(_toolTip); };
 		const std::string& getToolTip() const { return m_toolTip; };
 
-		// Set by the curve builder to define which properties need to be set ín the curve entity.
+		// Set by the curve builder to define which properties need to be set in the curve entity.
 		void setQueryCfg(DataLakeQueryCfg _queryCfg) { m_queryCfg = _queryCfg; }
 		const DataLakeQueryCfg& getQueryCfg() const { return m_queryCfg; }
 

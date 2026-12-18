@@ -1,4 +1,21 @@
 // @otlicense
+// File: UnitTokenizer.h
+// 
+// License:
+// Copyright 2025 by OpenTwin
+//  
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//  
+//     http://www.apache.org/licenses/LICENSE-2.0
+//  
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// @otlicense-end
 
 #pragma once
 
@@ -19,13 +36,13 @@ public:
     //   exponent   := signed_integer
     //
     // Examples:
-    //   "kg"           → [{kg,  +1}]
-    //   "km/h"         → [{km,  +1}, {h,  -1}]
-    //   "kg*m/s2"      → [{kg,  +1}, {m,  +1}, {s,  -2}]
-    //   "kg*m/(s2*K)"  → [{kg,  +1}, {m,  +1}, {s,  -2}, {K, -1}]
-    //   "W/m2"         → [{W,   +1}, {m,  -2}]
-    //   "m^-1"         → [{m,   -1}]
-    //   "kg.m.s^-2"    → [{kg,  +1}, {m,  +1}, {s,  -2}]
+    //   "kg"           -> [{kg,  +1}]
+    //   "km/h"         -> [{km,  +1}, {h,  -1}]
+    //   "kg*m/s2"      -> [{kg,  +1}, {m,  +1}, {s,  -2}]
+    //   "kg*m/(s2*K)"  -> [{kg,  +1}, {m,  +1}, {s,  -2}, {K, -1}]
+    //   "W/m2"         -> [{W,   +1}, {m,  -2}]
+    //   "m^-1"         -> [{m,   -1}]
+    //   "kg.m.s^-2"    -> [{kg,  +1}, {m,  +1}, {s,  -2}]
     std::vector<UnitToken> tokenize(const std::string& _expr);
 
 private: 
@@ -46,7 +63,7 @@ private:
     void parseTermList(int _roleSign);
 
     // Parses one "term": a symbol followed by an optional exponent.
-    // roleSign is +1 (numerator) or -1 (denominator) — it flips the
+    // roleSign is +1 (numerator) or -1 (denominator) - it flips the
     // final exponent sign so callers only need to track context once.
     UnitToken parseTerm(int _roleSign);
 

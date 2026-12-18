@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: ParametricResult1DManager.h
 // 
 // License:

@@ -1,3 +1,6 @@
+// @otlicense
+// File: UserLibraryElement.cpp
+// 
 // License:
 // Copyright 2025 by OpenTwin
 //  

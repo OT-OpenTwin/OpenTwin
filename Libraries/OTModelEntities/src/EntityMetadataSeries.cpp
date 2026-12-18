@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: EntityMetadataSeries.cpp
 // 
 // License:
@@ -154,7 +154,7 @@ void EntityMetadataSeries::readSpecificDataFromDataBase(const bsoncxx::document:
 	series.setIndex(static_cast<uint64_t>(doc_view["SeriesIndex"].get_int64().value));
 	m_series = series;
 
-	// ── Parameters ──────────────────────────────────────────────────
+	// -- Parameters --------------------------------------------------
 	for (const auto& paramElem : doc_view["Parameters"].get_array().value)
 	{
 		bsoncxx::document::view paramDoc = paramElem.get_document().value;
@@ -172,7 +172,7 @@ void EntityMetadataSeries::readSpecificDataFromDataBase(const bsoncxx::document:
 		m_series.addParameter(std::move(param));
 	}
 
-	// ── Quantities ───────────────────────────────────────────────────
+	// -- Quantities ---------------------------------------------------
 	for (const auto& quantElem : doc_view["Quantities"].get_array().value)
 	{
 		bsoncxx::document::view quantDoc = quantElem.get_document().value;

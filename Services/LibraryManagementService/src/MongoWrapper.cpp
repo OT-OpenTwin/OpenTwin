@@ -815,7 +815,7 @@ bsoncxx::stdx::optional<bsoncxx::document::value> MongoWrapper::fetchNewestDocum
         }
     }
 
-    // Try LibraryElementID (numeric) first – multiple versions can share the same ID
+    // Try LibraryElementID (numeric) first - multiple versions can share the same ID
     try {
         int64_t elementId = std::stoll(_documentName);
         auto filterQuery = bsoncxx::builder::basic::make_document(
@@ -830,7 +830,7 @@ bsoncxx::stdx::optional<bsoncxx::document::value> MongoWrapper::fetchNewestDocum
        
     }
 
-    // Fall back to Name field – multiple versions can share the same Name
+    // Fall back to Name field - multiple versions can share the same Name
     auto nameFilter = bsoncxx::builder::basic::make_document(
         bsoncxx::builder::basic::kvp("Name", _documentName)
     );

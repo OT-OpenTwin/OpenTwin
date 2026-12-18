@@ -605,7 +605,7 @@ gp_Trsf Transformations::makeTrsfFromCenterXZ(const gp_Pnt& center, const gp_Dir
 	}
 
 	// Orthonormalize Z with respect to X (Gram-Schmidt):
-	// z := z - (z·x) * x
+	// z := z - (z . x) * x
 	zV = zV - dot * xV;
 
 	// If Z collapses numerically after orthogonalization, bail out.
@@ -616,7 +616,7 @@ gp_Trsf Transformations::makeTrsfFromCenterXZ(const gp_Pnt& center, const gp_Dir
 	zV.Normalize();
 
 	// Build a right-handed frame:
-	// y = z × x  (so that x × y = z)
+	// y = z x x  (so that x x y = z)
 	gp_Vec yV = zV.Crossed(xV);
 	if (yV.SquareMagnitude() < tol2) {
 		return identity;

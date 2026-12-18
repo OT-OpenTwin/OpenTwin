@@ -213,7 +213,7 @@
 //
 //	TopoDS_Shape s = fuse_faces(faces).Shape();
 //	if (s.IsNull()) {
-//		std::cerr << "Fehler: Null Shape" << std::endl;
+//		std::cerr << "Error: Null Shape" << std::endl;
 //		throw std::runtime_error("Null Shape");
 //	}
 //
@@ -224,7 +224,7 @@
 //
 //IC testIC()
 //{
-//	// vectoren erstellen
+//	// create vectors
 //	std::vector<std::pair<int, int>> v1;
 //	v1.emplace_back(60, -20);
 //	v1.emplace_back(60, -80);

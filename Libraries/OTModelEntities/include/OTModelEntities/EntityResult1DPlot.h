@@ -1,4 +1,4 @@
-﻿// @otlicense
+// @otlicense
 // File: EntityResult1DPlot.h
 // 
 // License:

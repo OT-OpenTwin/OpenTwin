@@ -1,4 +1,23 @@
-﻿#include "OTCore/ValueProcessing/UnitTokenizer.h"
+// @otlicense
+// File: UnitTokenizer.cpp
+// 
+// License:
+// Copyright 2025 by OpenTwin
+//  
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//  
+//     http://www.apache.org/licenses/LICENSE-2.0
+//  
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// @otlicense-end
+
+#include "OTCore/ValueProcessing/UnitTokenizer.h"
 #include "OTCore/String.h"
 #include "OTSystem/Exception.h"
 
@@ -24,7 +43,7 @@ bool UnitTokenizer::tryParseInt(const std::string& _string, std::size_t& _pos, i
 
     if (_pos >= _string.size() || !std::isdigit(_string[_pos])) 
     {
-        _pos = start; // backtrack — no digits followed the sign
+        _pos = start; // backtrack - no digits followed the sign
         return false;
     }
 
@@ -116,7 +135,7 @@ std::vector<UnitToken> UnitTokenizer::tokenize(const std::string& _expr)
     //   - a single term:              "m/s2"
     //   - a parenthesised term list:  "kg*m/(s2*K)"
     //   - another term list without
-    //     parens (left-associative):  "m/s/K"  →  m * s^-1 * K^-1
+    //     parens (left-associative):  "m/s/K"  ->  m * s^-1 * K^-1
     // -----------------------------------------------------------------------
 
 
@@ -149,7 +168,7 @@ std::vector<UnitToken> UnitTokenizer::tokenize(const std::string& _expr)
         else 
         {
             // Bare denominator term (no parens): "/s2"
-            // Only a SINGLE term is consumed here — matching conventional
+            // Only a SINGLE term is consumed here - matching conventional
             // notation where "kg*m/s2*K" would be ambiguous. If the caller
             // intends multiple denominator terms without parens they should
             // chain slashes: "kg*m/s2/K".

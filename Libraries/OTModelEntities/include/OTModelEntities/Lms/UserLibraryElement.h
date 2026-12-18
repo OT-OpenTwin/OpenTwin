@@ -1,3 +1,6 @@
+// @otlicense
+// File: UserLibraryElement.h
+// 
 // License:
 // Copyright 2025 by OpenTwin
 //  

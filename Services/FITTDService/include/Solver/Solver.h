@@ -45,7 +45,7 @@ public:
 private: 
 	std::vector<ResultPipeline*> _resultPipelines; // Could add rP, which calculates the received energy value. This will be performed in a loop by default but could lead to an abort
 	std::vector<Port<float>*> _ports;
-	//Wenn  DegreesOfFreedom eine abstrakte API (kein DoF3D) erhalten, dann kann das ganze auch FITTD anstelle FITTD3D nutzen.
+	// If DegreesOfFreedom receives an abstract API (no DoF3D), this can also use FITTD instead of FITTD3D.
 	FITTD3DLoop<float> * _simulation;
 	unsigned int _simulationSteps;
 

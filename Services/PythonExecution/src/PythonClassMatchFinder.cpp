@@ -1,3 +1,22 @@
+// @otlicense
+// File: PythonClassMatchFinder.cpp
+// 
+// License:
+// Copyright 2025 by OpenTwin
+//  
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//  
+//     http://www.apache.org/licenses/LICENSE-2.0
+//  
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// @otlicense-end
+
 #include "Python classes/PythonClassMatchFinder.h"
 #include "Python classes/PythonStructDatasetInfo.h"
 #include "PythonObjectBuilder.h"
@@ -5,7 +24,7 @@
 #include "DataBuffer.h"
 #include "OTCore/Variable/JSONToVariableConverter.h"
 
-// ── Backend hook ───────────────────────────────────────────────────────────
+// -- Backend hook -----------------------------------------------------------
 // Return: new reference to a dict if a match was found, Py_None (new ref) if not,
 //         nullptr with a Python exception set on error.
 
@@ -89,7 +108,7 @@ static PyObject *findMatchingDataPoint(PythonClassMatchFinder *_self, PyObject *
 	Py_RETURN_NONE;
 }
 
-// ── Methods ────────────────────────────────────────────────────────────────
+// -- Methods ----------------------------------------------------------------
 
 static PyObject *PythonClassMatchFinder_setDatasetInfo(PythonClassMatchFinder *self, PyObject *arg)
 {
@@ -154,7 +173,7 @@ static PyObject *PythonClassMatchFinder_getMatchingDataPoint(PythonClassMatchFin
 	}
 }
 
-// ── Methods table ──────────────────────────────────────────────────────────
+// -- Methods table ----------------------------------------------------------
 
 static PyMethodDef PythonClassMatchFinder_methods[] = {
     {"setDatasetInfo", (PyCFunction)PythonClassMatchFinder_setDatasetInfo, METH_O,
@@ -165,7 +184,7 @@ static PyMethodDef PythonClassMatchFinder_methods[] = {
      "getMatchingDataPoint(dataPoint: dict, matchExactly: bool = True) -> dict | None"},
     {nullptr}};
 
-// ── Lifecycle ──────────────────────────────────────────────────────────────
+// -- Lifecycle --------------------------------------------------------------
 
 static void PythonClassMatchFinder_dealloc(PythonClassMatchFinder *self)
 {
@@ -193,11 +212,11 @@ static PyObject *PythonClassMatchFinder_repr(PythonClassMatchFinder *self)
 	}
 }
 
-// ── Type object ────────────────────────────────────────────────────────────
+// -- Type object ------------------------------------------------------------
 
 PyTypeObject PythonClassMatchFinderType = {PyVarObject_HEAD_INIT(NULL, 0)};
 
-// ── Registration ───────────────────────────────────────────────────────────
+// -- Registration -----------------------------------------------------------
 
 static PyObject *PythonClassMatchFinder_new(PyTypeObject *type, PyObject *, PyObject *)
 {

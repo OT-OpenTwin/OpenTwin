@@ -1,4 +1,23 @@
-﻿#include "OTCore/ValueProcessing/ValueProcessingChainBuilder.h"
+// @otlicense
+// File: ValueProcessingChainBuilder.cpp
+// 
+// License:
+// Copyright 2025 by OpenTwin
+//  
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//  
+//     http://www.apache.org/licenses/LICENSE-2.0
+//  
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// @otlicense-end
+
+#include "OTCore/ValueProcessing/ValueProcessingChainBuilder.h"
 #include "OTCore/ValueProcessing/UnitTokenizer.h"
 #include "OTCore/Units/SIUnits.h"
 #include "OTCore/Units/ImperialUnits.h"
@@ -106,7 +125,7 @@ ot::ValueProcessing ValueProcessingChainBuilder::buildToSIChain(const std::strin
 
     if (logToken) 
     {
-        // ---- dB/Np/... → linear SI ----------------------------------
+        // ---- dB/Np/... -> linear SI ----------------------------------
         // Step 1: inverse-log restores the linear ratio
         processing.addBack(new ot::ValueProcessorLog(logToken->m_resolvedComponent.m_base.getLogMultiplier(), ot::ValueProcessorLog::LogBase::Base10));
 
@@ -237,7 +256,7 @@ ot::ValueProcessing ValueProcessingChainBuilder::buildChain(const std::vector<Re
 
     if (srcLog && tgtLog) 
     {
-        // CASE 4: dB -> dB, log cancels — only scale the non-log part
+        // CASE 4: dB -> dB, log cancels - only scale the non-log part
         double factor = netSIScale(srcScale) / netSIScale(tgtScale);
         // dB(x * factor) = dB(x) + 20*log10(factor) for amplitude
         double dbOffset = tgtLog->m_resolvedComponent.m_base.getLogMultiplier() * std::log10(factor);
@@ -374,7 +393,7 @@ bool ValueProcessingChainBuilder::useAffineConversion(const std::vector<Resolved
     // degC -> degF:        Absolute temperature point          -> offset applies
     // degC/m -> degF/km:	Temperature difference / gradient   -> offset does not apply
     // degC*m -> degF*m:    Composed, offset undefined          -> offset does not apply
-    // 1/degC -> 1/degF:    Exponent is −1                      -> offset does not apply
+    // 1/degC -> 1/degF:    Exponent is -1                      -> offset does not apply
     // degC^2 -> degF^2:    Exponent is 2                       -> offset does not apply
     return (_tokens.size() == 1)
         && (affineCount == 1)

@@ -49,7 +49,7 @@ TEST_F(FixtureGrid, TestAlignmentAVX512Support)
 	else
 	{
 		EXPECT_NE(activeAlignment, testedAlignment);
-		//GTEST_SKIP();// wird aktuell noch als fail im Tetst explorer gezeigt.
+		//GTEST_SKIP();// currently still shown as fail in the test explorer.
 	}
 }
 
@@ -65,7 +65,7 @@ TEST_F(FixtureGrid, TestAlignmentAVX2Support)
 	else
 	{
 		EXPECT_NE(activeAlignment, testedAlignment);
-		//GTEST_SKIP();// wird aktuell noch als fail im Tetst explorer gezeigt.
+		//GTEST_SKIP();// currently still shown as fail in the test explorer.
 	}
 }
 
@@ -130,7 +130,7 @@ TEST_P(FixtureGrid, TestIntrinsicMaskBeginOneVector)
 	else
 	{
 		EXPECT_NE(1, 2);
-		//GTEST_SKIP();// wird aktuell noch als fail im Tetst explorer gezeigt.
+		//GTEST_SKIP();// currently still shown as fail in the test explorer.
 	}
 }
 
@@ -168,7 +168,7 @@ TEST_P(FixtureGrid, TestIntrinsicMaskBeginTwoVectors)
 	else
 	{
 		EXPECT_NE(1, 2);
-		//GTEST_SKIP();// wird aktuell noch als fail im Tetst explorer gezeigt.
+		//GTEST_SKIP();// currently still shown as fail in the test explorer.
 	}
 }
 
@@ -201,7 +201,7 @@ TEST_P(FixtureGrid, TestIntrinsicMaskEndOneVectors)
 	else
 	{
 		EXPECT_NE(1, 2);
-		//GTEST_SKIP();// wird aktuell noch als fail im Tetst explorer gezeigt.
+		//GTEST_SKIP();// currently still shown as fail in the test explorer.
 	}
 }
 
@@ -248,6 +248,6 @@ TEST_P(FixtureGrid, TestIntrinsicMaskEndTwoVectors)
 	else
 	{
 		EXPECT_NE(1, 2);
-		//GTEST_SKIP();// wird aktuell noch als fail im Tetst explorer gezeigt.
+		//GTEST_SKIP();// currently still shown as fail in the test explorer.
 	}
 }

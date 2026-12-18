@@ -1,8 +1,27 @@
-﻿#include "PythonObjectWrapper/CPythonObjectNew.h"
+// @otlicense
+// File: TestStruct.cpp
+// 
+// License:
+// Copyright 2025 by OpenTwin
+//  
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//  
+//     http://www.apache.org/licenses/LICENSE-2.0
+//  
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// @otlicense-end
+
+#include "PythonObjectWrapper/CPythonObjectNew.h"
 #include "TestStruct.h"
 
 
-// PyVarObject_HEAD_INIT(NULL, 0) is a macro that expands to the first few mandatory fields of any Python object — the reference count, the type pointer, 
+// PyVarObject_HEAD_INIT(NULL, 0) is a macro that expands to the first few mandatory fields of any Python object - the reference count, the type pointer, 
 // and the variable size.Every PyTypeObject must start with these three values, and they cannot be zero - initialized with a plain = {} 
 // because PyType_Ready() uses them internally before it fills in the rest.
 PyTypeObject TestStructType = { PyVarObject_HEAD_INIT(NULL, 0) };
@@ -48,7 +67,7 @@ static PyObject* TestStruct_repr(TestStruct* self)
 
 static PyMethodDef TestStruct_methods[] = {
     // {"method_name", (PyCFunction)fn, METH_NOARGS, "docstring"},
-    {NULL}   // Sentinel — required even when empty
+    {NULL}   // Sentinel - required even when empty
 };
 
 PyObject* TestStruct_create(const char* name, double value, int count)

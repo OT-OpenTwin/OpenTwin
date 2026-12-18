@@ -199,7 +199,7 @@ void ot::LibraryElement::setFromJsonObject(const ot::ConstJsonObject& _object) {
         }
     }
 
-    // Deserialize additional infos - mit Schutz vor ung�ltigen Objekten
+    // Deserialize additional infos - with protection against invalid objects
     m_additionalInfos.clear();
     if (_object.HasMember("AdditionalInfos")) {
         ot::ConstJsonObject additionalInfosObj = ot::json::getObject(_object, "AdditionalInfos");

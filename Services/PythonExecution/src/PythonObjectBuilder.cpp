@@ -518,7 +518,7 @@ CPythonObjectNew PythonObjectBuilder::ConvertKwargsMap(const PythonParameter& _p
 				return nullptr;
 			}
 
-			// PyDict_SetItemString does NOT steal the reference — you own pyValue after this
+			// PyDict_SetItemString does NOT steal the reference - you own pyValue after this
 			if (PyDict_SetItemString(kwargs, key.c_str(), pyValue) < 0)
 			{
 				return nullptr;

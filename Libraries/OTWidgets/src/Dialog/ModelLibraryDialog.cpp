@@ -1,3 +1,4 @@
+// @otlicense
 // File: ModelLibraryDialog.cpp
 // 
 // License:

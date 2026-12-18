@@ -1,12 +1,31 @@
-﻿#include "PythonObjectWrapper/CPythonObjectNew.h"
+// @otlicense
+// File: EntityBuilder.cpp
+// 
+// License:
+// Copyright 2025 by OpenTwin
+//  
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//  
+//     http://www.apache.org/licenses/LICENSE-2.0
+//  
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// @otlicense-end
+
+#include "PythonObjectWrapper/CPythonObjectNew.h"
 #include "EntityBuilder.h"
 
-// ── Type object ────────────────────────────────────────────────────────────
+// -- Type object ------------------------------------------------------------
 
 PyTypeObject EntityBuilderType = { PyVarObject_HEAD_INIT(NULL, 0) };
 
 
-// ── Getters ────────────────────────────────────────────────────────────────
+// -- Getters ----------------------------------------------------------------
 
 static PyObject* EntityBuilder_get_name(EntityBuilder* self, void*)
 {
@@ -23,8 +42,8 @@ static PyObject* EntityBuilder_get_data(EntityBuilder* self, void*)
     return Py_NewRef(self->m_data);
 }
 
-// ── Setters ────────────────────────────────────────────────────────────────
-// Builder pattern — setters return the object itself for chaining (see below)
+// -- Setters ----------------------------------------------------------------
+// Builder pattern - setters return the object itself for chaining (see below)
 
 static int EntityBuilder_set_name(EntityBuilder* self, PyObject* value, void*)
 {
@@ -50,7 +69,7 @@ static int EntityBuilder_set_entityType(EntityBuilder* self, PyObject* value, vo
 
 static int EntityBuilder_set_data(EntityBuilder* self, PyObject* value, void*)
 {
-    // Accept dict or None — reject everything else
+    // Accept dict or None - reject everything else
     if (!value || (value != Py_None && !PyDict_Check(value)))
     {
         PyErr_SetString(PyExc_TypeError, "data must be a dict or None");
@@ -60,7 +79,7 @@ static int EntityBuilder_set_data(EntityBuilder* self, PyObject* value, void*)
     return 0;
 }
 
-// ── GetSet table ───────────────────────────────────────────────────────────
+// -- GetSet table -----------------------------------------------------------
 
 static PyGetSetDef EntityBuilder_getsetters[] = {
     {"name",       (getter)EntityBuilder_get_name,       (setter)EntityBuilder_set_name,       "Entity name",       nullptr},
@@ -69,7 +88,7 @@ static PyGetSetDef EntityBuilder_getsetters[] = {
     {NULL}
 };
 
-// ── Build method ───────────────────────────────────────────────────────────
+// -- Build method -----------------------------------------------------------
 
 std::map<std::string, std::string> externalToInternalTypes = { {"Curve","EntityResult1DCurve"}, {"Plot","EntityResult1DPlot"}, {"3DResults","EntityResult3D"} };
 
@@ -104,14 +123,14 @@ static PyObject* EntityBuilder_build(EntityBuilder* self, PyObject* Py_UNUSED(ig
     Py_RETURN_NONE;
 }
 
-// ── Methods table ──────────────────────────────────────────────────────────
+// -- Methods table ----------------------------------------------------------
 
 static PyMethodDef EntityBuilder_methods[] = {
     {"build", (PyCFunction)EntityBuilder_build, METH_NOARGS, "Build the entity in OpenTwin."},
     {NULL}
 };
 
-// ── Lifecycle ──────────────────────────────────────────────────────────────
+// -- Lifecycle --------------------------------------------------------------
 
 static void EntityBuilder_dealloc(EntityBuilder* self)
 {
@@ -139,7 +158,7 @@ static int EntityBuilder_init(EntityBuilder* self, PyObject* args, PyObject* kwa
 
     static const char* kwlist[] = { "name", "entityType", "data", nullptr };
 
-    // "ss|O" — two required strings, one optional Python object
+    // "ss|O" - two required strings, one optional Python object
     if (!PyArg_ParseTupleAndKeywords(args, kwargs, "ss|O",
         const_cast<char**>(kwlist),
         &name, &entityType, &data))
@@ -167,7 +186,7 @@ static int EntityBuilder_init(EntityBuilder* self, PyObject* args, PyObject* kwa
 }
 
 
-// ── Registration ───────────────────────────────────────────────────────────
+// -- Registration -----------------------------------------------------------
 
 bool EntityBuilder_registerType(PyObject* module)
 {

@@ -22,7 +22,7 @@
 #include "OTBlockEntities/Circuit/EntityBlockCircuitSubCircuit.h"
 #include <algorithm>
 
-// Registrierung im Factory-System für automatische Instanziierung
+// Registration in the factory system for automatic instantiation
 static CircuitElement::Registrar<CircuitElementSubcircuit> registrar("EntityBlockCircuitSubcircuit");
 
 CircuitElementSubcircuit::CircuitElementSubcircuit(std::string modelName, std::string itemName, std::string editorName, ot::UID Uid, std::string netlistName)

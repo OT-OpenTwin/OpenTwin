@@ -1,7 +1,26 @@
+// @otlicense
+// File: PythonStructDatasetInfo.cpp
+// 
+// License:
+// Copyright 2025 by OpenTwin
+//  
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//  
+//     http://www.apache.org/licenses/LICENSE-2.0
+//  
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+// @otlicense-end
+
 #include "Python classes/PythonStructDatasetInfo.h"
 #include "PythonObjectBuilder.h"
 
-// ── Getters ────────────────────────────────────────────────────────────────
+// -- Getters ----------------------------------------------------------------
 //OT_DATASETINFO_GETTER(m_quantityUnit, quantity_unit)
 //OT_DATASETINFO_GETTER(m_dependingParameter, depending_parameter)
 //OT_DATASETINFO_GETTER(m_dependingParameterUnits, depending_parameter_units)
@@ -62,7 +81,7 @@ static PyObject *getDependingParameterUnits(PythonStructDatasetInfo *self, void 
 }
 
 
-// ── GetSet table ───────────────────────────────────────────────────────────
+// -- GetSet table -----------------------------------------------------------
 
 static PyGetSetDef PythonStructDatasetInfo_getsetters[] = {
     {"series_name", (getter)getSeriesName, nullptr, "Series name", nullptr},
@@ -72,12 +91,12 @@ static PyGetSetDef PythonStructDatasetInfo_getsetters[] = {
     {"depending_parameter_units", (getter)getDependingParameterUnits, nullptr, "Mapping parameter name -> unit", nullptr},
     {nullptr}};
 
-// ── Methods table ──────────────────────────────────────────────────────────
+// -- Methods table ----------------------------------------------------------
 
 static PyMethodDef PythonStructDatasetInfo_methods[] = {
     {nullptr}};
 
-// ── Lifecycle ──────────────────────────────────────────────────────────────
+// -- Lifecycle --------------------------------------------------------------
 
 static void PythonStructDatasetInfo_dealloc(PythonStructDatasetInfo *self)
 {
@@ -231,11 +250,11 @@ static PyObject *PythonStructDatasetInfo_repr(PythonStructDatasetInfo *self)
 	    static_cast<PyObject *>(qUnit), static_cast<PyObject *>(params), static_cast<PyObject *>(units));
 }
 
-// ── Type object ────────────────────────────────────────────────────────────
+// -- Type object ------------------------------------------------------------
 
 PyTypeObject PythonStructDatasetInfoType = {PyVarObject_HEAD_INIT(NULL, 0)};
 
-// ── Registration ───────────────────────────────────────────────────────────
+// -- Registration -----------------------------------------------------------
 
 bool PythonStructDatasetInfo_registerType(PyObject *module)
 {
