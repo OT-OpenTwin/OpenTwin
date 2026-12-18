@@ -37,6 +37,9 @@ public:
 	//! positive selects the cell on the increasing coordinate side of that line.
 	CartesianPortMask(EntityMeshCartesianData& mesh, const Selection& faces,
 		int normal, size_t gridLine, bool positive);
+	//! For outward propagation reflect only the inward offset about the selected plane.
+	CartesianPortMask(EntityMeshCartesianData& mesh, const Selection& faces,
+		int normal, size_t gridLine, bool positive, bool invert);
 
 	int getNormalDirection() const { return m_normal; }
 	size_t getPlaneIndex() const { return m_plane; }

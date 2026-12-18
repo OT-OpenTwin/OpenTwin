@@ -27,10 +27,15 @@
 #include "OTCADEntities/EntityWaveguidePort.h"
 
 static EntityFactoryRegistrar<EntityWaveguidePort> registrar(EntityWaveguidePort::className());
+static EntityFactoryRegistrar<EntityGeneralWaveguidePort> generalRegistrar(EntityGeneralWaveguidePort::className());
 
-EntityWaveguidePort::EntityWaveguidePort() : EntityFaceAnnotation(0, nullptr, nullptr, nullptr)
+EntityWaveguidePort::EntityWaveguidePort() : EntityWaveguidePort(false)
 {
-	createProperties();
+}
+
+EntityWaveguidePort::EntityWaveguidePort(bool general) : EntityFaceAnnotation(0, nullptr, nullptr, nullptr)
+{
+	createProperties(general);
 }
 
 EntityWaveguidePort::EntityWaveguidePort(ot::UID ID, EntityBase *parent, EntityObserver *obs, ModelState *ms) :
@@ -39,13 +44,19 @@ EntityWaveguidePort::EntityWaveguidePort(ot::UID ID, EntityBase *parent, EntityO
 	createProperties();
 }
 
-void EntityWaveguidePort::createProperties()
+void EntityWaveguidePort::createProperties(bool general)
 {
 	ot::EntityTreeItem treeItem = getTreeItem();
 	treeItem.setVisibleIcon("Default/FaceAnnotationVisible");
 	treeItem.setHiddenIcon("Default/FaceAnnotationHidden");
 	this->setDefaultTreeItem(treeItem);
 
+	if (general)
+	{
+		EntityPropertiesSelection::createProperty("Port", "Port type", { "General" }, "General", "GeneralWaveguidePort", getProperties());
+		EntityPropertiesBoolean::createProperty("Port", "Invert direction", false, "GeneralWaveguidePort", getProperties());
+		return;
+	}
 	EntityPropertiesSelection::createProperty("Port", "Port type", { "Rectangular" }, "Rectangular", "WaveguidePort", getProperties());
 	EntityPropertiesSelection::createProperty("Port", "Mode", { "TE10", "TE01", "TE20", "TE21", "TE22", "TE30", "TE31", "TE32", "TE33" }, "TE10", "WaveguidePort", getProperties());
 }

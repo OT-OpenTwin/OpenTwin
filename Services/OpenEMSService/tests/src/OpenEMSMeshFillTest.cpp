@@ -19,6 +19,10 @@
 
 #include "gtest/gtest.h"
 #include "OpenEMSMeshFill.h"
+#include "GeneralPort.h"
+#include "OTCADEntities/EntityWaveguidePort.h"
+#include "OTModelEntities/EntityFactory.h"
+#include "OTModelEntities/EntityFacetData.h"
 #include "SubprocessManager.h"
 #include "OTModelEntities/EntityMeshCartesianData.h"
 #include "OTModelEntities/EntityMeshCartesianFaceList.h"
@@ -32,6 +36,49 @@
 #include <bsoncxx/builder/basic/kvp.hpp>
 #include <bsoncxx/json.hpp>
 #include <sstream>
+
+TEST(GeneralPort, FactoryPreservesRectangularPortAndCreatesGeneralFaceAnnotation)
+{
+	EntityWaveguidePort original;
+	EXPECT_NE(original.getProperties().getProperty("Mode"), nullptr);
+	std::unique_ptr<EntityBase> created(EntityFactory::instance().create(EntityGeneralWaveguidePort::className()));
+	auto port = dynamic_cast<EntityGeneralWaveguidePort*>(created.get());
+	ASSERT_NE(port, nullptr);
+	EXPECT_EQ(port->getProperties().getProperty("Mode"), nullptr);
+	auto invert = dynamic_cast<EntityPropertiesBoolean*>(port->getProperties().getProperty("Invert direction"));
+	ASSERT_NE(invert, nullptr);
+	EXPECT_FALSE(invert->getValue());
+	EntityFaceAnnotationData pick;
+	std::string name = "End";
+	pick.setData("Geometry/Guide", 42, name);
+	port->addFacePick(pick);
+	EXPECT_NE(port->getProperties().getProperty("Face name (1)"), nullptr);
+}
+
+TEST(GeneralPort, DeterminesDirectionAndRejectsNonplanarFaces)
+{
+	EntityMeshCartesianData mesh;
+	mesh.getMeshLinesX() = { 0, 1, 4 };
+	mesh.getMeshLinesY() = { 0, 1 };
+	mesh.getMeshLinesZ() = { 0, 1, 2 };
+	EntityFacetData facets;
+	auto& nodes = facets.getNodeVector();
+	nodes.emplace_back().setCoords(0, 0, 0);
+	nodes.emplace_back().setCoords(0, 1, 0);
+	nodes.emplace_back().setCoords(4, 1, 0);
+	nodes.emplace_back().setCoords(4, 0, 0);
+	facets.getTriangleList().emplace_back(0, 1, 2, 1);
+	facets.getTriangleList().emplace_back(0, 2, 3, 1);
+	CartesianPortMask::Selection faces{ { &facets, { 1 } } };
+	auto plane = GeneralPort::determinePlane(faces, 1., false);
+	EXPECT_EQ(plane.normal, 2);
+	EXPECT_TRUE(plane.positive);
+	EXPECT_FALSE(GeneralPort::determinePlane(faces, 1., true).positive);
+	CartesianPortMask mask(mesh, faces, plane.normal, 0, plane.positive);
+	EXPECT_EQ(mask.getMask(), (std::vector<char>{ 1, 1 }));
+	nodes[1].setCoords(0, 1, 0.1);
+	EXPECT_THROW(GeneralPort::determinePlane(faces, 1., false), std::runtime_error);
+}
 
 TEST(OpenEMSMeshFill, NewSolversDefaultToMeshFillAndExistingSolversKeepTheirMode)
 {

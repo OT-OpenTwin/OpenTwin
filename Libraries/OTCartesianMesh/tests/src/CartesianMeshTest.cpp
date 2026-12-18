@@ -57,6 +57,9 @@ TEST_F(CartesianMeshTest, MaskUsesTriangleOverlapAndSnapsToRequestedLayer)
 	EXPECT_EQ(mask.getMask(), (std::vector<char>{ 1, 1 }));
 	EXPECT_FALSE(mask.isInside(0, 0));
 	EXPECT_FALSE(mask.isInside(3, 0));
+	CartesianPortMask reversed(mesh, { { &facets, { 7 } } }, 2, 1, false, true);
+	EXPECT_EQ(reversed.getPlaneIndex(), 0u);
+	EXPECT_EQ(reversed.getMask(), mask.getMask());
 	EXPECT_DOUBLE_EQ(facets.getNodeVector()[0].getCoord(2), 0.);
 }
 

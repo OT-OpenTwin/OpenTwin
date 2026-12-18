@@ -45,5 +45,5 @@ private:
 	friend class CartesianPortMask;
 	static Bounds render(EntityFacetData& facets, double step, std::vector<double>* grid[3], size_t my, size_t mz,
 		std::vector<char>& fill, EntityGeometry* shape, TriangleCells* triangles,
-		const std::set<ot::UID>* selected = nullptr, int normal = 2, double shift = 0.);
+		const std::set<ot::UID>* selected = nullptr, int normal = 2, double shift = 0., bool invert = false);
 };

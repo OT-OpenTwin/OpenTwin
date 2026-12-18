@@ -46,11 +46,22 @@ public:
 	virtual void postGeometryUpdates(void) override;
 	virtual void setName(const std::string& _name) override;
 
+protected:
+	explicit EntityWaveguidePort(bool general);
+
 private:
-	void createProperties(void);
+	void createProperties(bool general = false);
 	virtual int getSchemaVersion(void) override { return 1; };
 	virtual void addStorageData(bsoncxx::builder::basic::document &storage) override;
 	virtual void readSpecificDataFromDataBase(const bsoncxx::document::view &doc_view, std::map<ot::UID, EntityBase *> &entityMap) override;
 	void setTextStringFromName(void);
+};
+
+class OT_CADENTITIES_API_EXPORT EntityGeneralWaveguidePort : public EntityWaveguidePort
+{
+public:
+	EntityGeneralWaveguidePort() : EntityWaveguidePort(true) {}
+	static std::string className() { return "EntityGeneralWaveguidePort"; }
+	std::string getClassName() const override { return className(); }
 };
 

@@ -29,7 +29,12 @@
 using Lines = std::vector<double>;
 
 CartesianPortMask::CartesianPortMask(EntityMeshCartesianData& mesh, const Selection& faces,
-	int normal, size_t gridLine, bool positive) : m_normal(normal)
+	int normal, size_t gridLine, bool positive) : CartesianPortMask(mesh, faces, normal, gridLine, positive, false)
+{
+}
+
+CartesianPortMask::CartesianPortMask(EntityMeshCartesianData& mesh, const Selection& faces,
+	int normal, size_t gridLine, bool positive, bool invert) : m_normal(normal)
 {
 	Lines* grid[] = { &mesh.getMeshLinesX(), &mesh.getMeshLinesY(), &mesh.getMeshLinesZ() };
 	if (normal < 0 || normal > 2 || faces.empty()) throw std::invalid_argument("Invalid port selection");
@@ -93,11 +98,11 @@ CartesianPortMask::CartesianPortMask(EntityMeshCartesianData& mesh, const Select
 	const size_t stride[] = { 1, local[0].size() - 1, (local[0].size() - 1) * (local[1].size() - 1) };
 	const size_t nu = local[u].size() - 1, nv = local[v].size() - 1;
 	std::vector<char> hits(nu * nv, 0);
-	const double shift = m_position - 0.5 * (low[normal] + high[normal]);
+	const double shift = m_position - (invert ? -0.5 : 0.5) * (low[normal] + high[normal]);
 	for (const auto& selection : faces)
 	{
 		CartesianMeshRasterizer::render(*selection.first, step, layer, stride[1], stride[2], hits, nullptr, nullptr,
-			&selection.second, normal, shift);
+			&selection.second, normal, shift, invert);
 	}
 
 	m_uBegin = nu;

@@ -19,6 +19,9 @@
 
 #include "FDTDSolver.h"
 #include "OpenEMSMeshFill.h"
+#include "GeneralPort.h"
+#include "OTCartesianMesh/CartesianPortMask.h"
+#include "OTCartesianMesh/CartesianMeshFill.h"
 
 #include "Application.h"
 #include "ResultManager.h"
@@ -974,6 +977,8 @@ void FDTDSolver::readPorts()
 
 	for (auto port : portEntitiesInfo)
 	{
+		if (port.getEntityType() == EntityGeneralWaveguidePort::className())
+			throw std::string("The mode solver for general waveguide ports is not yet available.");
 		EntityBase* portEntity = ot::EntityAPI::readEntityFromEntityIDandVersion(port.getEntityID(), port.getEntityVersion());
 
 		EntityWaveguidePort* waveguidePort = dynamic_cast<EntityWaveguidePort*>(portEntity);
@@ -1418,7 +1423,9 @@ void FDTDSolver::addUnits(std::stringstream& runCommand)
 	runCommand << "tunit = " << entityUnits->getScaleToSITime() << "\n";
 }
 
-void FDTDSolver::addMeshFill(EntityMeshCartesianData& meshData, std::stringstream& runCommand)
+static void readMeshMaterials(EntityMeshCartesian* meshEntity, EntityMeshCartesianData& meshData,
+	std::vector<std::unique_ptr<EntityBase>>& entities, std::vector<EntityMeshCartesianItem*>& items,
+	std::vector<OpenEMSMeshFill::Material>& materials)
 {
 	auto conformal = dynamic_cast<EntityPropertiesBoolean*>(meshEntity->getProperties().getProperty("Conformal meshing"));
 	if (conformal && conformal->getValue())
@@ -1434,8 +1441,6 @@ void FDTDSolver::addMeshFill(EntityMeshCartesianData& meshData, std::stringstrea
 		throw std::runtime_error("Incomplete Cartesian mesh data. Please regenerate the mesh.");
 	}
 	DataBase::instance().prefetchDocumentsFromStorage(info);
-	std::vector<std::unique_ptr<EntityBase>> entities;
-	std::vector<EntityMeshCartesianItem*> items;
 	std::set<std::string> names;
 	for (const auto& entry : info)
 	{
@@ -1476,7 +1481,7 @@ void FDTDSolver::addMeshFill(EntityMeshCartesianData& meshData, std::stringstrea
 	}
 
 	// A material background is already a mesh item. Only unassigned cells are field free.
-	std::vector<OpenEMSMeshFill::Material> materials(1);
+	materials.resize(1);
 	materials.front().pec = true;
 	for (auto item : items)
 	{
@@ -1484,8 +1489,88 @@ void FDTDSolver::addMeshFill(EntityMeshCartesianData& meshData, std::stringstrea
 		if (it == byName.end()) throw std::runtime_error("Unknown mesh material: " + item->getMaterial());
 		materials.push_back(it->second);
 	}
+}
+
+void FDTDSolver::addMeshFill(EntityMeshCartesianData& meshData, std::stringstream& runCommand)
+{
+	std::vector<std::unique_ptr<EntityBase>> entities;
+	std::vector<EntityMeshCartesianItem*> items;
+	std::vector<OpenEMSMeshFill::Material> materials;
+	readMeshMaterials(meshEntity, meshData, entities, items, materials);
 	OpenEMSMeshFill::writeGeometry(meshData, items, materials, tempDirPath, runCommand);
 	maximumObjectPriority = 2;
+}
+
+GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMeshCartesian& mesh, EntityWaveguidePort& port)
+{
+	auto load = [](const auto& key) {
+		ot::EntityInformation info;
+		if (!ot::ModelServiceAPI::getEntityInformation(key, info))
+			throw std::runtime_error("Missing mesh geometry. Regenerate the Cartesian mesh.");
+		return std::unique_ptr<EntityBase>(ot::EntityAPI::readEntityFromEntityIDandVersion(info.getEntityID(), info.getEntityVersion()));
+	};
+	auto data = load(mesh.getMeshDataStorageId());
+	auto grid = dynamic_cast<EntityMeshCartesianData*>(data.get());
+	if (!grid) throw std::runtime_error("Unable to read Cartesian mesh data.");
+	auto& props = port.getProperties();
+	auto count = dynamic_cast<EntityPropertiesInteger*>(props.getProperty("Number of faces"));
+	auto reverse = dynamic_cast<EntityPropertiesBoolean*>(props.getProperty("Invert direction"));
+	if (!count || count->getValue() < 1 || !reverse) throw std::runtime_error("Incomplete general port definition.");
+
+	// Use the full bodies from the mesh snapshot. The port annotation alone has no side faces.
+	std::map<std::string, std::unique_ptr<EntityBase>> facetData;
+	CartesianPortMask::Selection selection;
+	for (int i = 1; i <= count->getValue(); ++i)
+	{
+		const auto suffix = " (" + std::to_string(i) + ")";
+		auto reference = dynamic_cast<EntityPropertiesString*>(props.getProperty("Reference entity" + suffix));
+		auto name = dynamic_cast<EntityPropertiesString*>(props.getProperty("Face name" + suffix));
+		if (!reference || !name || name->getValue().empty()) throw std::runtime_error("Missing CAD face reference.");
+		const auto path = mesh.getName() + "/" + reference->getValue();
+		auto& stored = facetData[path];
+		if (!stored)
+		{
+			auto body = load(path);
+			auto geometry = dynamic_cast<EntityGeometry*>(body.get());
+			if (!geometry) throw std::runtime_error("Missing mesh geometry for " + reference->getValue());
+			stored = load(geometry->getFacetsStorageObjectID());
+		}
+		auto facets = dynamic_cast<EntityFacetData*>(stored.get());
+		if (!facets) throw std::runtime_error("Missing facets for " + reference->getValue());
+		bool found = false;
+		for (const auto& face : facets->getFaceNameMap())
+		{
+			if (face.second != name->getValue()) continue;
+			selection[facets].insert(face.first);
+			found = true;
+		}
+		if (!found) throw std::runtime_error("Could not resolve CAD face " + name->getValue() + " in " + path);
+	}
+
+	const auto plane = GeneralPort::determinePlane(selection, grid->getSmallestStepWidth(), reverse->getValue());
+	const std::vector<double>* lines[] = { &grid->getMeshLinesX(), &grid->getMeshLinesY(), &grid->getMeshLinesZ() };
+	const auto& w = *lines[plane.normal];
+	auto boundary = [&](const std::string& end) {
+		const auto key = std::string(1, "XYZ"[plane.normal]) + end;
+		auto property = dynamic_cast<EntityPropertiesSelection*>(solver.getProperties().getProperty(key));
+		return property ? property->getValue() : std::string("PEC");
+	};
+	double from, to;
+	findPortRange(plane.position, w, boundary("min"), boundary("max"), plane.positive ? 1. : -1., from, to);
+	const size_t line = std::lower_bound(w.begin(), w.end(), from) - w.begin();
+	CartesianPortMask mask(*grid, selection, plane.normal, line, plane.positive, reverse->getValue());
+	std::vector<std::unique_ptr<EntityBase>> entities;
+	std::vector<EntityMeshCartesianItem*> items;
+	std::vector<OpenEMSMeshFill::Material> materials;
+	readMeshMaterials(&mesh, *grid, entities, items, materials);
+	CartesianMeshFill fill(*grid, items, plane.normal);
+	std::vector<CartesianMeshFill::ItemIndex> cells;
+	fill.createPlaneFill(mask.getPlaneIndex(), mask.getUBegin(), mask.getUEnd(), mask.getVBegin(), mask.getVEnd(), cells);
+	const auto& u = *lines[(plane.normal + 1) % 3];
+	const auto& v = *lines[(plane.normal + 2) % 3];
+	std::vector<double> localU(u.begin() + mask.getUBegin(), u.begin() + mask.getUEnd() + 1);
+	std::vector<double> localV(v.begin() + mask.getVBegin(), v.begin() + mask.getVEnd() + 1);
+	return { plane, std::move(mask), std::move(localU), std::move(localV), std::move(cells), std::move(materials) };
 }
 
 void FDTDSolver::addGeometry(std::stringstream& runCommand)

@@ -31,7 +31,7 @@ using Lines = std::vector<double>;
 
 CartesianMeshRasterizer::Bounds CartesianMeshRasterizer::render(EntityFacetData& facets, double step, Lines* grid[3], size_t my, size_t mz,
 	std::vector<char>& fill, EntityGeometry* shape, CartesianMeshRasterizer::TriangleCells* triangles,
-	const std::set<ot::UID>* selected, int normal, double shift)
+	const std::set<ot::UID>* selected, int normal, double shift, bool invert)
 {
 	const double inward = 0.2 * step;
 	const float delta = static_cast<float>(0.01 * inward);
@@ -53,7 +53,7 @@ CartesianMeshRasterizer::Bounds CartesianMeshRasterizer::render(EntityFacetData&
 			nodes[i][0] = p.getX();
 			nodes[i][1] = p.getY();
 			nodes[i][2] = p.getZ();
-			nodes[i][normal] = static_cast<float>(nodes[i][normal] + shift);
+			nodes[i][normal] = static_cast<float>(shift + (invert ? -nodes[i][normal] : nodes[i][normal]));
 		}
 
 		float low[3], high[3];

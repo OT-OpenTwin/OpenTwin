@@ -44,6 +44,7 @@
 #include "OTCADEntities/EntityFieldDump.h"
 #include "OTCADEntities/EntityLumpedFDTDPort.h"
 #include "OTCADEntities/EntityMicrostripPort.h"
+#include "OTCADEntities/EntityWaveguidePort.h"
 #include "OTCADEntities/EntityFarfieldDump.h"
 
 #include <direct.h>
@@ -85,6 +86,10 @@ Application::Application()
 	m_addWaveguidePortButton.setButtonLockFlags(ot::LockType::ModelWrite);
 	connectToolBarButton(m_addWaveguidePortButton, this, &Application::handleAddWaveguidePort);
 
+	m_addGeneralPortButton = ot::ToolBarButtonCfg("OpenEMS", "Ports", "Add General Port", "Default/FaceSelect");
+	m_addGeneralPortButton.setButtonLockFlags(ot::LockType::ModelWrite);
+	connectToolBarButton(m_addGeneralPortButton, this, &Application::handleAddGeneralPort);
+
 	m_addFieldDumpButton = ot::ToolBarButtonCfg("OpenEMS", "Field Dumps", "Add Field Dump", "Default/FieldDumpVisible");
 	m_addFieldDumpButton.setButtonLockFlags(ot::LockType::ModelWrite);
 	connectToolBarButton(m_addFieldDumpButton, this, &Application::handleAddFieldDump);
@@ -124,6 +129,7 @@ void Application::uiConnected(ot::components::UiComponent * _ui) {
 	_ui->addMenuButton(m_addLumpedPortButton);
 	_ui->addMenuButton(m_addMicrostripPortButton);
 	_ui->addMenuButton(m_addWaveguidePortButton);
+	_ui->addMenuButton(m_addGeneralPortButton);
 	_ui->addMenuButton(m_addFieldDumpButton);
 	_ui->addMenuButton(m_addFarfieldDumpButton);
 
@@ -421,8 +427,22 @@ void Application::handleAddMicrostripPort()
 
 void Application::handleAddWaveguidePort()
 {
+	startWaveguidePortSelection(false);
+}
+
+void Application::handleAddGeneralPort()
+{
+	startWaveguidePortSelection(true);
+}
+
+void Application::startWaveguidePortSelection(bool general)
+{
 	std::list<std::string> selectedSolvers = getSelectedOpenEMSSolvers();
-	if (selectedSolvers.size() != 1) return;
+	if (selectedSolvers.size() != 1)
+	{
+		getUiComponent()->displayWarningPrompt("Select one openEMS solver before adding a port.");
+		return;
+	}
 
 	std::string currentSolver = selectedSolvers.front();
 
@@ -433,14 +453,15 @@ void Application::handleAddWaveguidePort()
 	options.insert_or_assign("colorB", std::to_string(TemplateDefaultManager::getTemplateDefaultManager()->getDefaultColor("PHREEC", "Port color", 2, 0)));
 	options.insert_or_assign("BaseName", currentSolver + "/Ports/");
 	options.insert_or_assign("ModelStateName", "create waveguide port");
-	options.insert_or_assign("EntityType", "EntityWaveguidePort");
+	options.insert_or_assign("EntityType", general ? EntityGeneralWaveguidePort::className() : EntityWaveguidePort::className());
 
 	ot::ServiceBase* receiver = getConnectedServiceByName("Model");
 
 	if (receiver != nullptr)
 	{
 		this->getUiComponent()->selectEntity(ot::ModelServiceAPI::getCurrentVisualizationModelID(), "Geometry");
-		this->getUiComponent()->enterEntitySelectionMode(ot::ModelServiceAPI::getCurrentVisualizationModelID(), ot::components::UiComponent::FACE, true, "", ot::components::UiComponent::PORT, "create a new waveguide port", options, receiver->getServiceID());
+		this->getUiComponent()->enterEntitySelectionMode(ot::ModelServiceAPI::getCurrentVisualizationModelID(), ot::components::UiComponent::FACE, true, "", ot::components::UiComponent::PORT,
+			general ? "select coplanar faces perpendicular to X, Y or Z for the general port" : "create a new waveguide port", options, receiver->getServiceID());
 	}
 }
 
@@ -583,6 +604,11 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::list<ot::E
 	if (meshEntity == nullptr) return;
 
 	// Delete previous solver results
+	if (!ot::ModelServiceAPI::getIDsOfFolderItemsOfType(solverEntity->getName() + "/Ports", EntityGeneralWaveguidePort::className(), false).empty())
+	{
+		getUiComponent()->displayMessage("The mode solver for general waveguide ports is not yet available. Existing results have been retained.\n");
+		return;
+	}
 	deleteSingleSolverResults(solverEntity);
 
 	// Create the temp file for running the solver

@@ -27,6 +27,7 @@
 #include <complex>
 #include <memory>
 
+namespace GeneralPort { struct Section; }
 class Application;
 
 class EntityBase;
@@ -51,6 +52,7 @@ public:
 	virtual ~FDTDSolver();
 
 	std::string generateRunCommand();
+	static GeneralPort::Section extractPortSection(EntityBase& solver, EntityMeshCartesian& mesh, EntityWaveguidePort& port);
 	void convertAndStoreResults(const std::string &logFileText);
 	double getEnergyStopLevel() const { return energyStopLevel; };
 
@@ -98,7 +100,7 @@ private:
 	std::list<std::map<int, double>> parseExcitations(std::string_view input);
 	void readPorts();
 	bool parsePortNumber(const std::string& name, int& portNumber);
-	void findPortRange(double position, const std::vector<double>& gridLines, const std::string& minBoundary, const std::string& maxBoundary, double nx, double& from, double& to);
+	static void findPortRange(double position, const std::vector<double>& gridLines, const std::string& minBoundary, const std::string& maxBoundary, double nx, double& from, double& to);
 	void convertAndStoreSParameters(ResultManager& result1D);
 	void convertAndStorePortImpedances(ResultManager& result1D);
 	void convertAndStoreFarfields(const std::string &resultFolderName, const std::string &excitationString, ResultManager &result1D);
