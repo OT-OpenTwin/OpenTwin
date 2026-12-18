@@ -45,6 +45,7 @@ public:
 	//! @brief Initialises the lookup-paths and the entire interpreter. 
 	//! If the custom environment name is not empty, it will be added as additional lookup
 	void initializePythonInterpreter(InterpreterPathSettings& _interpreterPathSettings);
+	bool isInterpreterInitialized() const { return m_interpreterSuccessfullyInitialized; }
 	void setPackageHandler(PackageHandler* _packageHandler) { m_packageHandler = _packageHandler; }
 	void closePythonInterpreter();
 

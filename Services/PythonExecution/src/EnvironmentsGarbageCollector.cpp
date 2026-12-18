@@ -103,6 +103,8 @@ void EnvironmentsGarbageCollector::run()
     assert(!m_interpreterPathSettings.getBinPath().empty());
     try
     {
+        if (!std::filesystem::is_directory(m_interpreterPathSettings.getManifestEnvironmentsBasePath()))
+            return;
         markForCleanup();
         removeMarkedEnvironments();
     }

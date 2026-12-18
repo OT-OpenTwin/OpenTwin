@@ -115,3 +115,41 @@ TEST_F(FixturePythonAPI, PipelinePortsPreserveTypedDataAndMetadata)
 	EXPECT_EQ(builder.getInt32Value(_wrapper.getGlobalVariable("second_id", _moduleName), "second_id"), 84);
 	EXPECT_EQ(builder.getStringValue(_wrapper.getGlobalVariable("origin", _moduleName), "origin"), "Model");
 }
+
+TEST_F(FixturePythonAPI, PipelinePortsAcceptScalarJsonData)
+{
+	SetupModule(
+		"import json\n"
+		"import OpenTwin\n"
+		"OpenTwin.SetPortData('DisplayValue', '329')\n"
+		"OpenTwin.SetPortData('ScalarText', json.dumps('table cell'))\n"
+		"OpenTwin.SetPortData('ScalarFlag', 'false')\n"
+		"OpenTwin.SetPortData('ScalarNull', 'null')\n"
+		"cell = json.loads(OpenTwin.GetPortData('DisplayValue'))\n"
+		"text = json.loads(OpenTwin.GetPortData('ScalarText'))\n"
+		"flag_is_false = int(json.loads(OpenTwin.GetPortData('ScalarFlag')) is False)\n"
+		"null_is_none = int(json.loads(OpenTwin.GetPortData('ScalarNull')) is None)\n");
+
+	PythonObjectBuilder builder;
+	EXPECT_EQ(builder.getInt32Value(_wrapper.getGlobalVariable("cell", _moduleName), "cell"), 329);
+	EXPECT_EQ(builder.getStringValue(_wrapper.getGlobalVariable("text", _moduleName), "text"), "table cell");
+	EXPECT_EQ(builder.getInt32Value(_wrapper.getGlobalVariable("flag_is_false", _moduleName), "flag_is_false"), 1);
+	EXPECT_EQ(builder.getInt32Value(_wrapper.getGlobalVariable("null_is_none", _moduleName), "null_is_none"), 1);
+}
+
+TEST_F(FixturePythonAPI, PipelinePortsRejectMalformedJsonWithoutOverwritingData)
+{
+	SetupModule(
+		"import OpenTwin\n"
+		"OpenTwin.SetPortData('InvalidJsonTest', '[42]')\n"
+		"error = ''\n"
+		"try:\n"
+		"    OpenTwin.SetPortData('InvalidJsonTest', '329 trailing text')\n"
+		"except RuntimeError as exc:\n"
+		"    error = str(exc)\n"
+		"data = OpenTwin.GetPortData('InvalidJsonTest')\n");
+
+	PythonObjectBuilder builder;
+	EXPECT_EQ(builder.getStringValue(_wrapper.getGlobalVariable("error", _moduleName), "error"), "Invalid JSON data on port InvalidJsonTest.");
+	EXPECT_EQ(builder.getStringValue(_wrapper.getGlobalVariable("data", _moduleName), "data"), "[42]");
+}

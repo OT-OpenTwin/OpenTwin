@@ -22,6 +22,7 @@
 #include "OTCore/String.h"
 #include "OTCore/Logging/Logger.h"
 #include "PredefinedEnvironments.h"
+#include <Python.h>
 
 InterpreterPathSettings::InterpreterPathSettings(ot::UID _manifestUID)
 {
@@ -64,23 +65,17 @@ void InterpreterPathSettings::setupBasePaths()
 	}
 	else
 	{
-		m_manifestEnvironmentBase = sharedNoAdminRightsPath + "\\OpenTwin\\PythonEnvironments\\";
+		m_manifestEnvironmentBase = sharedNoAdminRightsPath + "\\OpenTwin\\PythonEnvironments-" +
+			std::to_string(PY_MAJOR_VERSION) + "." + std::to_string(PY_MINOR_VERSION);
 	}
-#ifdef _DEBUG
-	const std::string pythonRootEnvVarName = "OT_PYTHON_ROOT";
-	std::string pythonRoot = ot::OperatingSystem::getEnvironmentVariableString(pythonRootEnvVarName.c_str());
-	assert(!pythonRoot.empty());
-	
-
-	m_environmentsBase = pythonRoot + "\\Environments";
-	m_binPath = pythonRoot + "\\Interpreter\\Debug";
-	m_home = m_environmentsBase + "\\CoreEnvironment";
-	m_dllPath = m_home +"\\DLLs\\Debug";
-	m_libPath = m_home + "\\Lib";
-
-#else
-	// If not found, we are in deployment mode. The dlls are laying next to the executable and the environments are in a subfolder
-	if (devEnvRoot.empty())
+	const std::string pythonRoot = ot::OperatingSystem::getEnvironmentVariableString("OT_PYTHON_ROOT");
+	if (!devEnvRoot.empty() && !pythonRoot.empty())
+	{
+		m_environmentsBase = pythonRoot + "\\Environments";
+		m_binPath = pythonRoot + "\\Interpreter\\Release";
+		m_dllPath = m_environmentsBase + "\\CoreEnvironment\\DLLs\\Release";
+	}
+	else if (devEnvRoot.empty())
 	{
 		m_environmentsBase = ".\\PythonEnvironments";
 		m_binPath = ".";
@@ -90,11 +85,10 @@ void InterpreterPathSettings::setupBasePaths()
 		m_environmentsBase = devEnvRoot + "\\Deployment\\PythonEnvironments";
 		m_binPath = devEnvRoot + "\\Deployment";
 	}
-	//Here we have the standart libs
 	m_home = m_environmentsBase + "\\CoreEnvironment";
-	m_dllPath = m_environmentsBase + "\\CoreEnvironment\\DLLs";
-	m_libPath = m_environmentsBase + "\\CoreEnvironment\\Lib";
-#endif
+	if (m_dllPath.empty())
+		m_dllPath = m_home + "\\DLLs";
+	m_libPath = m_home + "\\Lib";
 	std::string buildToolPath = m_environmentsBase + "\\" +  PredefinedEnvironments::getBuildToolsEnvironmentName();
 	m_defaultEnvironments.push_back(buildToolPath);
 }

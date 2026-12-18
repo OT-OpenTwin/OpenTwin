@@ -23,7 +23,7 @@ Initialize
 ``ot_initialize_bin_python(<Target> <ROOT_PATH_VAR> [EXPORT_MACRO])``
     Like ``ot_initialize_bin`` but forces the ``/MD`` runtime in every
     configuration and defines ``_RELEASEDEBUG`` (Debug) / ``NDEBUG`` (Release)
-    instead of ``_DEBUG``, so the target links the release ``python311.lib``.
+    instead of ``_DEBUG``, so the target links the release Python import library.
     Use only for binaries that embed CPython.
 
 Dependencies

@@ -81,27 +81,33 @@ void PythonWrapper::initializePythonInterpreter(InterpreterPathSettings& _interp
 	}
 	
 	PyConfig config;
-	PyConfig_InitPythonConfig(&config);
-	config.isolated = 1;
-	config.use_environment = 0;
+	PyConfig_InitIsolatedConfig(&config);
 	config.module_search_paths_set = 1;
 	config.site_import = 1;
 	std::string debugPathOverview = "";
-	for (std::wstring& pathComponent : lookupPaths) {
-		PyWideStringList_Append(&config.module_search_paths, pathComponent.c_str());
+	PyStatus status = PyConfig_SetString(&config, &config.home, homeW.c_str());
+	for (const std::wstring& pathComponent : lookupPaths) {
+		if (PyStatus_Exception(status))
+			break;
+		status = PyWideStringList_Append(&config.module_search_paths, pathComponent.c_str());
 		debugPathOverview += ot::String::toString(pathComponent) + ";";
 	}
-
-	PyConfig_SetString(&config, &config.home, homeW.c_str());
 
 	OT_LOG_D("Python path: " + debugPathOverview);
 	OT_LOG_D("Python home: " + _interpreterPathSettings.getHomePath());
 
-	int errorCode = PyImport_AppendInittab("OpenTwin", PythonExtensions::PyInit_OpenTwin);
-
-	Py_InitializeFromConfig(&config);
-	if (Py_IsInitialized() != 1) {
-		throw PythonException();
+	if (!PyStatus_Exception(status))
+	{
+		if (PyImport_AppendInittab("OpenTwin", PythonExtensions::PyInit_OpenTwin) < 0)
+			status = PyStatus_Error("Failed to register the OpenTwin module.");
+		else
+			status = Py_InitializeFromConfig(&config);
+	}
+	PyConfig_Clear(&config);
+	if (PyStatus_Exception(status))
+	{
+		const char* reason = status.err_msg ? status.err_msg : "Initialization requested an exit.";
+		throw std::runtime_error(std::string("Failed to initialize Python: ") + reason);
 	}
 	m_interpreterSuccessfullyInitialized = true;
 

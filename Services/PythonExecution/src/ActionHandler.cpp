@@ -114,11 +114,6 @@ ot::ReturnMessage ActionHandler::initialise(const ot::JsonDocument& doc)
 				ot::UID manifestUID = ot::json::getUInt64(doc, OT_ACTION_PARAM_Python_Environment);
 				m_pythonAPI.initializeEnvironment(manifestUID);
 			}
-			else
-			{
-				m_pythonAPI.initializeEnvironment("Core");
-				OT_LOG_D("Running only with core environment");
-			}
 		}
 		else if (serviceName == OT_INFO_SERVICE_TYPE_PYTHON_EXECUTION_SERVICE) {
 			OT_LOG_D("Initialise UID Generator");
@@ -341,9 +336,8 @@ ot::ReturnMessage ActionHandler::executeCommand(const ot::JsonDocument& doc) {
 	{
 		manifestUID = ot::invalidUID;
 	}
-	m_pythonAPI.checkEnvironmentIsInitialised(manifestUID);
-
 	try {
+		m_pythonAPI.checkEnvironmentIsInitialised(manifestUID);
 		m_pythonAPI.execute(executionCommand);
 		auto& result = DataBuffer::instance().getReturnDataByScriptName();
 		if (!result.empty()) 

@@ -29,10 +29,11 @@
 #include "OTModelEntities/EntityResultText.h"
 #include "OTModelEntities/EntityPythonManifest.h"
 #include "Application.h"
-#include "OutputPipelineRAII.h"
 #include "OTSystem/DateTime.h"
 
 #include <filesystem>
+#include <QDir>
+#include <QProcess>
 #include "PythonObjectBuilder.h"
 #include "ExceptionRestartRequired.h"
 #include "OTCore/FolderNames.h"
@@ -79,13 +80,14 @@ void PackageHandler::initializeManifest(ot::UID _manifestUID)
     }
 }
 
-void PackageHandler::initializeEnvironmentWithManifest(std::string _environmentPath)
+void PackageHandler::initializeEnvironmentWithManifest(const std::string& _environmentPath, const std::string& _interpreterBinPath)
 {
 	OT_LOG_D("Initialising environment at " + _environmentPath);
     assert(m_installationNotifier != nullptr);
     assert(m_currentManifest != nullptr);
 
 	m_environmentPath = _environmentPath;
+	m_interpreterBinPath = _interpreterBinPath;
 	m_installationNotifier->m_isWorkDone = false; //Here we have to block other threads until the initialisation is done
     try
     {
@@ -130,7 +132,6 @@ void PackageHandler::initializeEnvironmentWithManifest(std::string _environmentP
             }
             else
             {
-                assert(m_environmentState == EnvironmentState::empty); //Otherwise the manifest UID should have been a different one
                 for (const std::string& requirementLine : packagesInManifest.value())
                 {
                     if (!m_installedPackageChecker.isRequirementSatisfied(requirementLine))
@@ -152,14 +153,11 @@ void PackageHandler::initializeEnvironmentWithManifest(std::string _environmentP
                 else if (m_environmentState == EnvironmentState::empty || m_environmentState == EnvironmentState::firstFilling)
                 {
                     OT_LOG_D("Initialize environment with manifest packages.");
+                    for (const std::string& requirementLine : packagesToInstall)
                     {
-                        OutputPipelineRAII outputRedirectionGuard(OutputPipeline::RedirectionMode::applicationRead);
-                        for (const std::string& requirementLine : packagesToInstall)
-                        {
-                            installPackage(requirementLine);
-                        }
-                        m_installationLog = OutputPipeline::instance().flushOutput();
+                        m_installationLog += installPackage(requirementLine);
                     }
+                    dropImportCache();
                     // Depending on the order of package installments, prior package may be overwritten with another version. So we need to double check the if the manifest is still valid
                     m_installedPackageChecker.refreshPackageCaches();
                     if (m_installedPackageChecker.getNumberOfInstalledPackages() != packagesToInstall.size())
@@ -180,7 +178,6 @@ void PackageHandler::initializeEnvironmentWithManifest(std::string _environmentP
                             m_currentManifest->replaceManifest(newManifest);
                         }
                     }
-                    dropImportCache();
                 }
                 else if (m_environmentState == EnvironmentState::core || m_environmentState == EnvironmentState::fixed)
                 {
@@ -268,16 +265,15 @@ void PackageHandler::importMissingPackages()
         }
         else
         {
-			OutputPipelineRAII outputRedirectionGuard(OutputPipeline::RedirectionMode::applicationRead);
-
             //Environment is not yet initialised, so we can just install the packages but we need to update the manifest
+            ot::DateTime currentTime = ot::DateTime::current();
+            std::string installationLog = "Installed at: " + currentTime.currentTimestamp(ot::DateTime::Simple) + "\n";
             for (const std::string& packageName : m_uninstalledPackages)
             {
-                installPackage(packageName);
+                installationLog += installPackage(packageName);
             }
             dropImportCache();
-            ot::DateTime currentTime = ot::DateTime::current();
-            m_installationLog = "Installed at: "+ currentTime.currentTimestamp(ot::DateTime::Simple) + "\n" + OutputPipeline::instance().flushOutput();
+            m_installationLog += installationLog;
 			
             //Update manifest
             ot::NewModelStateInfo newModelStateInfo;
@@ -382,83 +378,37 @@ std::string PackageHandler::trim(const std::string& _line) {
  }
 
 
-void PackageHandler::installPackage(const std::string& _packageName)
+std::string PackageHandler::installPackage(const std::string& _packageName)
 {
     Application::instance().getCommunicationHandler().writeToServer("OUTPUT:Installing package: " + _packageName + "\n");
-    // Import sys module
-    CPythonObjectNew sys_module = PyImport_ImportModule("sys");
-    if (!sys_module) 
+
+    // pip registers an import audit hook for the lifetime of the process.
+    const QString pythonExecutable = QDir(QString::fromStdString(m_interpreterBinPath)).absoluteFilePath("python.exe");
+    const QStringList arguments = { "-X", "utf8", "-m", "pip", "install", "--target",
+        QString::fromStdString(m_environmentPath), "--", QString::fromStdString(_packageName) };
+    QProcess pip;
+    pip.setProcessChannelMode(QProcess::MergedChannels);
+    pip.start(pythonExecutable, arguments);
+
+    const std::string errorMessage = "Failed to pip install package '" + _packageName + "'";
+    if (!pip.waitForStarted())
     {
-        throw std::exception("Failed to import sys module\n");
+        throw PythonException(errorMessage + ": " + pip.errorString().toStdString());
     }
 
-    // Build sys.argv = ['pip', 'install', packageName, '--target=targetPath']
-    CPythonObjectNew argv = Py_BuildValue(
-        "[s,s,s,s]",
-        "pip",
-        "install",
-        _packageName.c_str(),
-        ("--target=" + m_environmentPath).c_str()
-    );
-
-    PyObject_SetAttrString(sys_module, "argv", argv);
-    
-    // Import runpy
-    CPythonObjectNew runpy = PyImport_ImportModule("runpy");
-    if (!runpy) 
+    const bool finished = pip.waitForFinished(-1);
+    const std::string output = pip.readAllStandardOutput().toStdString();
+    if (!finished || pip.exitStatus() != QProcess::NormalExit)
     {
-        throw std::exception("Failed to import runpy\n");
+        throw PythonException(errorMessage + ": " + pip.errorString().toStdString() + "\n" + output);
+    }
+    if (pip.exitCode() != 0)
+    {
+        throw PythonException(errorMessage + " with exit code " + std::to_string(pip.exitCode()) + "\n" + output);
     }
 
-    CPythonObjectNew run_module = PyObject_GetAttrString(runpy, "run_module");
-    if (!run_module) 
-    {
-        throw std::exception("Failed to get run_module\n");
-    }
-
-    // Prepare arguments and keyword arguments for run_module('pip', run_name='__main__', alter_sys=True)
-    CPythonObjectNew args = Py_BuildValue("(s)", "pip");
-    CPythonObjectNew kwargs = Py_BuildValue("{s:s,s:O}",
-        "run_name", "__main__",
-        "alter_sys", Py_True);
-
-    CPythonObjectNew result = PyObject_Call(run_module, args, kwargs);
-
-    // Check for SystemExit
-    if (!result) 
-    {
-        if (PyErr_ExceptionMatches(PyExc_SystemExit)) 
-        {
-            std::string message = "Failed to pip install package";
-            PyObject* exc, * val, * tb;
-            PyErr_Fetch(&exc, &val, &tb);
-            PyErr_NormalizeException(&exc, &val, &tb);
-            CPythonObjectNew exceptionType(exc);
-            CPythonObjectNew exceptionValue(val);
-            CPythonObjectNew traceback(tb);
-
-            CPythonObjectNew code = val ? PyObject_GetAttrString(exceptionValue, "code") : nullptr;
-            long exit_code = 0;
-            if (code && code != Py_None) 
-            {
-                exit_code = PyLong_AsLong(code);
-            }
-
-            if(exit_code != 0)
-            {
-                message += " '" + _packageName + "' with exit code " + std::to_string(exit_code);
-                throw PythonException(message);
-            }
-            else
-            {
-                Application::instance().getCommunicationHandler().writeToServer("OUTPUT:Installing completed\n");
-            }
-        }
-        else {
-            
-            PyErr_Print();
-        }
-    }
+    Application::instance().getCommunicationHandler().writeToServer("OUTPUT:Installing completed\n");
+    return output;
 }
 
 void PackageHandler::dropImportCache()

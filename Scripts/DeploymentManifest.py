@@ -514,9 +514,11 @@ def create_frontend_installer(plan) -> None:
 
     # Python
     plan.mkdir(r"%OPENTWIN_FRONTEND_DEPLOYMENT%\PythonEnvironments")
-    # plan.copy(r"%OT_PYTHON_ROOT%\python.exe", "%OPENTWIN_FRONTEND_DEPLOYMENT%")
-    plan.copy(r"%OT_PYTHON_BIN%\Release\python311.dll", "%OPENTWIN_FRONTEND_DEPLOYMENT%")
+    plan.copy(r"%OT_PYTHON_BIN%\Release\python.exe", "%OPENTWIN_FRONTEND_DEPLOYMENT%")
+    plan.copy(r"%OT_PYTHON_BIN%\Release\%OT_PYTHON_BIN_NAME%_release._pth", r"%OPENTWIN_FRONTEND_DEPLOYMENT%\%OT_PYTHON_BIN_NAME%._pth")
+    plan.copy(r"%OT_PYTHON_BIN%\Release\%OT_PYTHON_BIN_NAME%.dll", "%OPENTWIN_FRONTEND_DEPLOYMENT%")
     plan.copy(r"%OT_PYTHON_BIN%\Release\python3.dll", "%OPENTWIN_FRONTEND_DEPLOYMENT%")
+    plan.tree(r"%OT_PYTHON_ROOT%\Environments\PythonBuildTools\*.*", r"%OPENTWIN_FRONTEND_DEPLOYMENT%\PythonEnvironments\PythonBuildTools")
     plan.tree(r"%OT_PYTHON_ROOT%\Environments\CoreEnvironment\Lib\*.*", r"%OPENTWIN_FRONTEND_DEPLOYMENT%\PythonEnvironments\CoreEnvironment\Lib")
     plan.tree(r"%OT_PYTHON_ROOT%\Environments\CoreEnvironment\DLLs\Release\*.*", r"%OPENTWIN_FRONTEND_DEPLOYMENT%\PythonEnvironments\CoreEnvironment\DLLs")
 

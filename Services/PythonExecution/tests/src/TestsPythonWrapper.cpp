@@ -18,7 +18,42 @@
 // @otlicense-end
 
 #include "FixturePythonWrapper.h"
+#include "PythonObjectBuilder.h"
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+
+TEST(PythonInitializationDeathTest, AddsVersionedManifestEnvironmentToSearchPath)
+{
+	EXPECT_EXIT(
+		{
+			InterpreterPathSettings settings(static_cast<ot::UID>(313));
+			PythonWrapper wrapper;
+			wrapper.initializePythonInterpreter(settings);
+			wrapper.execute("import sys\npaths = sys.path\n");
+			CPythonObjectBorrowed paths = wrapper.getGlobalVariable("paths", "__main__");
+			PythonObjectBuilder builder;
+			const auto searchPaths = builder.getStringList(paths, "paths");
+			const auto basePath = std::filesystem::path(settings.getManifestEnvironmentsBasePath());
+			const auto environment = basePath / "313";
+			const bool found = std::any_of(searchPaths.begin(), searchPaths.end(), [&](const std::string& path)
+				{ return std::filesystem::path(path).lexically_normal() == environment; });
+			std::exit(found && basePath.filename() == "PythonEnvironments-3.13" ? EXIT_SUCCESS : EXIT_FAILURE);
+		},
+		testing::ExitedWithCode(EXIT_SUCCESS), "");
+}
+
+TEST_F(FixturePythonWrapper, UsesPython313WithSeparateBuildTools)
+{
+	ExecuteString(
+		"import sys, pathlib, packaging, pip\n"
+		"version = sys.version_info.major * 100 + sys.version_info.minor\n"
+		"tools_are_separate = int(all(pathlib.Path(module.__file__).parent.parent.name == 'PythonBuildTools' for module in (packaging, pip)))\n",
+		getMainModulName());
+	EXPECT_EQ(getGlobalVariable("version", getMainModulName()), 313);
+	EXPECT_EQ(getGlobalVariable("tools_are_separate", getMainModulName()), 1);
+}
 TEST_F(FixturePythonWrapper, RepeatedExecution)
 {
 	const std::string command = "variable = variable + 1";

@@ -36,7 +36,9 @@ void DataBuffer::addNewPortData(const std::string& _portName, const ot::ConstJso
 void DataBuffer::overridePortData(const std::string& _portName, const std::string& _serialisedData, const std::optional<std::string>& _type)
 {
 	ot::JsonDocument data;
-	if (!data.fromJson(_serialisedData))
+	// Port data may be a JSON scalar as well as an object or array.
+	data.Parse(_serialisedData.c_str());
+	if (data.HasParseError())
 		throw std::invalid_argument("Invalid JSON data on port " + _portName + ".");
 
 	auto port = m_portData.find(_portName);

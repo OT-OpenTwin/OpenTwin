@@ -1114,12 +1114,15 @@ SectionGroup /e "OpenTwin"
 
 		SetOutPath "$INSTDIR"
 		File "..\..\..\Deployment\python.exe"
-		File "..\..\..\Deployment\python311.dll"
-		File "..\..\..\Deployment\python311._pth"
+		File "..\..\..\Deployment\python313.dll"
+		File "..\..\..\Deployment\python313._pth"
+		File "..\..\..\Deployment\python3.dll"
 		File /r "..\..\..\Deployment\ot_launcher"
 		SetOutPath "$INSTDIR\PythonEnvironments\CoreEnvironment"
 		File /r "..\..\..\Deployment\PythonEnvironments\CoreEnvironment\Lib"
 		File /r "..\..\..\Deployment\PythonEnvironments\CoreEnvironment\DLLs"
+		SetOutPath "$INSTDIR\PythonEnvironments"
+		File /r "..\..\..\Deployment\PythonEnvironments\PythonBuildTools"
 		
 		SetOutPath "$INSTDIR\Icons"
 		File /r "..\..\..\Deployment\Icons\*.*"
@@ -1211,7 +1214,7 @@ SectionGroup /e "OpenTwin"
 		${Else}
 			IfFileExists "$OPENTWIN_DEV_ROOT\Scripts\Python\certificates.py" 0 +4
 				ExpandEnvStrings $0 %COMSPEC%
-				ExecWait '"$0" /c "set "OPENTWIN_DEV_ROOT=$OPENTWIN_DEV_ROOT" && set "CERT_CREATE_TOOLS=$OPENTWIN_THIRDPARTY_ROOT\CertificateCreation" && "$OPENTWIN_THIRDPARTY_ROOT\Python\Python3_11_9\windows\Interpreter\Release\python.exe" -B "$OPENTWIN_DEV_ROOT\Scripts\Python\certificates.py""'
+				ExecWait '"$0" /c "set "OPENTWIN_DEV_ROOT=$OPENTWIN_DEV_ROOT" && set "CERT_CREATE_TOOLS=$OPENTWIN_THIRDPARTY_ROOT\CertificateCreation" && "$OPENTWIN_THIRDPARTY_ROOT\Python\Python3_13_17\windows\Interpreter\Release\python.exe" -B "$OPENTWIN_DEV_ROOT\Scripts\Python\certificates.py""'
 				CopyFiles /SILENT "$OPENTWIN_DEV_ROOT\Certificates\Generated\*.pem" "$STANDARD_CERT_PATH"
 			ExecWait '"$TempToolChain\ConfigMongoDBWithAuth.exe" "$MONGODB_INSTALL_PATH\bin\mongod.cfg" "$STANDARD_CERT_PATH\certificateKeyFile.pem" "$MONGODB_CUSTOM_PORT"'
 			ExpandEnvStrings $0 %COMSPEC%

@@ -52,14 +52,9 @@ void PythonInterpreterAPI::initializeEnvironment(ot::UID _manifestEntityUID)
 	}
 	else
 	{
-		//Installation may take some time, do it in a separate thread. Executions are stopped via the WorkerWaiterState until installation is done.
-		std::string manifestEnvironmentPath = "";
-		if (!m_interpreterPathSettings.getCustomEnvironmentName().empty())
-		{
-			manifestEnvironmentPath = m_interpreterPathSettings.getManifestEnvironmentsBasePath() + "/" + m_interpreterPathSettings.getCustomEnvironmentName();
-		}
-		std::thread workerThread(&PackageHandler::initializeEnvironmentWithManifest, &m_packageHandler, manifestEnvironmentPath);
-		workerThread.detach();
+		// Package inspection uses the interpreter owned by this thread.
+		const std::string manifestEnvironmentPath = m_interpreterPathSettings.getManifestEnvironmentsBasePath() + "/" + m_interpreterPathSettings.getCustomEnvironmentName();
+		m_packageHandler.initializeEnvironmentWithManifest(manifestEnvironmentPath, m_interpreterPathSettings.getBinPath());
 	}
 
 	m_wrapper.setPackageHandler(&m_packageHandler);
@@ -98,6 +93,13 @@ void PythonInterpreterAPI::initializeEnvironment(const std::string& _environment
 
 void PythonInterpreterAPI::checkEnvironmentIsInitialised(ot::UID _manifestEntityUID)
 {
+	if (!m_wrapper.isInterpreterInitialized())
+	{
+		// A database configuration without a manifest may precede a service's predefined environment.
+		initializeEnvironment(_manifestEntityUID);
+		return;
+	}
+
 	m_packageHandler.initializeManifest(_manifestEntityUID);
 }
 

@@ -42,7 +42,7 @@ public:
 	void initializeManifest(ot::UID _manifestUID);
 	
 	//! @brief Analyses the current environment and installs missing packages according to the manifest. If anything fails it will kill the process.
-	void initializeEnvironmentWithManifest(std::string _environmentPath);
+	void initializeEnvironmentWithManifest(const std::string& _environmentPath, const std::string& _interpreterBinPath);
 
 	void extractMissingPackages(const std::string& _scriptContent);
 	void importMissingPackages();
@@ -81,6 +81,7 @@ private:
 	InstalledPackageChecker m_installedPackageChecker;
 	EntityPythonManifest* m_currentManifest = nullptr;
 	std::string m_environmentPath;
+	std::string m_interpreterBinPath;
 	WorkerWaiterState* m_installationNotifier = nullptr; //Used for letting other threads wait for the installation to finish
 	EnvironmentState m_environmentState = EnvironmentState::empty;
 	std::list<std::string> m_uninstalledPackages;
@@ -88,12 +89,12 @@ private:
 
 	void requestRestart();
 		
-	void installPackage(const std::string& _packageName);
+	std::string installPackage(const std::string& _packageName);
 	void dropImportCache();
 	EntityPythonManifest* loadManifestEntity(ot::UID _manifestUID);
 	ot::UID getUIDFromString(const std::string& _uid);
 	
-	// Runs pip --freeze and returns the list of installed packages as a string
+	// Stores the captured pip output in the model.
 	void storeInstallationLog(ot::NewModelStateInfo& _newState);
 	
 	std::string trim(const std::string& _line);

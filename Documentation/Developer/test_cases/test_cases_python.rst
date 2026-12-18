@@ -109,10 +109,7 @@ For the following tests, no environment shall be selected.
        
        .. code-block:: json
        
-          {
-              "Selected Campaign": null,
-              "Selected Series label": null
-          }
+          {}
 
    * - 3
      - | Executing another script from within a script
@@ -130,10 +127,7 @@ For the following tests, no environment shall be selected.
        
        .. code-block:: json
        
-          {
-              "Selected Campaign": null,
-              "Selected Series label": null
-          }
+          {}
 
 
 Environment Tests
