@@ -23,6 +23,20 @@
 #include <cmath>
 #include <stdexcept>
 
+double GeneralPort::modeFrequency(EntityBase& port, EntityBase& solver)
+{
+	auto frequency = dynamic_cast<EntityPropertiesDouble*>(port.getProperties().getProperty("Mode frequency"));
+	double f = frequency ? frequency->getValue() : 0.;
+	if (f == 0.)
+	{
+		auto minF = dynamic_cast<EntityPropertiesDouble*>(solver.getProperties().getProperty("Fmin"));
+		auto maxF = dynamic_cast<EntityPropertiesDouble*>(solver.getProperties().getProperty("Fmax"));
+		if (minF && maxF) f = 0.5 * (minF->getValue() + maxF->getValue());
+	}
+	if (!(f > 0.) || !std::isfinite(f)) throw std::runtime_error("Set a positive mode frequency or solver frequency range.");
+	return f;
+}
+
 GeneralPort::Plane GeneralPort::determinePlane(const CartesianPortMask::Selection& selection, double step, bool invert)
 {
 	Plane plane{ -1, 0., false };

@@ -607,14 +607,6 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::list<ot::E
 	std::unique_ptr<EntityMeshCartesian> meshEntity(updateAndLoadMeshEntity(mesh->getValueName(), meshInfo));
 	if (meshEntity == nullptr) return;
 
-	// Delete previous solver results
-	if (!ot::ModelServiceAPI::getIDsOfFolderItemsOfType(solverEntity->getName() + "/Ports", EntityGeneralWaveguidePort::className(), false).empty())
-	{
-		getUiComponent()->displayMessage("General ports support Calculate Port Modes. FDTD excitation is not yet available. Existing results have been retained.\n");
-		return;
-	}
-	deleteSingleSolverResults(solverEntity);
-
 	// Create the temp file for running the solver
 	std::string tempDirPath = getUniqueTempDir();
 
@@ -650,6 +642,7 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::list<ot::E
 	try
 	{
 		const std::string script = fdtdSolver.generateRunCommand();
+		deleteSingleSolverResults(solverEntity);
 		process.execute(getOpenEMSDir(), tempDirPath, script, fdtdSolver.getEnergyStopLevel());
 		success = true;
 	}

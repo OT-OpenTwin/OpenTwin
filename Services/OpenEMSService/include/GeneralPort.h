@@ -23,8 +23,13 @@
 #include "OTCartesianMesh/CartesianMeshFill.h"
 #include "OpenEMSMeshFill.h"
 
+class EntityBase;
+
 namespace GeneralPort
 {
+	// In project frequency units, shared by preview and FDTD.
+	double modeFrequency(EntityBase& port, EntityBase& solver);
+
 	struct Plane
 	{
 		int normal;
@@ -42,5 +47,6 @@ namespace GeneralPort
 		std::vector<double> u, v;
 		std::vector<CartesianMeshFill::ItemIndex> cells;
 		std::vector<OpenEMSMeshFill::Material> materials;
+		double measurementPosition = 0.;
 	};
 }

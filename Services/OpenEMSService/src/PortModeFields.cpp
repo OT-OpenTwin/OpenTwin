@@ -33,12 +33,18 @@ CartesianFIT2D GeneralPort::makeFit(const Section& section, double metresPerUnit
 	return CartesianFIT2D(section.u, section.v, section.mask.getMask(), section.cells, materials, metresPerUnit);
 }
 
+std::complex<double> GeneralPort::edgeField(const CartesianFIT2D& fit, const PortModeSolver::Mode& mode, int edge, bool electric)
+{
+	if (edge < 0) return 0.;
+	const auto& metric = fit.diagonals();
+	return electric ? mode.e.at(edge) / metric.length[edge] : mode.q.at(edge) / metric.dualLength[edge];
+}
+
 GeneralPort::FieldData GeneralPort::makeField(const Section& section, const CartesianFIT2D& fit,
 	const PortModeSolver::Mode& mode, bool electric)
 {
 	using Complex = std::complex<double>;
 	const auto& id = fit.indices();
-	const auto& metric = fit.diagonals();
 	const size_t nu = section.u.size() - 1, nv = section.v.size() - 1;
 	const int w = section.plane.normal, u = (w + 1) % 3, v = (w + 2) % 3;
 	const double direction = section.plane.positive ? 1. : -1.;
@@ -66,10 +72,7 @@ GeneralPort::FieldData GeneralPort::makeField(const Section& section, const Cart
 			<< "\" NumberOfComponents=\"3\" format=\"ascii\">";
 	}
 
-	auto edge = [&](int e) -> Complex {
-		if (e < 0) return 0.;
-		return electric ? mode.e.at(e) / metric.length[e] : mode.q.at(e) / metric.dualLength[e];
-	};
+	auto edge = [&](int e) { return edgeField(fit, mode, e, electric); };
 	auto longitudinal = [&](int e) -> Complex { return e < 0 ? Complex{} : mode.ew.at(e); };
 
 	// VTK orders X fastest. For a Y-normal port V=X precedes U=Z.

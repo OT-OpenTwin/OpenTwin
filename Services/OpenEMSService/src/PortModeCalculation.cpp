@@ -159,16 +159,8 @@ void Application::calculatePortModes(ot::EntityInformation selected, std::string
 		if (!port || !units) throw std::runtime_error("Unable to load port or project units.");
 		auto& props = port->getProperties();
 		auto number = dynamic_cast<EntityPropertiesInteger*>(props.getProperty("Number of modes"));
-		auto frequency = dynamic_cast<EntityPropertiesDouble*>(props.getProperty("Mode frequency"));
 		const long count = number ? number->getValue() : 1;
-		double f = frequency ? frequency->getValue() : 0.;
-		if (f == 0.)
-		{
-			auto minF = dynamic_cast<EntityPropertiesDouble*>(solver->getProperties().getProperty("Fmin"));
-			auto maxF = dynamic_cast<EntityPropertiesDouble*>(solver->getProperties().getProperty("Fmax"));
-			if (minF && maxF) f = 0.5 * (minF->getValue() + maxF->getValue());
-		}
-		if (!(f > 0.) || !std::isfinite(f)) throw std::runtime_error("Set a positive mode frequency or solver frequency range.");
+		const double f = GeneralPort::modeFrequency(*port, *solver);
 		if (count < 1) throw std::runtime_error("Number of modes must be positive.");
 
 		auto meshName = dynamic_cast<EntityPropertiesEntityList*>(solver->getProperties().getProperty("Mesh"));

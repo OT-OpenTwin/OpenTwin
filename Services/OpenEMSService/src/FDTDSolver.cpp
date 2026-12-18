@@ -20,6 +20,7 @@
 #include "FDTDSolver.h"
 #include "OpenEMSMeshFill.h"
 #include "GeneralPort.h"
+#include "PortModeFields.h"
 #include "OTCartesianMesh/CartesianPortMask.h"
 #include "OTCartesianMesh/CartesianMeshFill.h"
 
@@ -643,18 +644,29 @@ void FDTDSolver::addWaveguidePorts(std::stringstream& runCommand)
 	ot::UIDList facetIDList;
 	for (auto port : waveguidePortList)
 	{
-		facetIDList.push_back(port->getFacetsStorageID());
+		if (port->getClassName() != EntityGeneralWaveguidePort::className())
+			facetIDList.push_back(port->getFacetsStorageID());
 	}
 
 	std::list<ot::EntityInformation> facetEntitiesInfo;
-	ot::ModelServiceAPI::getEntityInformation(facetIDList, facetEntitiesInfo);
-
-	// Read all facet entities
-	DataBase::instance().prefetchDocumentsFromStorage(facetEntitiesInfo);
+	if (!facetIDList.empty())
+	{
+		ot::ModelServiceAPI::getEntityInformation(facetIDList, facetEntitiesInfo);
+		DataBase::instance().prefetchDocumentsFromStorage(facetEntitiesInfo);
+	}
 
 	for (auto port : waveguidePortList)
 	{
 		int portNumber = std::stoi(port->getNameOnly());
+
+		if (port->getClassName() == EntityGeneralWaveguidePort::className())
+		{
+			const auto section = extractPortSection(*solverEntity, *meshEntity, *port);
+			const auto fit = GeneralPort::makeFit(section, entityUnits->getScaleToSIDimension());
+			const double f = GeneralPort::modeFrequency(*port, *solverEntity);
+			GeneralPort::writePort(section, fit, f * entityUnits->getScaleToSIFrequency(), portNumber, tempDirPath, runCommand);
+			continue;
+		}
 
 		EntityFacetData* facetEntity = dynamic_cast<EntityFacetData*>(ot::EntityAPI::readEntityFromEntityIDandVersion(facetEntitiesInfo.front().getEntityID(), facetEntitiesInfo.front().getEntityVersion()));
 		facetEntitiesInfo.pop_front();
@@ -692,8 +704,8 @@ void FDTDSolver::addWaveguidePorts(std::stringstream& runCommand)
 				double from = 0.0, to = 0.0;
 				findPortRange(0.5 * (box.getXmin() + box.getXmax()), xLines, xminBoundary, xmaxBoundary, nx, from, to);
 
-				runCommand << "start=[" << from << ", " << box.getYmin() << ", " << box.getZmin() << "];\n";
-				runCommand << "stop =[" << to << ", " << box.getYmax() << ", " << box.getZmax() << "];\n";
+				runCommand << "start=np.array([" << from << ", " << box.getYmin() << ", " << box.getZmin() << "], dtype=float)\n";
+				runCommand << "stop =np.array([" << to << ", " << box.getYmax() << ", " << box.getZmax() << "], dtype=float)\n";
 				runCommand << "ports[" << portNumber << "] = FDTD.AddRectWaveGuidePort( " << portNumber << ", start, stop, 'x', " << box.getYmax() - box.getYmin() << "*gunit, " << box.getZmax() - box.getZmin() << "*gunit, '" << mode << "', 1)\n";
 
 			}
@@ -703,8 +715,8 @@ void FDTDSolver::addWaveguidePorts(std::stringstream& runCommand)
 				double from = 0.0, to = 0.0;
 				findPortRange(0.5 * (box.getYmin() + box.getYmax()), yLines, yminBoundary, ymaxBoundary, ny, from, to);
 
-				runCommand << "start=[" << box.getXmin() << ", " << from << ", " << box.getZmin() << "];\n";
-				runCommand << "stop =[" << box.getXmax() << ", " << to << ", " << box.getZmax() << "];\n";
+				runCommand << "start=np.array([" << box.getXmin() << ", " << from << ", " << box.getZmin() << "], dtype=float)\n";
+				runCommand << "stop =np.array([" << box.getXmax() << ", " << to << ", " << box.getZmax() << "], dtype=float)\n";
 				runCommand << "ports[" << portNumber << "] = FDTD.AddRectWaveGuidePort( " << portNumber << ", start, stop, 'y', " << box.getZmax() - box.getZmin() << "*gunit, " << box.getXmax() - box.getXmin() << "*gunit, '" << mode << "', 1)\n";
 
 			}
@@ -714,8 +726,8 @@ void FDTDSolver::addWaveguidePorts(std::stringstream& runCommand)
 				double from = 0.0, to = 0.0;
 				findPortRange(0.5 * (box.getZmin() + box.getZmax()), zLines, zminBoundary, zmaxBoundary, nz, from, to);
 
-				runCommand << "start=[" << box.getXmin() << ", " << box.getYmin() << ", " << from << "];\n";
-				runCommand << "stop =[" << box.getXmax() << ", " << box.getYmax() << ", " << to << "];\n";
+				runCommand << "start=np.array([" << box.getXmin() << ", " << box.getYmin() << ", " << from << "], dtype=float)\n";
+				runCommand << "stop =np.array([" << box.getXmax() << ", " << box.getYmax() << ", " << to << "], dtype=float)\n";
 				runCommand << "ports[" << portNumber << "] = FDTD.AddRectWaveGuidePort( " << portNumber << ", start, stop, 'z', " << box.getXmax() - box.getXmin() << "*gunit, " << box.getYmax() - box.getYmin() << "*gunit, '" << mode << "', 1)\n";
 			}
 
@@ -977,8 +989,6 @@ void FDTDSolver::readPorts()
 
 	for (auto port : portEntitiesInfo)
 	{
-		if (port.getEntityType() == EntityGeneralWaveguidePort::className())
-			throw std::string("FDTD excitation with general waveguide ports is not yet available.");
 		EntityBase* portEntity = ot::EntityAPI::readEntityFromEntityIDandVersion(port.getEntityID(), port.getEntityVersion());
 
 		EntityWaveguidePort* waveguidePort = dynamic_cast<EntityWaveguidePort*>(portEntity);
@@ -1570,7 +1580,7 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 	const auto& v = *lines[(plane.normal + 2) % 3];
 	std::vector<double> localU(u.begin() + mask.getUBegin(), u.begin() + mask.getUEnd() + 1);
 	std::vector<double> localV(v.begin() + mask.getVBegin(), v.begin() + mask.getVEnd() + 1);
-	return { plane, std::move(mask), std::move(localU), std::move(localV), std::move(cells), std::move(materials) };
+	return { plane, std::move(mask), std::move(localU), std::move(localV), std::move(cells), std::move(materials), to };
 }
 
 void FDTDSolver::addGeometry(std::stringstream& runCommand)
@@ -2184,7 +2194,7 @@ void FDTDSolver::addSparameterPostprocessing(std::stringstream& runCommand)
 		"\n"
 		"        if port_type == 'MSLPort':\n"
 		"            propagation_axis = int(port.prop_ny)\n"
-		"        elif port_type == 'RectWGPort':\n"
+		"        elif port_type in ('RectWGPort', 'WaveguidePort'):\n"
 		"            propagation_axis = int(port.exc_ny)\n"
 		"\n"
 		"        # LumpedPort does not support a reference-plane shift\n"
