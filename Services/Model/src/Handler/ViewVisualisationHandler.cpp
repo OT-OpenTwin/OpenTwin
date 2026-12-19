@@ -55,7 +55,10 @@ void ViewVisualisationHandler::handleVisualisationRequest(ot::UID _entityID, ot:
 {
 	Model* model = Application::instance()->getModel();
 	EntityBase* baseEntity = model->getEntityByID(_entityID);
-	assert(baseEntity != nullptr);
+	if (baseEntity == nullptr) {
+		OT_LOG_D("Ignoring visualisation request for unknown or deleted entity { \"EntityID\": " + std::to_string(_entityID) + " }");
+		return;
+	}
 
 	ot::JsonDocument document;
 	
@@ -184,7 +187,7 @@ void ViewVisualisationHandler::handleVisualisationRequest(ot::UID _entityID, ot:
 			}
 			else
 			{
-				OT_LOG_E("Tried visualising an entity as graphics item which is not a block or connection.");
+				OT_LOG_E("Tried visualising an entity as graphics item which is not a block or connection { \"EntityID\": " + std::to_string(_entityID) + ", \"ClassName\": \"" + baseEntity->getClassName() + "\" }.");
 			}
 		}
 	}
@@ -211,7 +214,10 @@ void ViewVisualisationHandler::handleRenaming(ot::UID _entityID)
 {
 	Model* model = Application::instance()->getModel();
 	EntityBase* baseEntity = model->getEntityByID(_entityID);
-	assert(baseEntity != nullptr);
+	if (baseEntity == nullptr) {
+		OT_LOG_D("Ignoring renaming request for unknown or deleted entity { \"EntityID\": " + std::to_string(_entityID) + " }");
+		return;
+	}
 	const bool includeData = false;
 	
 	ot::IVisualisationTable* tableEntity = dynamic_cast<ot::IVisualisationTable*>(baseEntity);
