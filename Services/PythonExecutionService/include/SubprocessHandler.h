@@ -44,6 +44,8 @@ public:
 	void shutdownSubprocess(void);
 
 private:
+	friend class SubprocessHandlerTest;
+	static void terminateAndWait(OT_PROCESS_HANDLE& _handle);
 	std::string findSubprocessPath(void) const;
 	
 	//! @brief Checks every 100 micro sec if the process is still running

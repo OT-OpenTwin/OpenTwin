@@ -108,27 +108,31 @@ void SubprocessHandler::shutdownSubprocess(void) {
 		m_healthCheckThread = nullptr;
 	}
 
+	terminateAndWait(m_clientHandle);
+}
+
+void SubprocessHandler::terminateAndWait(OT_PROCESS_HANDLE& _handle) {
 	// The health check may already have closed the handle.
-	if (!m_clientHandle) {
+	if (!_handle) {
 		return;
 	}
 
 	// TerminateProcess is asynchronous. Keep the handle until exit is confirmed.
-	if (!TerminateProcess(m_clientHandle, 0)) {
+	if (!TerminateProcess(_handle, 0)) {
 		const DWORD error = GetLastError();
-		if (WaitForSingleObject(m_clientHandle, 0) != WAIT_OBJECT_0) {
+		if (WaitForSingleObject(_handle, 0) != WAIT_OBJECT_0) {
 			OT_LOG_E("Failed to terminate subprocess. Windows error " + std::to_string(error));
 			return;
 		}
 	}
-	else if (WaitForSingleObject(m_clientHandle, INFINITE) != WAIT_OBJECT_0) {
+	else if (WaitForSingleObject(_handle, INFINITE) != WAIT_OBJECT_0) {
 		const DWORD error = GetLastError();
 		OT_LOG_E("Failed to wait for subprocess termination. Windows error " + std::to_string(error));
 		return;
 	}
 
-	CloseHandle(m_clientHandle);
-	m_clientHandle = nullptr;
+	CloseHandle(_handle);
+	_handle = nullptr;
 	OT_LOG_D("Subprocess terminated");
 }
 
