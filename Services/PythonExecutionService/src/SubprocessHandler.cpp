@@ -104,10 +104,6 @@ std::string SubprocessHandler::findSubprocessPath(void) const {
 }
 
 void SubprocessHandler::shutdownSubprocess(void) {
-	if (!m_clientHandle) {
-		return;
-	}
-
 	// Stop health check
 	{
 		std::lock_guard<std::mutex> lock(m_mutex);
@@ -119,15 +115,28 @@ void SubprocessHandler::shutdownSubprocess(void) {
 		m_healthCheckThread = nullptr;
 	}
 
-	// Terminate the subprocess
-	if (TerminateProcess(m_clientHandle, 0)) {
-		CloseHandle(m_clientHandle);
-		m_clientHandle = nullptr;
-		OT_LOG_D("Subprocess terminated");
+	// The health check may already have closed the handle.
+	if (!m_clientHandle) {
+		return;
 	}
-	else {
-		OT_LOG_E("Failed to terminate subproces");
+
+	// TerminateProcess is asynchronous. Keep the handle until exit is confirmed.
+	if (!TerminateProcess(m_clientHandle, 0)) {
+		const DWORD error = GetLastError();
+		if (WaitForSingleObject(m_clientHandle, 0) != WAIT_OBJECT_0) {
+			OT_LOG_E("Failed to terminate subprocess. Windows error " + std::to_string(error));
+			return;
+		}
 	}
+	else if (WaitForSingleObject(m_clientHandle, INFINITE) != WAIT_OBJECT_0) {
+		const DWORD error = GetLastError();
+		OT_LOG_E("Failed to wait for subprocess termination. Windows error " + std::to_string(error));
+		return;
+	}
+
+	CloseHandle(m_clientHandle);
+	m_clientHandle = nullptr;
+	OT_LOG_D("Subprocess terminated");
 }
 
 void SubprocessHandler::healthCheckWorker(void) {

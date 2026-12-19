@@ -22,6 +22,32 @@
 
 #include <QTemporaryDir>
 #include <QDir>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <chrono>
+#include <thread>
+
+TEST(OpenEMSProcess, RetryLockedWorkingDirectory)
+{
+	QTemporaryDir work;
+	ASSERT_TRUE(work.isValid());
+	ASSERT_TRUE(QDir(work.path()).mkdir("run_1"));
+	const auto path = work.filePath("run_1/port_ut_1").toStdWString();
+	HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+	ASSERT_NE(file, INVALID_HANDLE_VALUE);
+	const auto directory = work.path().toStdString();
+	EXPECT_TRUE(SubprocessManager::removeWorkingDirectory(directory));
+	EXPECT_TRUE(QDir(work.path()).exists());
+	std::jthread release([file]() {
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		CloseHandle(file);
+	});
+	const auto result = SubprocessManager::removeWorkingDirectory(directory);
+	EXPECT_FALSE(result) << result.message();
+	EXPECT_FALSE(QDir(work.path()).exists());
+	EXPECT_FALSE(SubprocessManager::removeWorkingDirectory(directory));
+}
+#endif
 
 TEST(OpenEMSProcess, RunPrivateInterpreter)
 {
@@ -108,4 +134,7 @@ for part in ['\tUsed external lib', 'raries:\r\n\t\tCSX', 'CAD\nRunning FDTD eng
 	EXPECT_THROW(process.execute(solverDir, workDir.path().toStdString(), "raise ValueError('test error')", 1.e-4), std::runtime_error);
 	EXPECT_EQ(output, process.getLogText());
 	EXPECT_NE(process.getLogText().find("ValueError: test error"), std::string::npos);
+	const auto cleanup = SubprocessManager::removeWorkingDirectory(workDir.path().toStdString());
+	EXPECT_FALSE(cleanup) << cleanup.message();
+	EXPECT_FALSE(QDir(workDir.path()).exists());
 }

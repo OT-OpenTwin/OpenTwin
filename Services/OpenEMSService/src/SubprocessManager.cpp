@@ -26,7 +26,32 @@
 #include <qt_windows.h>
 #endif
 #include <cmath>
+#include <chrono>
+#include <filesystem>
+#include <thread>
 #include <stdexcept>
+
+std::error_code SubprocessManager::removeWorkingDirectory(const std::string& directory)
+{
+	// A file can still be locked briefly after the solver exits. Retry only
+	// transient failures on the solver thread, with no delay on success.
+	std::error_code error;
+	for (int delay : { 0, 25, 50, 100, 200, 400, 800 })
+	{
+		if (delay) std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+		std::filesystem::remove_all(directory, error);
+		if (!error) break;
+#ifdef Q_OS_WIN
+		if (error.category() == std::system_category() &&
+			(error.value() == ERROR_SHARING_VIOLATION || error.value() == ERROR_LOCK_VIOLATION ||
+			 error.value() == ERROR_ACCESS_DENIED || error.value() == ERROR_DIR_NOT_EMPTY))
+			continue;
+#endif
+		if (error != std::errc::device_or_resource_busy && error != std::errc::directory_not_empty &&
+			error != std::errc::permission_denied) break;
+	}
+	return error;
+}
 
 void SubprocessManager::execute(const std::string& _solverDir, const std::string& _workDir, const std::string& _script, double _energyStopLevel)
 {

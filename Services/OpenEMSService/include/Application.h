@@ -79,7 +79,6 @@ private:
 	std::string getUniqueTempDir(void);
 	std::string getSystemTempDir(void);
 	bool checkFileOrDirExists(const std::string& path);
-	bool deleteDirectory(const std::string& pathName);
 	std::string getOpenEMSDir();
 	std::list<std::string> getSelectedOpenEMSSolvers();
 

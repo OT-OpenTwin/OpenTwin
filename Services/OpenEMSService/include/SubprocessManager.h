@@ -22,6 +22,7 @@
 #include "ProgressParser.h"
 
 #include <functional>
+#include <system_error>
 
 class SubprocessManager {
 public:
@@ -30,6 +31,7 @@ public:
 
 	void execute(const std::string& _solverDir, const std::string& _workDir, const std::string& _script, double _energyStopLevel);
 	const std::string& getLogText() const { return m_logText; }
+	static std::error_code removeWorkingDirectory(const std::string& directory);
 
 private:
 	std::function<void(int)> m_progress;

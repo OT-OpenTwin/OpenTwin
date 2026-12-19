@@ -49,7 +49,6 @@
 
 #include <direct.h>
 #include <windows.h>
-#include <filesystem>
 
 Application * g_instance{ nullptr };
 
@@ -666,7 +665,7 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::list<ot::E
 	const std::string message = success ? "\nOpenEMS solver successfully completed.\n" :
 		"\nERROR: OpenEMS solver failed (" + errorMessage + ")\n";
 	this->getUiComponent()->displayMessage(message);
-	const std::string logFileText = process.getLogText() + message;
+	std::string logFileText = process.getLogText() + message;
 
 	// Convert and store the results
 	if (success)
@@ -681,9 +680,12 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::list<ot::E
 	}
 	else
 	{
-		if (!deleteDirectory(tempDirPath))
+		if (const auto error = SubprocessManager::removeWorkingDirectory(tempDirPath))
 		{
-			this->getUiComponent()->displayMessage("ERROR: Unable to remove the temporary working directory: " + tempDirPath + "\n");
+			const std::string reason = "ERROR: Unable to remove the temporary working directory: " + tempDirPath
+				+ " (" + std::to_string(error.value()) + ": " + error.message() + ")\n";
+			this->getUiComponent()->displayMessage(reason);
+			logFileText += reason;
 		}
 	}
 
@@ -803,17 +805,6 @@ bool Application::checkFileOrDirExists(const std::string& path)
 		return true;   // This is a directoy
 	else
 		return true;   // This might be a file
-}
-
-bool Application::deleteDirectory(const std::string& pathName)
-{
-	std::error_code error;
-	
-	std::filesystem::remove_all(pathName, error);
-
-	if (error) return false;
-
-	return true;
 }
 
 std::string Application::getOpenEMSDir()
