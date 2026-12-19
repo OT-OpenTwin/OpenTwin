@@ -129,8 +129,17 @@ std::string FDTDSolver::generateRunCommand()
 	addUnits(runCommand);
 	addSolverSetup(runCommand);
 	auto meshData = readMeshLineInformation();
-	addMesh(runCommand);
 	auto solver = dynamic_cast<EntitySolverOpenEMS*>(solverEntity);
+	portSections.clear();
+	portExtension = {};
+	for (auto port : waveguidePortList)
+	{
+		if (port->getClassName() != EntityGeneralWaveguidePort::className()) continue;
+		auto section = extractPortSection(*solverEntity, *meshEntity, *port, true);
+		portExtension.request(section.plane.normal, section.plane.positive, section.extension);
+		portSections.emplace(std::stoi(port->getNameOnly()), std::move(section));
+	}
+	addMesh(runCommand);
 	if (solver && solver->useCartesianMeshFill())
 	{
 		addMeshFill(*meshData, runCommand);
@@ -662,7 +671,7 @@ void FDTDSolver::addWaveguidePorts(std::stringstream& runCommand)
 
 		if (port->getClassName() == EntityGeneralWaveguidePort::className())
 		{
-			const auto section = extractPortSection(*solverEntity, *meshEntity, *port, true);
+			const auto& section = portSections.at(portNumber);
 			const auto fit = GeneralPort::makeFit(section, entityUnits->getScaleToSIDimension());
 			const double f = GeneralPort::modeFrequency(*port, *solverEntity);
 			GeneralPort::writePort(section, fit, f * entityUnits->getScaleToSIFrequency(), portNumber, tempDirPath, runCommand);
@@ -1258,9 +1267,19 @@ void FDTDSolver::addMesh(std::stringstream& runCommand)
 
 	runCommand << "mesh = CSX.GetGrid()\n";
 	runCommand << "mesh.SetDeltaUnit(gunit)\n";
-	writeLinesArray("x", xLines, runCommand);
-	writeLinesArray("y", yLines, runCommand);
-	writeLinesArray("z", zLines, runCommand);
+	const std::array<const std::vector<double>*, 3> original{ &xLines, &yLines, &zLines };
+	portExtension.report(original, runCommand);
+	runCommand << "reference_bounds = []\n";
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		const auto& lines = *original[axis];
+		runCommand << "reference_bounds.append((" << lines.front() << ", " << lines.back() << "))\n";
+		const auto extended = portExtension.lines(axis, lines);
+		writeLinesArray(std::string(1, "xyz"[axis]), extended, runCommand);
+		for (auto& [number, section] : portSections)
+			if (section.plane.normal == axis && section.excitationPosition)
+				GeneralPort::positionPort(section, extended);
+	}
 }
 
 void FDTDSolver::addPreparationData(std::stringstream &runCommand)
@@ -1521,7 +1540,7 @@ void FDTDSolver::addMeshFill(EntityMeshCartesianData& meshData, std::stringstrea
 	std::vector<EntityMeshCartesianItem*> items;
 	std::vector<OpenEMSMeshFill::Material> materials;
 	readMeshMaterials(meshEntity, meshData, entities, items, materials);
-	OpenEMSMeshFill::writeGeometry(meshData, items, materials, tempDirPath, runCommand);
+	OpenEMSMeshFill::writeGeometry(meshData, items, materials, tempDirPath, runCommand, portExtension);
 	maximumObjectPriority = 2;
 }
 
@@ -1579,9 +1598,14 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 		auto property = dynamic_cast<EntityPropertiesSelection*>(solver.getProperties().getProperty(key));
 		return property ? property->getValue() : std::string("PEC");
 	};
-	double from, to;
+	double from = 0., to = 0.;
 	if (forFDTD) GeneralPort::validateBoundary(port.getName(), plane, w, boundary(plane.positive ? "min" : "max"), grid->getSmallestStepWidth());
-	findPortRange(plane.position, w, boundary("min"), boundary("max"), plane.positive ? 1. : -1., from, to);
+	auto openEMS = dynamic_cast<EntitySolverOpenEMS*>(&solver);
+	const double outer = plane.positive ? w.front() : w.back();
+	const bool useBoundary = openEMS && openEMS->useCartesianMeshFill() &&
+		std::abs(plane.position - outer) <= 1.e-4 * grid->getSmallestStepWidth();
+	if (useBoundary) from = outer;
+	else findPortRange(plane.position, w, boundary("min"), boundary("max"), plane.positive ? 1. : -1., from, to);
 	const size_t line = std::lower_bound(w.begin(), w.end(), from) - w.begin();
 	CartesianPortMask mask(*grid, selection, plane.normal, line, plane.positive, reverse->getValue());
 	std::vector<std::unique_ptr<EntityBase>> entities;
@@ -1594,7 +1618,10 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 		fill.createPlaneFill(index, mask.getUBegin(), mask.getUEnd(), mask.getVBegin(), mask.getVEnd(), result);
 	};
 	readLayer(mask.getPlaneIndex(), cells);
-	if (forFDTD)
+	size_t extra = 0;
+	if (forFDTD && useBoundary)
+		extra = GeneralPort::requiredExtension(plane.positive, w.size() - 1, mask.getMask(), cells, materials, readLayer);
+	else if (forFDTD)
 	{
 		const size_t measurement = std::lower_bound(w.begin(), w.end(), to) - w.begin();
 		GeneralPort::validateHomogeneity(port.getName(), plane, w, line, measurement, mask.getMask(), cells, materials, readLayer);
@@ -1603,7 +1630,8 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 	const auto& v = *lines[(plane.normal + 2) % 3];
 	std::vector<double> localU(u.begin() + mask.getUBegin(), u.begin() + mask.getUEnd() + 1);
 	std::vector<double> localV(v.begin() + mask.getVBegin(), v.begin() + mask.getVEnd() + 1);
-	return { plane, std::move(mask), std::move(localU), std::move(localV), std::move(cells), std::move(materials), to };
+	return { plane, std::move(mask), std::move(localU), std::move(localV), std::move(cells), std::move(materials), to,
+		extra, useBoundary ? std::optional<double>(outer) : std::nullopt };
 }
 
 void FDTDSolver::addGeometry(std::stringstream& runCommand)
@@ -2234,15 +2262,8 @@ void FDTDSolver::addSparameterPostprocessing(std::stringstream& runCommand)
 		"\n"
 		"            direction = 1 if stop_pos > start_pos else -1\n"
 		"\n"
-		"            # Read the simulation boundaries from the grid\n"
-		"            grid_lines = port.CSX.GetGrid().GetLines(propagation_axis)\n"
-		"\n"
-		"            # Positive direction -> minimum boundary\n"
-		"            # Negative direction -> maximum boundary\n"
-		"            if direction > 0:\n"
-		"                reference_pos = float(min(grid_lines))\n"
-		"            else:\n"
-		"                reference_pos = float(max(grid_lines))\n"
+		"            # Always refer to the original mesh, before port extension.\n"
+		"            reference_pos = reference_bounds[propagation_axis][0 if direction > 0 else 1]\n"
 		"\n"
 		"            # Signed distance from port.start in propagation direction\n"
 		"            # Use drawing units; do not multiply by gunit\n"
@@ -3511,8 +3532,8 @@ void FDTDSolver::findPortRange(
 	double &from,
 	double &to)
 {
-	constexpr std::size_t portIntervals = 5;
-	constexpr std::size_t pmlOffset = 10;
+	constexpr std::size_t portIntervals = GeneralPort::probeDistance;
+	constexpr std::size_t pmlOffset = GeneralPort::excitationOffset;
 
 	if (gridLines.size() <= portIntervals)
 		throw std::string("Not enough grid lines for the port.");

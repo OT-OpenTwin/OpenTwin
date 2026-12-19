@@ -36,6 +36,7 @@
 #include <bsoncxx/builder/basic/kvp.hpp>
 #include <bsoncxx/json.hpp>
 #include <sstream>
+#include <fstream>
 
 TEST(GeneralPort, FactoryPreservesRectangularPortAndCreatesGeneralFaceAnnotation)
 {
@@ -119,6 +120,8 @@ TEST(GeneralPort, CoaxBendMaterialTransition)
 	auto bend = [](size_t layer, GeneralPort::Cells& cells) {
 		cells = { 1, layer >= 11 ? 2u : 1u };
 	};
+	EXPECT_EQ(GeneralPort::requiredExtension(true, z.size()-1, { 1, 1 }, { 1, 1 }, materials, bend), 5u);
+	EXPECT_EQ(GeneralPort::requiredExtension(true, z.size()-1, { 1, 0 }, { 1, 1 }, materials, bend), 0u);
 	try
 	{
 		GeneralPort::validateHomogeneity("Port 1", input, z, 10, 15, { 1, 1 }, { 1, 1 }, materials, bend);
@@ -132,11 +135,65 @@ TEST(GeneralPort, CoaxBendMaterialTransition)
 	}
 	EXPECT_NO_THROW(GeneralPort::validateHomogeneity("Port 1", input, z, 10, 15, { 1, 0 }, { 1, 1 }, materials, bend));
 	auto uniform = [](size_t, GeneralPort::Cells& cells) { cells = { 3, 1 }; };
+	EXPECT_EQ(GeneralPort::requiredExtension(false, x.size()-1, { 1, 1 }, { 1, 1 }, materials, uniform), 0u);
+	EXPECT_EQ(GeneralPort::requiredExtension(false, 4, { 1, 1 }, { 1, 1 }, materials, uniform), 12u);
 	EXPECT_NO_THROW(GeneralPort::validateHomogeneity("Port 1", input, z, 10, 15, { 1, 1 }, { 1, 1 }, materials, uniform));
 	EXPECT_NO_THROW(GeneralPort::validateHomogeneity("Port 2", output, x, 6, 1, { 1, 1 }, { 1, 1 }, materials, uniform));
 	// The negative-direction H sample uses cell zero beyond measurement line one.
 	auto metal = [](size_t layer, GeneralPort::Cells& cells) { cells = { layer == 0 ? 0u : 1u, 1 }; };
+	EXPECT_EQ(GeneralPort::requiredExtension(false, x.size()-1, { 1, 1 }, { 1, 1 }, materials, metal), 1u);
 	EXPECT_THROW(GeneralPort::validateHomogeneity("Port 2", output, x, 6, 1, { 1, 1 }, { 1, 1 }, materials, metal), std::runtime_error);
+}
+
+TEST(OpenEMSMeshFill, MultipleExtensionsRepeatBoundaryCellsAndPreserveCorners)
+{
+	QTemporaryDir directory;
+	ASSERT_TRUE(directory.isValid());
+	EntityMeshCartesianData mesh;
+	mesh.getMeshLinesX() = { 0., 1., 3. };
+	mesh.getMeshLinesY() = { 0., 1., 2. };
+	mesh.getMeshLinesZ() = { 0., 1., 2. };
+	// One dielectric cell at the high XYZ corner, everything else field free.
+	EntityMeshCartesianItem dielectric;
+	auto face = new EntityMeshCartesianFace;
+	face->setSurfaceId(1);
+	face->setNumberCellFaces(0, 2);
+	face->setCellFace(0, 0, 13);
+	face->setCellFace(0, 1, -14);
+	mesh.getMeshFaces()->setFace(1, face);
+	dielectric.setNumberFaces(1);
+	dielectric.setFace(0, -1);
+	OpenEMSMeshFill::Extension ext;
+	ext.request(0, true, 1);
+	ext.request(0, false, 2);
+	ext.request(0, false, 1);
+	ext.request(1, false, 1);
+	ext.request(2, false, 2);
+	ext.request(2, true, 1);
+	EXPECT_EQ(ext.lines(0, mesh.getMeshLinesX()), (std::vector<double>{ -1., 0., 1., 3., 5., 7. }));
+	std::ostringstream command;
+	const auto path = directory.path().toStdString();
+	ext.report({ &mesh.getMeshLinesX(), &mesh.getMeshLinesY(), &mesh.getMeshLinesZ() }, command);
+	EXPECT_NE(command.str().find("8 -> 75 (+837.50%)"), std::string::npos);
+	OpenEMSMeshFill::writeGeometry(mesh, { &dielectric }, { {true}, {false, 2.04} }, path, command, ext);
+	std::ifstream raw(path + "/meshfill.bin", std::ios::binary);
+	for (int z = 0; z < 5; ++z)
+		for (int y = 0; y < 3; ++y)
+			for (int x = 0; x < 5; ++x)
+				EXPECT_EQ(raw.get(), (x >= 2 && y >= 1 && z >= 2) ? 1 : 0);
+	EXPECT_EQ(raw.get(), EOF);
+	EXPECT_EQ(mesh.getMeshLinesX().size(), 3u);
+	std::ifstream pec(path + "/pec_0.stl");
+	std::string token;
+	double maxX = 0.;
+	while (pec >> token)
+		if (token == "vertex")
+		{
+			double x, y, z;
+			pec >> x >> y >> z;
+			maxX = std::max(maxX, x);
+		}
+	EXPECT_NEAR(maxX, 7.001, 1.e-8);
 }
 
 TEST(OpenEMSMeshFill, NewSolversDefaultToMeshFillAndExistingSolversKeepTheirMode)

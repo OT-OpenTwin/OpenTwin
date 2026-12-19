@@ -28,6 +28,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <sstream>
 #include <map>
 #include <stdexcept>
 #include <unordered_map>
@@ -204,14 +205,60 @@ namespace
 	};
 }
 
+void OpenEMSMeshFill::Extension::request(int axis, bool positive, size_t count)
+{
+	auto& side = cells.at(2 * axis + (positive ? 0 : 1));
+	side = std::max(side, count);
+}
+
+std::vector<double> OpenEMSMeshFill::Extension::lines(int axis, const std::vector<double>& original) const
+{
+	if (original.size() < 2) throw std::invalid_argument("Missing Cartesian grid interval");
+	const size_t low = cells.at(2 * axis), high = cells.at(2 * axis + 1);
+	std::vector<double> result;
+	result.reserve(original.size() + low + high);
+	for (size_t i = low; i > 0; --i) result.push_back(original.front() - i * (original[1] - original.front()));
+	result.insert(result.end(), original.begin(), original.end());
+	for (size_t i = 1; i <= high; ++i) result.push_back(original.back() + i * (original.back() - original[original.size() - 2]));
+	return result;
+}
+
+void OpenEMSMeshFill::Extension::report(const Grid& original, std::ostream& command) const
+{
+	if (cells == std::array<size_t, 6>{}) return;
+	size_t before = 1, after = 1;
+	command << "print('Simulation domain automatically extended for waveguide ports:')\n";
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		const auto& grid = *original[axis];
+		before *= grid.size() - 1;
+		after *= grid.size() - 1 + cells[2 * axis] + cells[2 * axis + 1];
+		for (int end = 0; end < 2; ++end)
+		{
+			const size_t count = cells[2 * axis + end];
+			if (!count) continue;
+			const size_t i = end ? grid.size() - 2 : 0;
+			command << "print('  " << "XYZ"[axis] << (end ? "max" : "min") << ": " << count
+				<< " additional cells (" << count * (grid[i+1] - grid[i]) << " model units)')\n";
+		}
+	}
+	std::ostringstream increase;
+	increase << std::fixed << std::setprecision(2) << 100. * (after - before) / before;
+	command << "print('Total cells: " << before << " -> " << after << " (+" << increase.str()
+		<< "%). Port reference planes remain unchanged.', flush=True)\n";
+}
+
 void OpenEMSMeshFill::writeGeometry(EntityMeshCartesianData& mesh, const std::vector<EntityMeshCartesianItem*>& items,
-	const std::vector<Material>& materials, const std::string& directory, std::ostream& command)
+	const std::vector<Material>& materials, const std::string& directory, std::ostream& command, const Extension& extension)
 {
 	if (items.empty() || materials.size() != items.size() + 1 || !materials.front().pec)
 	{
 		throw std::invalid_argument("Incomplete Cartesian mesh material mapping");
 	}
-	const Grid grid{ &mesh.getMeshLinesX(), &mesh.getMeshLinesY(), &mesh.getMeshLinesZ() };
+	const auto x = extension.lines(0, mesh.getMeshLinesX());
+	const auto y = extension.lines(1, mesh.getMeshLinesY());
+	const auto zLines = extension.lines(2, mesh.getMeshLinesZ());
+	const Grid grid{ &x, &y, &zLines };
 	for (auto lines : grid)
 	{
 		for (size_t i = 1; i < lines->size(); i++)
@@ -238,9 +285,33 @@ void OpenEMSMeshFill::writeGeometry(EntityMeshCartesianData& mesh, const std::ve
 	std::vector<int> mapping(materials.size(), -1);
 	std::vector<CartesianMeshFill::ItemIndex> plane;
 	std::vector<uint8_t> bytes;
-	for (size_t z = 0; z + 1 < grid[2]->size(); z++)
+	// Clamp each coordinate independently so intersecting extensions also
+	// replicate the original edge and corner cells. Keep streaming XY slices.
+	const auto& pad = extension.cells;
+	const size_t nx = mesh.getMeshLinesX().size() - 1, ny = mesh.getMeshLinesY().size() - 1;
+	const size_t nz = mesh.getMeshLinesZ().size() - 1;
+	std::vector<CartesianMeshFill::ItemIndex> source;
+	for (size_t z = 0; z + 1 < zLines.size(); z++)
 	{
-		fill.createPlaneFill(z, plane);
+		if (z == 0 || (z > pad[4] && z < pad[4] + nz))
+		{
+			const size_t original = z == 0 ? 0 : z - pad[4];
+			if (!(pad[0] || pad[1] || pad[2] || pad[3])) fill.createPlaneFill(original, plane);
+			else
+			{
+				fill.createPlaneFill(original, source);
+				plane.resize((x.size() - 1) * (y.size() - 1));
+				for (size_t j = 0; j + 1 < y.size(); ++j)
+				{
+					const size_t row = std::clamp(j, pad[2], pad[2] + ny - 1) - pad[2];
+					const auto first = source.begin() + row * nx;
+					auto dest = plane.begin() + j * (x.size() - 1);
+					dest = std::fill_n(dest, pad[0], *first);
+					dest = std::copy_n(first, nx, dest);
+					std::fill_n(dest, pad[1], *(first + nx - 1));
+				}
+			}
+		}
 		surface.addPlane(z, plane, materials);
 		bytes.resize(plane.size());
 		for (size_t i = 0; i < plane.size(); i++)

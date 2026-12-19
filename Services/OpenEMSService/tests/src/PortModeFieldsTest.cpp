@@ -90,6 +90,29 @@ namespace
 	}
 }
 
+TEST(PortModeFields, ReferenceRemainsAtOriginalBoundary)
+{
+	for (bool positive : { true, false })
+	{
+		const double reference = positive ? 0. : 20.;
+		auto section = guide(2, positive, reference);
+		std::vector<double> grid;
+		for (int i = 0; i <= 20; ++i) grid.push_back(i);
+		OpenEMSMeshFill::Extension extension;
+		extension.request(2, positive, 5);
+		GeneralPort::positionPort(section, extension.lines(2, grid));
+		EXPECT_EQ(section.mask.getPlanePosition(), reference);
+		EXPECT_EQ(section.excitationPosition.value(), positive ? 5. : 15.);
+		EXPECT_EQ(section.measurementPosition, 10.);
+		// If another port needs 15 more cells on this side, excitation
+		// moves outside the old domain while measurement stays at its edge.
+		extension.request(2, positive, 15);
+		GeneralPort::positionPort(section, extension.lines(2, grid));
+		EXPECT_EQ(section.excitationPosition.value(), positive ? -5. : 25.);
+		EXPECT_EQ(section.measurementPosition, reference);
+	}
+}
+
 TEST(PortModeFields, NumericalTE10AgainstRectangularPort)
 {
 	QTemporaryDir directory;

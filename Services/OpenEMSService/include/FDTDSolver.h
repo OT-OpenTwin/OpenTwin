@@ -27,7 +27,7 @@
 #include <complex>
 #include <memory>
 
-namespace GeneralPort { struct Section; }
+#include "GeneralPort.h"
 class Application;
 
 class EntityBase;
@@ -137,6 +137,8 @@ private:
 	int maximumObjectPriority = 0;
 
 	std::vector<double> xLines, yLines, zLines;
+	OpenEMSMeshFill::Extension portExtension;
+	std::map<int, GeneralPort::Section> portSections;
 	std::list<std::map<int, double>> excitationList;
 	std::list<EntityWaveguidePort*> waveguidePortList;
 	std::list<EntityLumpedFDTDPort*> lumpedPortList;

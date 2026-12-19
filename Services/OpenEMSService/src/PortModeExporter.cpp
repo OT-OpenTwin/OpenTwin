@@ -124,7 +124,7 @@ void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, d
 
 	const int w = section.plane.normal, u = (w + 1) % 3, v = (w + 2) % 3;
 	std::array<double, 3> start{}, stop{};
-	start[w] = section.mask.getPlanePosition();
+	start[w] = section.excitationPosition.value_or(section.mask.getPlanePosition());
 	stop[w] = section.measurementPosition;
 	start[u] = x.front();
 	stop[u] = x.back();

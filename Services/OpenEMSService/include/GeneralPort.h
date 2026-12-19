@@ -23,6 +23,7 @@
 #include "OTCartesianMesh/CartesianMeshFill.h"
 #include "OpenEMSMeshFill.h"
 #include <functional>
+#include <optional>
 
 class EntityBase;
 
@@ -43,6 +44,12 @@ namespace GeneralPort
 		const std::string& boundary, double minimumStep);
 
 	using Cells = std::vector<CartesianMeshFill::ItemIndex>;
+	inline constexpr size_t excitationOffset = 10;
+	inline constexpr size_t probeDistance = 5;
+	inline constexpr size_t requiredCells = excitationOffset + probeDistance + 1;
+	using ReadLayer = std::function<void(size_t, Cells&)>;
+	size_t requiredExtension(bool positive, size_t depth, const std::vector<char>& mask, const Cells& reference,
+		const std::vector<OpenEMSMeshFill::Material>& materials, const ReadLayer& readLayer);
 	void validateHomogeneity(const std::string& port, const Plane& plane, const std::vector<double>& lines,
 		size_t excitation, size_t measurement, const std::vector<char>& mask, const Cells& reference,
 		const std::vector<OpenEMSMeshFill::Material>& materials, const std::function<void(size_t, Cells&)>& readLayer);
@@ -56,5 +63,8 @@ namespace GeneralPort
 		std::vector<CartesianMeshFill::ItemIndex> cells;
 		std::vector<OpenEMSMeshFill::Material> materials;
 		double measurementPosition = 0.;
+		size_t extension = 0;
+		std::optional<double> excitationPosition;
 	};
+	void positionPort(Section& section, const std::vector<double>& extendedLines);
 }

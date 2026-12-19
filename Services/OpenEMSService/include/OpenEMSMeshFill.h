@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include <array>
 #include <iosfwd>
 #include <string>
 #include <vector>
@@ -28,6 +29,15 @@ class EntityMeshCartesianItem;
 
 namespace OpenEMSMeshFill
 {
+	struct Extension
+	{
+		// Xmin, Xmax, Ymin, Ymax, Zmin, Zmax.
+		std::array<size_t, 6> cells{};
+		void request(int axis, bool positive, size_t count);
+		std::vector<double> lines(int axis, const std::vector<double>& original) const;
+		void report(const std::array<const std::vector<double>*, 3>& original, std::ostream& command) const;
+	};
+
 	struct Material
 	{
 		bool pec = false;
@@ -39,5 +49,6 @@ namespace OpenEMSMeshFill
 
 	// Index zero is unassigned (field free). Item i uses materials[i + 1].
 	void writeGeometry(EntityMeshCartesianData& mesh, const std::vector<EntityMeshCartesianItem*>& items,
-		const std::vector<Material>& materials, const std::string& directory, std::ostream& command);
+		const std::vector<Material>& materials, const std::string& directory, std::ostream& command,
+		const Extension& extension = {});
 }

@@ -95,6 +95,48 @@ void GeneralPort::validateBoundary(const std::string& port, const Plane& plane, 
 		throw std::runtime_error(port + ": " + side + " requires a PML boundary condition (currently " + boundary + ").");
 }
 
+namespace
+{
+	using namespace GeneralPort;
+	size_t matchingCells(bool positive, size_t first, size_t count, const std::vector<char>& mask,
+		const Cells& reference, const std::vector<OpenEMSMeshFill::Material>& materials, const ReadLayer& readLayer)
+	{
+		if (!count || mask.size() != reference.size()) throw std::runtime_error("Invalid port cross section.");
+		Cells layer;
+		for (size_t offset = 1; offset < count; ++offset)
+		{
+			readLayer(positive ? first + offset : first - offset, layer);
+			if (layer.size() != mask.size()) throw std::runtime_error("Inconsistent mesh cross section.");
+			for (size_t i = 0; i < mask.size(); ++i)
+			{
+				if (!mask[i] || reference[i] == layer[i]) continue;
+				const auto& a = materials.at(reference[i]);
+				const auto& b = materials.at(layer[i]);
+				if (a.pec != b.pec || (!a.pec && (a.epsilon != b.epsilon || a.mu != b.mu || a.conductivity != b.conductivity)))
+					return offset;
+			}
+		}
+		return count;
+	}
+}
+
+size_t GeneralPort::requiredExtension(bool positive, size_t depth, const std::vector<char>& mask, const Cells& reference,
+	const std::vector<OpenEMSMeshFill::Material>& materials, const ReadLayer& readLayer)
+{
+	return requiredCells - matchingCells(positive, positive ? 0 : depth - 1, std::min(depth, requiredCells),
+		mask, reference, materials, readLayer);
+}
+
+void GeneralPort::positionPort(Section& section, const std::vector<double>& extendedLines)
+{
+	if (extendedLines.size() <= requiredCells) throw std::runtime_error("Insufficient grid depth for waveguide port.");
+	auto position = [&](size_t offset) {
+		return extendedLines[section.plane.positive ? offset : extendedLines.size() - 1 - offset];
+	};
+	section.excitationPosition = position(excitationOffset);
+	section.measurementPosition = position(excitationOffset + probeDistance);
+}
+
 void GeneralPort::validateHomogeneity(const std::string& port, const Plane& plane, const std::vector<double>& lines,
 	size_t excitation, size_t measurement, const std::vector<char>& mask, const Cells& reference,
 	const std::vector<OpenEMSMeshFill::Material>& materials, const std::function<void(size_t, Cells&)>& readLayer)
@@ -105,28 +147,17 @@ void GeneralPort::validateHomogeneity(const std::string& port, const Plane& plan
 		throw std::runtime_error(port + ": insufficient mesh cells for the measurement plane and its adjacent H samples.");
 	if (mask.size() != reference.size()) throw std::runtime_error(port + ": inconsistent port mask.");
 	const size_t distance = positive ? measurement - excitation : excitation - measurement;
-	Cells layer;
 	// The first inward cell defines the mode. NODE_INTERPOLATE also uses
 	// the cell immediately beyond the E measurement plane for the H probe.
-	for (size_t offset = 1; offset <= distance; ++offset)
+	const auto offset = matchingCells(positive, positive ? excitation : excitation - 1, distance + 1,
+		mask, reference, materials, readLayer);
+	if (offset <= distance)
 	{
 		const size_t line = positive ? excitation + offset : excitation - offset;
-		readLayer(positive ? line : line - 1, layer);
-		if (layer.size() != mask.size()) throw std::runtime_error(port + ": inconsistent mesh cross section.");
-		for (size_t i = 0; i < mask.size(); ++i)
-		{
-			if (!mask[i] || reference[i] == layer[i]) continue;
-			const auto& a = materials.at(reference[i]);
-			const auto& b = materials.at(layer[i]);
-			if (a.pec == b.pec && (a.pec || (a.epsilon == b.epsilon && a.mu == b.mu && a.conductivity == b.conductivity)))
-				continue;
-			std::ostringstream message;
-			message << port << ": insufficient homogeneous waveguide length. "
-				<< (a.pec != b.pec ? "PEC geometry" : "Material") << " changes at " << "XYZ"[plane.normal]
-				<< " = " << lines[line] << " after " << offset << " homogeneous " << (offset == 1 ? "cell" : "cells")
-				<< ". The port needs " << distance << " cells to the measurement plane plus one for the H probe."
-				<< " Extend the uniform port section.";
-			throw std::runtime_error(message.str());
-		}
+		std::ostringstream message;
+		message << port << ": material or PEC geometry changes at " << "XYZ"[plane.normal]
+			<< " = " << lines[line] << " after " << offset << " homogeneous cells. The port needs "
+			<< distance << " cells to the measurement plane plus one for the H probe. Extend the uniform port section.";
+		throw std::runtime_error(message.str());
 	}
 }
