@@ -125,7 +125,7 @@ void ot::GraphicsView::resetView()
 	QRectF boundingRect = m_scene->itemsBoundingRect().marginsAdded(m_sceneMargins);
 	if (m_viewFlags & ViewManagesSceneRect)
 	{
-		this->setSceneRect(boundingRect.marginsAdded(m_sceneMargins));
+		this->setSceneRect(boundingRect);
 	}
 
 	this->fitInView(boundingRect, Qt::AspectRatioMode::KeepAspectRatio);
@@ -135,6 +135,8 @@ void ot::GraphicsView::resetView()
 void ot::GraphicsView::ensureViewInBounds()
 {
 	OTAssertNullptr(m_scene);
+	this->updateSceneRect();
+
 	QRect itemsRect = this->mapFromScene(m_scene->itemsBoundingRect().marginsAdded(m_sceneMargins)).boundingRect();
 	QRect viewPortRect = this->viewport()->rect();
 
@@ -272,6 +274,7 @@ void ot::GraphicsView::addItem(ot::GraphicsItem* _item)
 	// Update connections
 	this->updateConnections(connectionsToUpdate);
 
+	this->updateSceneRect();
 }
 
 void ot::GraphicsView::removeItem(const ot::UID& _itemUid)
@@ -304,6 +307,8 @@ void ot::GraphicsView::removeItem(const ot::UID& _itemUid)
 	m_items.erase(_itemUid);
 
 	OT_LOG_D("Item removed { \"UID\": " + std::to_string(_itemUid) + " }");
+
+	this->updateSceneRect();
 }
 
 void ot::GraphicsView::setSelectedElements(const ot::UIDList& _uids)
@@ -360,8 +365,6 @@ void ot::GraphicsView::setGraphicsSceneRect(const QRectF& _rect)
 	QRectF rec = _rect.marginsAdded(m_sceneMargins);
 	this->fitInView(rec, Qt::KeepAspectRatio);
 	this->centerOn(rec.center());
-	this->horizontalScrollBar()->setRange(rec.left(), rec.right());
-	this->verticalScrollBar()->setRange(rec.top(), rec.bottom());
 }
 
 // ###########################################################################################################################################################################################################################################################################################################################
@@ -422,6 +425,8 @@ void ot::GraphicsView::addConnection(const GraphicsConnectionCfg& _config)
 	m_connections.insert_or_assign(_config.getUid(), newConnection);
 
 	OT_LOG_D("New connection added { \"UID\": " + std::to_string(_config.getUid()) + " }");
+
+	this->updateSceneRect();
 }
 
 void ot::GraphicsView::removeConnection(const GraphicsConnectionCfg& _connectionInformation)
@@ -460,6 +465,8 @@ void ot::GraphicsView::removeConnection(const ot::UID& _connectionUID)
 
 	m_scene->blockSignals(false);
 	this->blockSignals(false);
+
+	this->updateSceneRect();
 }
 
 ot::UIDList ot::GraphicsView::getSelectedConnectionUIDs() const
@@ -998,6 +1005,7 @@ void ot::GraphicsView::endItemMove()
 
 	if (!changeEvent.isEmpty())
 	{
+		this->updateSceneRect();
 		Q_EMIT elementsChanged(changeEvent);
 	}
 }
@@ -1011,5 +1019,14 @@ void ot::GraphicsView::updateConnections(ot::UIDList _connections)
 		{
 			it->second->updateConnectionInformation();
 		}
+	}
+}
+
+void ot::GraphicsView::updateSceneRect()
+{
+	if (m_viewFlags & ViewManagesSceneRect)
+	{
+		OTAssertNullptr(m_scene);
+		this->setSceneRect(m_scene->itemsBoundingRect().marginsAdded(m_sceneMargins));
 	}
 }

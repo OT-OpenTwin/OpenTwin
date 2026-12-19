@@ -267,6 +267,9 @@ namespace ot {
 		//! @brief Updates the connections of the given list of connections.
 		void updateConnections(ot::UIDList _connections);
 
+		//! @brief Updates the view's scene rect to match the current items bounding rect plus margins if ViewManagesSceneRect is set.
+		void updateSceneRect();
+
 		//! @brief Key to determine the picker that may drop items into the view.
 		std::string m_pickerKey;
 
