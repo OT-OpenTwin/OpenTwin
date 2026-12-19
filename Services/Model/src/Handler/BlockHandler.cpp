@@ -283,6 +283,9 @@ void BlockHandler::entityRemoved(EntityBase* _entityToRemove, const std::list<En
 			if (originEntity) {
 				if (std::find(_otherEntitiesToRemove.begin(), _otherEntitiesToRemove.end(), originEntity) == _otherEntitiesToRemove.end()) {
 					entitiesToNotify.push_back(originEntity);
+					if (!m_isMergingConnectors && dynamic_cast<ot::EntityBlockCircuitConnector*>(originEntity) != nullptr) {
+						m_pendingMergeConnectorIDs.insert(originEntity->getEntityID());
+					}
 				}
 			}
 		}
@@ -291,11 +294,145 @@ void BlockHandler::entityRemoved(EntityBase* _entityToRemove, const std::list<En
 			if (destinationEntity) {
 				if (std::find(_otherEntitiesToRemove.begin(), _otherEntitiesToRemove.end(), destinationEntity) == _otherEntitiesToRemove.end()) {
 					entitiesToNotify.push_back(destinationEntity);
+					if (!m_isMergingConnectors && dynamic_cast<ot::EntityBlockCircuitConnector*>(destinationEntity) != nullptr) {
+						m_pendingMergeConnectorIDs.insert(destinationEntity->getEntityID());
+					}
 				}
 			}
 		}
 
 		notifyBlocksAboutConnectionChange(entitiesToNotify);
+	}
+}
+
+void BlockHandler::mergeRedundantCircuitConnectors() {
+	if (m_isMergingConnectors || m_pendingMergeConnectorIDs.empty()) {
+		return;
+	}
+
+	Model* model = Application::instance()->getModel();
+	OTAssertNullptr(model);
+
+	std::set<ot::UID> connectorIDs = std::move(m_pendingMergeConnectorIDs);
+	m_pendingMergeConnectorIDs.clear();
+
+	m_isMergingConnectors = true;
+	struct MergeGuard {
+		bool& flag;
+		~MergeGuard() { flag = false; }
+	} guard{ m_isMergingConnectors };
+
+	struct ConnectionEndpoint {
+		ot::UID uid = ot::invalidUID;
+		std::string connectable;
+		ot::Point2DD pos;
+	};
+
+	auto getOtherEndpoint = [](const ot::GraphicsConnectionCfg& _cfg, ot::UID _connectorID) -> ConnectionEndpoint {
+		ConnectionEndpoint ep;
+		if (_cfg.getOriginUid() == _connectorID) {
+			ep.uid = _cfg.getDestinationUid();
+			ep.connectable = _cfg.getDestinationConnectable();
+			ep.pos = _cfg.getDestinationPos();
+		}
+		else {
+			ep.uid = _cfg.getOriginUid();
+			ep.connectable = _cfg.getOriginConnectable();
+			ep.pos = _cfg.getOriginPos();
+		}
+		return ep;
+	};
+
+	for (ot::UID connectorID : connectorIDs) {
+		ot::EntityBlockCircuitConnector* connectorEntity = dynamic_cast<ot::EntityBlockCircuitConnector*>(model->getEntityByID(connectorID));
+		if (!connectorEntity) {
+			continue;
+		}
+
+		// Find scene containing this connector
+		ot::UID sceneID = ot::invalidUID;
+		std::list<ot::GraphicsConnectionInfo> remainingConnections;
+		for (const auto& sceneEntry : m_sceneMap) {
+			if (sceneEntry.second.hasItem(connectorID)) {
+				sceneID = sceneEntry.first;
+				remainingConnections = sceneEntry.second.getItemConnections(connectorID);
+				break;
+			}
+		}
+
+		if (sceneID == ot::invalidUID) {
+			continue;
+		}
+
+		EntityGraphicsScene* scene = dynamic_cast<EntityGraphicsScene*>(model->getEntityByID(sceneID));
+		if (!scene) {
+			continue;
+		}
+
+		// Deduplicate connection IDs in case a connection touches the connector on both ends
+		std::vector<ot::UID> uniqueConnectionIDs;
+		for (const auto& connInfo : remainingConnections) {
+			if (std::find(uniqueConnectionIDs.begin(), uniqueConnectionIDs.end(), connInfo.getUid()) == uniqueConnectionIDs.end()) {
+				uniqueConnectionIDs.push_back(connInfo.getUid());
+			}
+		}
+
+		if (uniqueConnectionIDs.size() != 2) {
+			continue;
+		}
+
+		ot::EntityBlockConnection* connA = dynamic_cast<ot::EntityBlockConnection*>(model->getEntityByID(uniqueConnectionIDs[0]));
+		ot::EntityBlockConnection* connB = dynamic_cast<ot::EntityBlockConnection*>(model->getEntityByID(uniqueConnectionIDs[1]));
+		if (!connA || !connB) {
+			continue;
+		}
+
+		const ot::GraphicsConnectionCfg cfgA = connA->getConnectionCfg();
+		const ot::GraphicsConnectionCfg cfgB = connB->getConnectionCfg();
+
+		const ConnectionEndpoint endA = getOtherEndpoint(cfgA, connectorID);
+		const ConnectionEndpoint endB = getOtherEndpoint(cfgB, connectorID);
+
+		// Avoid creating a self-pin loop
+		if (endA.uid != ot::invalidUID && endA.uid == endB.uid && endA.connectable == endB.connectable) {
+			continue;
+		}
+
+		ot::GraphicsConnectionCfg mergedCfg = cfgA;
+		mergedCfg.setUid(model->createEntityUID());
+		mergedCfg.setOriginUid(endA.uid);
+		mergedCfg.setOriginConnectable(endA.connectable);
+		mergedCfg.setOriginPos(endA.pos);
+		mergedCfg.setDestinationUid(endB.uid);
+		mergedCfg.setDestinationConnectable(endB.connectable);
+		mergedCfg.setDestinationPos(endB.pos);
+
+		std::unique_ptr<ot::EntityBlockConnection> mergedEntity(new ot::EntityBlockConnection(mergedCfg.getUid(), nullptr, nullptr, nullptr));
+		mergedEntity->createProperties();
+		mergedEntity->setCallbackData(scene->getCallbackData());
+		mergedEntity->setGraphicsPickerKey(scene->getGraphicsPickerKey());
+		mergedEntity->setGraphicsScenePackageChildName(m_connectionsFolder);
+		mergedEntity->setConnectionCfg(mergedCfg);
+		mergedEntity->setLineShape(mergedCfg.getLineShape());
+
+		const std::string connectionsFolder = scene->getName() + "/" + m_connectionsFolder;
+		const std::list<std::string> folderContent = model->getListOfFolderItems(connectionsFolder, true);
+		const std::string mergedName = ot::EntityName::createUniqueEntityName(connectionsFolder, folderContent, "Connection");
+		mergedEntity->setName(mergedName);
+
+		mergedEntity->storeToDataBase();
+		ot::NewModelStateInfo modelStateInfo;
+		modelStateInfo.addTopologyEntity(*mergedEntity);
+
+		const std::list<std::string> entitiesToDelete = {
+			connectorEntity->getName(),
+			connA->getName(),
+			connB->getName()
+		};
+		model->deleteEntitiesFromModel(entitiesToDelete, false);
+
+		addConnection(sceneID, *mergedEntity);
+		model->addEntitiesToModel(modelStateInfo, "Merged circuit branch", false, false, true);
 	}
 }
 

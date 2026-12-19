@@ -1506,6 +1506,8 @@ void Model::handleDeleteSelectedShapes()
 
 	removeShapesFromVisualization(removeFromDisplay);
 
+	Application::instance()->getBlockHandler().mergeRedundantCircuitConnectors();
+
 	setModified();
 	modelChangeOperationCompleted("delete objects");
 }
@@ -5159,6 +5161,8 @@ void Model::deleteEntitiesFromModel(const std::list<EntityBase*>& _entityList, b
 	}
 
 	removeShapesFromVisualization(removeFromDisplay);
+
+	Application::instance()->getBlockHandler().mergeRedundantCircuitConnectors();
 
 	setModified();
 

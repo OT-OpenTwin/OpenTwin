@@ -64,6 +64,7 @@ public:
 
 	void removeFromMap(EntityBase* entBase);
 	void entityRemoved(EntityBase* _entity, const std::list<EntityBase*>& _otherEntitiesToRemove);
+	void mergeRedundantCircuitConnectors();
 	void removeConnectionIfUnsnapped(EntityGraphicsScene* _editor, ot::EntityBlockConnection* _connectionEntity, const ot::GraphicsConnectionCfg& _changedConnection);
 	void clearMap();
 
@@ -176,6 +177,9 @@ private:
 
 	//! @brief Maps scenes to the corresponding item map.
 	std::map<ot::UID, ot::GraphicsItemMap> m_sceneMap;
+
+	std::set<ot::UID> m_pendingMergeConnectorIDs;
+	bool m_isMergingConnectors = false;
 
 	const std::string m_connectionsFolder = "Connections";
 
