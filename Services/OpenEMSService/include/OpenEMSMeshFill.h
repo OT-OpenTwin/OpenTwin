@@ -35,7 +35,7 @@ namespace OpenEMSMeshFill
 		std::array<size_t, 6> cells{};
 		void request(int axis, bool positive, size_t count);
 		std::vector<double> lines(int axis, const std::vector<double>& original) const;
-		void report(const std::array<const std::vector<double>*, 3>& original, std::ostream& command) const;
+		void report(const std::array<const std::vector<double>*, 3>& original, const std::string& unit, std::ostream& command) const;
 	};
 
 	struct Material

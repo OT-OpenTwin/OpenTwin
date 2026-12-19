@@ -255,7 +255,7 @@ void CartesianMeshCreation::updateMesh(Application *app, EntityBase *meshEntity,
 		if (updateReason.empty())
 		{
 			// Nothing to do here. Stop the meshing process
-			displayMessage("____________________________________________________________\n\nThe mesh is already up-to-date.\n\n");
+			displayMessage("The mesh is already up-to-date.\n\n");
 
 			DataBase::instance().setWritingQueueEnabled(false);
 			ot::ModelServiceAPI::enableMessageQueueing(false);

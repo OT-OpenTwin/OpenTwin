@@ -77,7 +77,32 @@ for name in ('port_ut_1', 'port_it_1'):
 	EXPECT_GE(progress, 50);
 	EXPECT_EQ(output, process.getLogText());
 	EXPECT_NE(output.find("Energy: 0.01"), std::string::npos);
+	EXPECT_NE(output.find("openEMS 64bit -- version"), std::string::npos);
+	EXPECT_EQ(output.find("Used external libraries:"), std::string::npos);
+	EXPECT_EQ(output.find("compiled against:"), std::string::npos);
+	EXPECT_NE(output.find("Create FDTD operator"), std::string::npos);
+	EXPECT_NE(output.find("FDTD simulation size:"), std::string::npos);
+	EXPECT_NE(output.find("Time for 100 iterations:"), std::string::npos);
+	EXPECT_NE(output.find(" MCells/s)"), std::string::npos) << output;
+	EXPECT_NE(output.find("Running FDTD engine..."), std::string::npos);
+	EXPECT_EQ(output.find("grab a cup of coffee"), std::string::npos);
 	EXPECT_NE(process.getLogText().find("stderr captured"), std::string::npos);
+
+	output.clear();
+	process.execute(solverDir, workDir.path().toStdString(), R"PY(
+import sys, time
+for part in ['\tUsed external lib', 'raries:\r\n\t\tCSX', 'CAD\nRunning FDTD eng',
+             'ine... this may take a while... grab a cup of coffee?!?\nReadHDF5: Rea',
+             'ding "C:/Temp/OPENEMS_WORK8/meshfill.h5"\r\nReadHDF5: Error opening file\nWarning: keep\n',
+             'Time for 5922 iterations with 1107600.00 ce', 'lls : 33.25 sec\n',
+             'Spe', 'ed: 197.25 MCells/s \n\t\tkeep\nTime for 10 iterations: 0.1 sec\n']:
+    sys.stdout.buffer.write(part.encode())
+    sys.stdout.flush()
+    time.sleep(.05)
+)PY", 1.e-4);
+	EXPECT_EQ(output, "Running FDTD engine...\nReadHDF5: Error opening file\nWarning: keep\n"
+		"Time for 5922 iterations: 33.25 sec (197.25 MCells/s)\n\t\tkeep\nTime for 10 iterations: 0.1 sec\n");
+	EXPECT_EQ(output, process.getLogText());
 
 	output.clear();
 	EXPECT_THROW(process.execute(solverDir, workDir.path().toStdString(), "raise ValueError('test error')", 1.e-4), std::runtime_error);

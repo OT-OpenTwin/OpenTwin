@@ -173,7 +173,8 @@ TEST(OpenEMSMeshFill, MultipleExtensionsRepeatBoundaryCellsAndPreserveCorners)
 	EXPECT_EQ(ext.lines(0, mesh.getMeshLinesX()), (std::vector<double>{ -1., 0., 1., 3., 5., 7. }));
 	std::ostringstream command;
 	const auto path = directory.path().toStdString();
-	ext.report({ &mesh.getMeshLinesX(), &mesh.getMeshLinesY(), &mesh.getMeshLinesZ() }, command);
+	ext.report({ &mesh.getMeshLinesX(), &mesh.getMeshLinesY(), &mesh.getMeshLinesZ() }, "mil", command);
+	EXPECT_NE(command.str().find("Xmax: 2 additional cells (4.00 mil)"), std::string::npos);
 	EXPECT_NE(command.str().find("8 -> 75 (+837.50%)"), std::string::npos);
 	OpenEMSMeshFill::writeGeometry(mesh, { &dielectric }, { {true}, {false, 2.04} }, path, command, ext);
 	std::ifstream raw(path + "/meshfill.bin", std::ios::binary);
@@ -372,6 +373,13 @@ for name in ('port_ut_1', 'port_it_1'):
     signals = [np.loadtxt(Path(Sim_Path) / case / name, comments='%') for case in ('reference', 'actual')]
     np.testing.assert_allclose(*signals, rtol=1e-5, atol=1e-12)
 )PY", 1.e-4);
+			const auto& log = process.getLogText();
+			EXPECT_NE(log.find("Cartesian MeshFill:"), std::string::npos);
+			EXPECT_EQ(log.find("FDTD simulation size:"), std::string::npos);
+			EXPECT_NE(log.find("FDTD timestep is:"), std::string::npos);
+			EXPECT_NE(log.find("Cells:       13 x 11 x 9 = 1,287"), std::string::npos);
+			EXPECT_NE(log.find("Grid points: 14 x 12 x 10 = 1,680"), std::string::npos);
+			EXPECT_NE(log.find(model == Model::Dielectric ? "Materials:   1" : "Materials:   2"), std::string::npos);
 		}
 		catch (const std::exception& error)
 		{

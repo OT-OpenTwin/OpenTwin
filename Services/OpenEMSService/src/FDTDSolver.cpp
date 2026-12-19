@@ -1268,7 +1268,7 @@ void FDTDSolver::addMesh(std::stringstream& runCommand)
 	runCommand << "mesh = CSX.GetGrid()\n";
 	runCommand << "mesh.SetDeltaUnit(gunit)\n";
 	const std::array<const std::vector<double>*, 3> original{ &xLines, &yLines, &zLines };
-	portExtension.report(original, runCommand);
+	portExtension.report(original, entityUnits->getDimensionUnit(), runCommand);
 	runCommand << "reference_bounds = []\n";
 	for (int axis = 0; axis < 3; ++axis)
 	{
@@ -2177,20 +2177,16 @@ void FDTDSolver::addSolverRun(std::stringstream& runCommand)
 		"        for port_number, amplitude in excitation_settings.items()\n"
 		"    )\n"
 		"\n"
-		"    print(\n"
-		"        f\"=================================================================================\\n\"\n"
-		"        f\"Starting solver run {run_index} of \"\n"
-		"        f\"{len(excitation_list)}: excitation {excitation_text}\\n\"\n"
-		"        f\"=================================================================================\\n\"\n"
-		"    )\n"
+		"    print('\\n' + '-' * 81)\n"
+		"    print(f'Starting solver run {run_index} of {len(excitation_list)}: excitation {excitation_text}')\n"
+		"    print('-' * 81, flush=True)\n"
 		"\n";
 
 	runCommand <<
 		"    FDTD.Run(\n"
 		"        run_path,\n"
 		"        cleanup=False,\n"
-		"        verbose = 0,\n"
-		"        debug_pec = " << std::string(debugFlag ? "True" : "False") << "\n"
+		"        verbose=0\n"
 		"    )\n"
 		"\n";
 

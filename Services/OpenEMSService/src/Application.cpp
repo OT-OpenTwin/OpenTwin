@@ -585,7 +585,8 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::list<ot::E
 	}
 
 	if (this->getUiComponent() == nullptr) { assert(0); throw std::exception("UI is not connected"); }
-	this->getUiComponent()->displayMessage("\nOpenEMS solver started: " + solverName + "\n\n");
+	const std::string separator(81, '=');
+	this->getUiComponent()->displayMessage("\n" + separator + "\nOpenEMS solver started: " + solverName + "\n" + separator + "\n\n");
 
 	if (solverEntity == nullptr)
 	{

@@ -62,9 +62,73 @@ void SubprocessManager::execute(const std::string& _solverDir, const std::string
 	m_progressParser.clear();
 	m_progressParser.setStopCondition(10.0 * std::log10(_energyStopLevel));
 
-	// Drain both streams while waiting, including partial progress lines.
+	// Buffer possible banner, mesh and engine messages across chunks without
+	// delaying partial progress output.
+	bool inLibraries = false;
+	bool meshFillReported = false;
+	bool lineStart = true;
+	std::string pending;
+	std::string timing;
 	auto readOutput = [&]() {
-		const std::string text = process.readAllStandardOutput().toStdString();
+		const auto chunk = process.readAllStandardOutput().toStdString();
+		std::string text;
+		for (char ch : chunk)
+		{
+			if (lineStart && ch != '\t') inLibraries = false;
+			if (lineStart && !timing.empty() && ch != 'S')
+			{
+				text += timing;
+				timing.clear();
+			}
+			if (!pending.empty() || (lineStart && (ch == '\t' || ch == 'R' || ch == 'T' ||
+				!timing.empty() || (!meshFillReported && ch == 'C') || (meshFillReported && ch == 'F'))))
+			{
+				pending += ch;
+				if (ch == '\n')
+				{
+					if (!timing.empty())
+					{
+						const auto end = pending.find_last_not_of(" \t\r\n");
+						if (pending.starts_with("Speed: ") && pending.substr(0, end + 1).ends_with("MCells/s"))
+						{
+							timing.resize(timing.find_last_not_of(" \t\r\n") + 1);
+							pending = timing + " (" + pending.substr(7, end + 1 - 7) + ")" +
+								(pending.ends_with("\r\n") ? "\r\n" : "\n");
+						}
+						else text += timing;
+						timing.clear();
+					}
+					if (pending.starts_with("Time for "))
+					{
+						const auto with = pending.find(" with ");
+						const auto colon = pending.find(':', with);
+						if (colon != std::string::npos && pending.find(" cells", with) < colon)
+							pending.erase(with, colon - with);
+					}
+					if (pending == "Cartesian MeshFill:\n" || pending == "Cartesian MeshFill:\r\n")
+						meshFillReported = true;
+					if (pending.starts_with("Time for ") && pending.find(" iterations:") != std::string::npos)
+						timing = pending;
+					else if (pending == "\tUsed external libraries:\n" || pending == "\tUsed external libraries:\r\n")
+						inLibraries = true;
+					else if (pending.rfind("Running FDTD engine... this may take a while... grab a cup of coffee", 0) == 0)
+						text += pending.ends_with("\r\n") ? "Running FDTD engine...\r\n" : "Running FDTD engine...\n";
+					else if (!(meshFillReported && pending.starts_with("FDTD simulation size:")) &&
+						!pending.starts_with("ReadHDF5: Reading ") && (!inLibraries || !pending.starts_with("\t\t")))
+						text += pending;
+					pending.clear();
+				}
+			}
+			else text += ch;
+			lineStart = ch == '\n';
+		}
+		if (process.state() == QProcess::NotRunning)
+		{
+			text += timing;
+			timing.clear();
+			text += pending;
+			pending.clear();
+		}
 		if (text.empty()) return;
 		m_logText += text;
 		m_output(text);

@@ -223,7 +223,7 @@ std::vector<double> OpenEMSMeshFill::Extension::lines(int axis, const std::vecto
 	return result;
 }
 
-void OpenEMSMeshFill::Extension::report(const Grid& original, std::ostream& command) const
+void OpenEMSMeshFill::Extension::report(const Grid& original, const std::string& unit, std::ostream& command) const
 {
 	if (cells == std::array<size_t, 6>{}) return;
 	size_t before = 1, after = 1;
@@ -238,8 +238,11 @@ void OpenEMSMeshFill::Extension::report(const Grid& original, std::ostream& comm
 			const size_t count = cells[2 * axis + end];
 			if (!count) continue;
 			const size_t i = end ? grid.size() - 2 : 0;
+			const double length = count * (grid[i+1] - grid[i]);
+			std::ostringstream distance;
+			distance << (length < 0.01 ? std::scientific : std::fixed) << std::setprecision(2) << length;
 			command << "print('  " << "XYZ"[axis] << (end ? "max" : "min") << ": " << count
-				<< " additional cells (" << count * (grid[i+1] - grid[i]) << " model units)')\n";
+				<< " additional cells (" << distance.str() << " " << unit << ")')\n";
 		}
 	}
 	std::ostringstream increase;
@@ -344,8 +347,12 @@ void OpenEMSMeshFill::writeGeometry(EntityMeshCartesianData& mesh, const std::ve
 	command << R"PY(], dtype=np.float32)
 mesh_path = Path(Sim_Path) / 'meshfill.h5'
 mesh_axes = [np.asarray(mesh.GetLines(axis)) for axis in range(3)]
-cell_shape = tuple(len(lines) - 1 for lines in reversed(mesh_axes))
-print(f'Cartesian MeshFill: {cell_shape[::-1]} cells, {len(material_table)} material entries')
+nx, ny, nz = (len(lines) for lines in mesh_axes)
+cell_shape = (nz-1, ny-1, nx-1)
+print('Cartesian MeshFill:')
+print(f'  Cells:       {nx-1} x {ny-1} x {nz-1} = {(nx-1)*(ny-1)*(nz-1):,}')
+print(f'  Grid points: {nx} x {ny} x {nz} = {nx*ny*nz:,}')
+print(f'  Materials:   {len(material_table)}')
 with open(Path(Sim_Path) / 'meshfill.bin', 'rb') as raw, h5py.File(mesh_path, 'w') as h5:
     h5.attrs['Version'] = np.float64(2.)
     for axis, lines in zip('xyz', mesh_axes):
