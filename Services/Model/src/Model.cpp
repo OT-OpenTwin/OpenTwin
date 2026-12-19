@@ -1493,6 +1493,7 @@ void Model::handleDeleteSelectedShapes()
 	for (auto entity : selectedTopLevelEntities)
 	{
 		removeFromDisplay.push_back(entity->getEntityID());
+		Application::instance()->getBlockHandler().collectHiddenConnectorIDs(entity, removeFromDisplay);
 
 		// Update connections in blockHandler map before deleting the blockEntity
 		Application::instance()->getBlockHandler().entityRemoved(entity, selectedTopLevelEntities);
@@ -5151,6 +5152,7 @@ void Model::deleteEntitiesFromModel(const std::list<EntityBase*>& _entityList, b
 
 	for (EntityBase* entity : topLevelEntities) {
 		removeFromDisplay.push_back(entity->getEntityID());
+		Application::instance()->getBlockHandler().collectHiddenConnectorIDs(entity, removeFromDisplay);
 
 		Application::instance()->getBlockHandler().entityRemoved(entity,topLevelEntities);
 

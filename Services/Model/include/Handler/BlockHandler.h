@@ -66,6 +66,11 @@ public:
 	void entityRemoved(EntityBase* _entity, const std::list<EntityBase*>& _otherEntitiesToRemove);
 	//! @brief Removes redundant circuit connectors that have exactly two remaining connections and merges those connections into one.
 	void mergeRedundantCircuitConnectors();
+
+	//! @brief Recursively collects UIDs of hidden circuit junction connectors below a container being deleted.
+	//! @param _entity Root entity to inspect.
+	//! @param _targetIDs Output list receiving matching connector UIDs.
+	void collectHiddenConnectorIDs(EntityBase* _entity, std::list<ot::UID>& _targetIDs) const;
 	void removeConnectionIfUnsnapped(EntityGraphicsScene* _editor, ot::EntityBlockConnection* _connectionEntity, const ot::GraphicsConnectionCfg& _changedConnection);
 	void clearMap();
 

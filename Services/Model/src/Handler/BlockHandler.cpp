@@ -377,6 +377,12 @@ void BlockHandler::mergeRedundantCircuitConnectors() {
 			}
 		}
 
+		if (uniqueConnectionIDs.size() <= 1) {
+			const std::list<std::string> entitiesToDelete = { connectorEntity->getName() };
+			model->deleteEntitiesFromModel(entitiesToDelete, false);
+			continue;
+		}
+
 		if (uniqueConnectionIDs.size() != 2) {
 			continue;
 		}
@@ -434,6 +440,21 @@ void BlockHandler::mergeRedundantCircuitConnectors() {
 
 		addConnection(sceneID, *mergedEntity);
 		model->addEntitiesToModel(modelStateInfo, "Merged circuit branch", false, false, true);
+	}
+}
+
+void BlockHandler::collectHiddenConnectorIDs(EntityBase* _entity, std::list<ot::UID>& _targetIDs) const
+{
+	EntityContainer* container = dynamic_cast<EntityContainer*>(_entity);
+	if (container == nullptr) {
+		return;
+	}
+
+	for (EntityBase* child : container->getChildrenList()) {
+		if (dynamic_cast<ot::EntityBlockCircuitConnector*>(child) != nullptr) {
+			_targetIDs.push_back(child->getEntityID());
+		}
+		collectHiddenConnectorIDs(child, _targetIDs);
 	}
 }
 
