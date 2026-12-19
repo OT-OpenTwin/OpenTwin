@@ -36,6 +36,10 @@ namespace ot {
 		virtual ot::GraphicsConnectionCfg::ConnectionShape getDefaultConnectionShape() const override { return ot::GraphicsConnectionCfg::ConnectionShape::AutoXYLine; };
 		virtual std::string getBlockFolderName() const override { return ""; };
 
+	protected:
+		//! @brief Intentionally empty so internal circuit junction connectors are not shown in the navigation tree.
+		virtual void createNavigationTreeEntry() override {};
+
 	private:
 		ot::Connector m_LeftConnector;
 

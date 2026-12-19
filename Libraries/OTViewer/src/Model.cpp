@@ -3415,6 +3415,10 @@ void Model::removeShapes(std::list<unsigned long long> modelEntityIDList)
 				sceneNode = nullptr;
 			}
 		}
+		else {
+			// Entity may exist only as a graphics item without a navigation tree node (e.g. EntityBlockCircuitConnector)
+			FrontendAPI::instance()->removeGraphicsElements(modelEntityID);
+		}
 	}
 
 	// Remove the shapes from the tree

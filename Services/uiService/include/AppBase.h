@@ -811,6 +811,11 @@ private:
 
 	void runSelectionHandling(ot::SelectionOrigin _eventOrigin);
 
+	//! @brief Resolves the navigation tree item ID for a given model entity ID without throwing.
+	//! @param _modelID Model entity UID to look up.
+	//! @return Associated tree item ID, or ot::invalidUID if no tree entry exists.
+	ot::UID tryGetTreeIDFromModelEntityID(ot::UID _modelID) const;
+
 	AppStateFlags               m_state;
 	ot::ViewHandlingFlags       m_viewHandling;
 

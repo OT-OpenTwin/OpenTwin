@@ -3210,7 +3210,10 @@ void AppBase::slotGraphicsSelectionChanged()
 				if (selectedGraphicsItem->getGraphicsItemUid() != ot::invalidUID)
 				{
 					selectedGraphicSceneItemIDs.push_back(selectedGraphicsItem->getGraphicsItemUid());
-					newVisualizingEntities.push_back(ViewerAPI::getTreeIDFromModelEntityID(selectedGraphicsItem->getGraphicsItemUid()));
+					const ot::UID treeID = this->tryGetTreeIDFromModelEntityID(selectedGraphicsItem->getGraphicsItemUid());
+					if (treeID != 0 && treeID != ot::invalidUID) {
+						newVisualizingEntities.push_back(treeID);
+					}
 				}
 
 				continue;
@@ -3220,7 +3223,10 @@ void AppBase::slotGraphicsSelectionChanged()
 			if (selectedConnection)
 			{
 				selectedGraphicSceneItemIDs.push_back(selectedConnection->getConfiguration().getUid());
-				newVisualizingEntities.push_back(ViewerAPI::getTreeIDFromModelEntityID(selectedConnection->getConfiguration().getUid()));
+				const ot::UID treeID = this->tryGetTreeIDFromModelEntityID(selectedConnection->getConfiguration().getUid());
+				if (treeID != 0 && treeID != ot::invalidUID) {
+					newVisualizingEntities.push_back(treeID);
+				}
 				continue;
 			}
 
@@ -3237,8 +3243,10 @@ void AppBase::slotGraphicsSelectionChanged()
 
 			for (ot::UID selectedSceneItemID : selectedGraphicSceneItemIDs)
 			{
-				ot::UID treeID = ViewerAPI::getTreeIDFromModelEntityID(selectedSceneItemID);
-				setNavigationTreeItemSelected(treeID, true);
+				const ot::UID treeID = this->tryGetTreeIDFromModelEntityID(selectedSceneItemID);
+				if (treeID != 0 && treeID != ot::invalidUID) {
+					setNavigationTreeItemSelected(treeID, true);
+				}
 			}
 		}
 
@@ -3252,6 +3260,16 @@ void AppBase::slotGraphicsSelectionChanged()
 	catch (...)
 	{
 		OT_LOG_E("[FATAL] Unknown error during selection handling");
+	}
+}
+
+ot::UID AppBase::tryGetTreeIDFromModelEntityID(ot::UID _modelID) const
+{
+	try {
+		return ViewerAPI::getTreeIDFromModelEntityID(_modelID);
+	}
+	catch (...) {
+		return ot::invalidUID;
 	}
 }
 
