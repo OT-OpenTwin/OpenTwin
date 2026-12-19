@@ -64,6 +64,7 @@ public:
 
 	void removeFromMap(EntityBase* entBase);
 	void entityRemoved(EntityBase* _entity, const std::list<EntityBase*>& _otherEntitiesToRemove);
+	//! @brief Removes redundant circuit connectors that have exactly two remaining connections and merges those connections into one.
 	void mergeRedundantCircuitConnectors();
 	void removeConnectionIfUnsnapped(EntityGraphicsScene* _editor, ot::EntityBlockConnection* _connectionEntity, const ot::GraphicsConnectionCfg& _changedConnection);
 	void clearMap();
@@ -178,7 +179,10 @@ private:
 	//! @brief Maps scenes to the corresponding item map.
 	std::map<ot::UID, ot::GraphicsItemMap> m_sceneMap;
 
+	//! @brief Circuit connector UIDs scheduled to be checked for merging after the current operation completes.
 	std::set<ot::UID> m_pendingMergeConnectorIDs;
+
+	//! @brief Re-entrancy guard preventing nested connector merges during entity deletion.
 	bool m_isMergingConnectors = false;
 
 	const std::string m_connectionsFolder = "Connections";

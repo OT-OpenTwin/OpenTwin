@@ -429,6 +429,7 @@ void BlockHandler::mergeRedundantCircuitConnectors() {
 			connA->getName(),
 			connB->getName()
 		};
+		model->enableQueuingHttpRequests(true);
 		model->deleteEntitiesFromModel(entitiesToDelete, false);
 
 		addConnection(sceneID, *mergedEntity);
@@ -932,7 +933,7 @@ ot::ReturnMessage BlockHandler::graphicsChangeEvent(const ot::GraphicsChangeEven
 		model->addEntitiesToModel(modelStateInfo, "Snapped connections", false, false, true);
 	}
 
-
+	mergeRedundantCircuitConnectors();
 
 	model->setModified();
 	model->modelChangeOperationCompleted("Items and connections changed");
@@ -1234,7 +1235,13 @@ bool BlockHandler::updateConnection(const ot::GraphicsConnectionCfg& _changedCon
 	if(_changedConnection.getOriginUid() == ot::invalidUID || blockExists(_changedConnection.getOriginUid())) {
 		if (connectionCfg.getOriginUid() != ot::invalidUID)
 		{
-			blocksToNotify.push_back(model->getEntityByID(connectionCfg.getOriginUid()));
+			EntityBase* oldOriginEntity = model->getEntityByID(connectionCfg.getOriginUid());
+			blocksToNotify.push_back(oldOriginEntity);
+			if (!m_isMergingConnectors &&
+				connectionCfg.getOriginUid() != _changedConnection.getOriginUid() &&
+				dynamic_cast<ot::EntityBlockCircuitConnector*>(oldOriginEntity) != nullptr) {
+				m_pendingMergeConnectorIDs.insert(connectionCfg.getOriginUid());
+			}
 		}
 		connectionCfg.setOriginUid(_changedConnection.getOriginUid());
 		connectionCfg.setOriginConnectable(_changedConnection.getOriginConnectable());
@@ -1243,7 +1250,13 @@ bool BlockHandler::updateConnection(const ot::GraphicsConnectionCfg& _changedCon
 	if(_changedConnection.getDestinationUid() == ot::invalidUID || blockExists(_changedConnection.getDestinationUid())) {
 		if (connectionCfg.getDestinationUid() != ot::invalidUID)
 		{
-			blocksToNotify.push_back(model->getEntityByID(connectionCfg.getDestinationUid()));
+			EntityBase* oldDestinationEntity = model->getEntityByID(connectionCfg.getDestinationUid());
+			blocksToNotify.push_back(oldDestinationEntity);
+			if (!m_isMergingConnectors &&
+				connectionCfg.getDestinationUid() != _changedConnection.getDestinationUid() &&
+				dynamic_cast<ot::EntityBlockCircuitConnector*>(oldDestinationEntity) != nullptr) {
+				m_pendingMergeConnectorIDs.insert(connectionCfg.getDestinationUid());
+			}
 		}
 		connectionCfg.setDestinationUid(_changedConnection.getDestinationUid());
 		connectionCfg.setDestinationConnectable(_changedConnection.getDestinationConnectable());
