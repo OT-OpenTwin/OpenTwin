@@ -46,28 +46,38 @@
 
 namespace
 {
-	GeneralPort::Section guide(int w, bool positive, double position = 1.)
+	GeneralPort::Section guide(int w, bool positive, double position = 1., bool coax = false)
 	{
 		EntityMeshCartesianData mesh;
 		std::vector<double>* lines[] = { &mesh.getMeshLinesX(), &mesh.getMeshLinesY(), &mesh.getMeshLinesZ() };
 		const int u = (w + 1) % 3, v = (w + 2) % 3;
 		*lines[w] = { position - 1., position, position + 1. };
-		for (int i = 0; i <= 16; ++i) lines[u]->push_back(22.86 * i / 16.);
-		for (int i = 0; i <= 8; ++i) lines[v]->push_back(10.16 * i / 8.);
+		const int nu = coax ? 24 : 16, nv = coax ? 24 : 8;
+		const double width = coax ? 6. : 22.86, height = coax ? 6. : 10.16;
+		for (int i = 0; i <= nu; ++i) lines[u]->push_back(width * i / nu);
+		for (int i = 0; i <= nv; ++i) lines[v]->push_back(height * i / nv);
 		EntityFacetData facets;
 		for (int corner : { 0, 1, 3, 2 })
 		{
 			double xyz[3];
 			xyz[w] = position;
-			xyz[u] = corner & 2 ? 22.86 : 0.;
-			xyz[v] = corner & 1 ? 10.16 : 0.;
+			xyz[u] = corner & 2 ? width : 0.;
+			xyz[v] = corner & 1 ? height : 0.;
 			facets.getNodeVector().emplace_back().setCoords(xyz[0], xyz[1], xyz[2]);
 		}
 		facets.getTriangleList().emplace_back(0, 1, 2, 1);
 		facets.getTriangleList().emplace_back(0, 2, 3, 1);
 		CartesianPortMask mask(mesh, { { &facets, { 1 } } }, w, 1, positive, !positive);
+		std::vector<CartesianMeshFill::ItemIndex> cells(nu * nv, 1);
+		if (coax)
+			for (int j = 0; j < nv; ++j)
+				for (int i = 0; i < nu; ++i)
+				{
+					const double r = std::hypot(i - 11.5, j - 11.5);
+					if (r < 4. || r > 12.) cells[i + j * nu] = 0;
+				}
 		return { { w, position, positive }, std::move(mask), *lines[u], *lines[v],
-			std::vector<CartesianMeshFill::ItemIndex>(128, 1), { { true }, {} } };
+			std::move(cells), { { true }, { false, coax ? 2.25 : 1. } } };
 	}
 
 	vtkSmartPointer<vtkRectilinearGrid> read(const std::string& xml)
@@ -87,6 +97,7 @@ TEST(PortModeFields, NumericalTE10AgainstRectangularPort)
 	const auto path = directory.path().toStdString();
 	std::ostringstream command;
 	command << std::setprecision(12);
+	GeneralPort::writePowerWaves(command);
 	for (int number : { 1, 2 })
 	{
 		auto section = guide(2, number == 1, number == 1 ? 12. : 88.);
@@ -125,14 +136,16 @@ FDTD.Run(folder, cleanup=True, numThreads=2)
 freq = np.array([9e9,10e9,11e9])
 for port in ports.values():
     port.CalcPort(folder, freq, ref_plane_shift=-12.)
-s = np.array([ports[i].uf_ref / ports[1].uf_inc for i in (1,2)])
+s = np.array([power_wave(ports[i],False) / power_wave(ports[1],True) for i in (1,2)])
 )PY";
 	const auto solver = qEnvironmentVariable("OPENTWIN_DEV_ROOT").toStdString() + "/Deployment/openEMSSolver";
 	std::string output;
 	SubprocessManager process([](int) {}, [&](const std::string& text) { output += text; });
 	try
 	{
-		process.execute(solver, path, setup + R"PY(
+		std::ostringstream helpers;
+		GeneralPort::writePowerWaves(helpers);
+		process.execute(solver, path, setup + helpers.str() + R"PY(
 for i,z,t in [(1,12,17.5),(2,88,82.5)]:
     ports[i] = FDTD.AddRectWaveGuidePort(i,np.array([0,0,z],dtype=float),np.array([22.86,10.16,t],dtype=float),'z',.02286,.01016,'TE10',1)
 )PY" + run + "np.save(Path(Sim_Path) / 'reference.npy', s)\n", 1.e-6);
@@ -148,10 +161,17 @@ reference = np.load(Path(Sim_Path) / 'reference.npy')
 assert np.all(np.isfinite(s)) and np.all(np.isfinite(reference))
 assert np.all(abs(s[1]) > .98)
 np.testing.assert_allclose(s, reference, atol=.01, rtol=0)
-# Isolate the profile transfer from the FIT cutoff error in de-embedding.
+# Compare the numerical mode with the old openEMS projection on the same files.
 for port in ports.values():
+    assert port.kind == 'TE'
+    # TE10 E_v is constant in v. The two boundary nodes are excluded,
+    # leaving 7 of 8 cell widths in the 1 W electric projection.
+    np.testing.assert_allclose(port.e1**2, 2*port.z0*7/8, rtol=1e-6)
+    np.testing.assert_allclose(port.P_inc, abs(port.uf_inc)**2/(2*port.Z_ref))
+    omega = 2*np.sin(np.pi*freq*port.dt)/port.dt
+    np.testing.assert_allclose(port.Z_ref, omega*1.256637061e-6/port.beta_tilde, rtol=1e-6)
     port.kc = np.pi / .02286
-    port.CalcPort(folder, freq, ref_plane_shift=-12.)
+    WaveguidePort.CalcPort(port, folder, freq, ref_plane_shift=-12.)
 common_kc = np.array([ports[i].uf_ref / ports[1].uf_inc for i in (1,2)])
 print(f'Complex S error: {np.max(abs(s-reference),axis=1)}, common kc: {np.max(abs(common_kc-reference),axis=1)}',flush=True)
 np.testing.assert_allclose(common_kc, reference, atol=1e-5, rtol=0)
@@ -163,6 +183,197 @@ np.testing.assert_allclose(common_kc, reference, atol=1e-5, rtol=0)
 	{
 		FAIL() << error.what() << "\n" << output;
 	}
+}
+
+static void checkCoaxPowerWaves(bool step)
+{
+	QTemporaryDir directory;
+	ASSERT_TRUE(directory.isValid());
+	const auto path = directory.path().toStdString();
+	std::ostringstream command;
+	command << std::setprecision(12) << "eps_left = " << (step ? 1. : 2.25) << "\n" << R"PY(
+from pathlib import Path
+import numpy as np
+from openEMS import openEMS
+from CSXCAD import ContinuousStructure
+Sim_Path = str(Path.cwd())
+FDTD = openEMS(NrTS=6500, EndCriteria=0.)
+FDTD.SetGaussExcite(4e9, 2e9)
+FDTD.SetBoundaryCond(['PEC']*4 + ['PML_8']*2)
+CSX = ContinuousStructure()
+FDTD.SetCSX(CSX)
+grid = CSX.GetGrid()
+grid.SetDeltaUnit(.001)
+for axis in ('x','y'):
+    grid.AddLine(axis, np.arange(25)*.25)
+grid.AddLine('z', np.arange(101)*.5)
+CSX.AddMaterial('dielectric',epsilon=2.25).AddBox([0,0,0 if eps_left == 2.25 else 25],[6,6,50],priority=1)
+pec = CSX.AddMetal('conductors')
+for i in range(24):
+    for j in range(24):
+        if not 4 <= np.hypot(i-11.5,j-11.5) <= 12:
+            pec.AddBox([i*.25,j*.25,0],[(i+1)*.25,(j+1)*.25,50],priority=2)
+ports = {}
+)PY";
+	GeneralPort::writePowerWaves(command);
+	for (int number : { 1, 2 })
+	{
+		auto section = guide(2, number == 1, number == 1 ? 6. : 44., true);
+		if (step && number == 1) section.materials[1].epsilon = 1.;
+		section.measurementPosition = number == 1 ? 10. : 40.;
+		const auto fit = GeneralPort::makeFit(section, 0.001);
+		GeneralPort::writePort(section, fit, 4.e9, number, path, command);
+	}
+	command << R"PY(
+CSX.GetPropertiesByName('port_excite_2')[0].SetExcitation(np.zeros(3))
+folder = str(Path(Sim_Path) / 'run')
+FDTD.Run(folder, cleanup=True, numThreads=2)
+freq = np.array([3e9,4e9,5e9])
+k0 = 2*np.pi*freq/299792458.
+for port, index in [(ports[1],np.sqrt(eps_left)), (ports[2],1.5)]:
+    assert port.kind == 'TEM'
+    port.CalcPort(folder, freq, ref_plane_shift=-6.)
+    np.testing.assert_allclose(port.beta_tilde,k0*index*np.sinc(freq*port.dt),rtol=1e-7)
+    np.testing.assert_allclose(port.Z_ref,376.730313/index,rtol=1e-6)
+s11 = power_wave(ports[1],False)/power_wave(ports[1],True)
+s21 = power_wave(ports[2],False)/power_wave(ports[1],True)
+n = np.sqrt(eps_left)
+gamma = (n-1.5)/(n+1.5)
+r = gamma*np.exp(-1j*k0*n*.05)
+t = np.sqrt(1-gamma**2)*np.exp(-1j*k0*(n+1.5)*.025)
+balance = abs(s11)**2+abs(s21)**2
+print(f'Coax errors: {max(abs(s11-r))}, {max(abs(s21-t))}, power: {max(abs(balance-1))}',flush=True)
+np.testing.assert_allclose(s11,r,atol=.01)
+np.testing.assert_allclose(s21,t,atol=.01)
+np.testing.assert_allclose(balance,1,atol=.01)
+)PY";
+	std::string output;
+	SubprocessManager process([](int) {}, [&](const std::string& text) { output += text; });
+	const auto solver = qEnvironmentVariable("OPENTWIN_DEV_ROOT").toStdString() + "/Deployment/openEMSSolver";
+	try
+	{
+		process.execute(solver, path, command.str(), 1.e-6);
+		const auto pos = output.find("Coax errors:");
+		if (pos != std::string::npos) std::cout << output.substr(pos, output.find('\n', pos) - pos) << std::endl;
+	}
+	catch (const std::exception& error)
+	{
+		FAIL() << error.what() << "\n" << output;
+	}
+}
+
+TEST(PortModeFields, DielectricCoaxPowerWaves)
+{
+	checkCoaxPowerWaves(false);
+}
+
+TEST(PortModeFields, CoaxDielectricStepPowerWaves)
+{
+	checkCoaxPowerWaves(true);
+}
+
+static void checkCoarseDispersion(bool coax)
+{
+	QTemporaryDir directory;
+	ASSERT_TRUE(directory.isValid());
+	const auto path = directory.path().toStdString();
+	const double dz = coax ? 4. : 3.;
+	std::ostringstream command;
+	command << std::setprecision(12) << "coax = " << (coax ? "True" : "False") << "\ndz = " << dz << R"PY(
+from pathlib import Path
+import numpy as np
+from openEMS import openEMS
+from CSXCAD import ContinuousStructure
+Sim_Path = str(Path.cwd())
+FDTD = openEMS(NrTS=13000 if coax else 3000, EndCriteria=0., OverSampling=4)
+FDTD.SetGaussExcite(4e9 if coax else 10e9, 2e9)
+FDTD.SetBoundaryCond(['PEC']*4 + ['PML_8']*2)
+CSX = ContinuousStructure()
+FDTD.SetCSX(CSX)
+grid = CSX.GetGrid()
+grid.SetDeltaUnit(.001)
+grid.AddLine('z',np.arange(57)*dz)
+if coax:
+    for axis in ('x','y'):
+        grid.AddLine(axis,np.arange(25)*.25)
+    CSX.AddMaterial('dielectric',epsilon=2.25).AddBox([0,0,0],[6,6,56*dz],priority=1)
+    pec = CSX.AddMetal('conductors')
+    for i in range(24):
+        for j in range(24):
+            if not 4 <= np.hypot(i-11.5,j-11.5) <= 12:
+                pec.AddBox([i*.25,j*.25,0],[(i+1)*.25,(j+1)*.25,56*dz],priority=2)
+else:
+    grid.AddLine('x',np.linspace(0,22.86,17))
+    grid.AddLine('y',np.linspace(0,10.16,9))
+ports = {}
+)PY";
+	GeneralPort::writePowerWaves(command);
+	for (int number : { 1, 2 })
+	{
+		auto section = guide(2, number == 1, dz * (number == 1 ? 12 : 44), coax);
+		section.measurementPosition = dz * (number == 1 ? 17 : 39);
+		const auto fit = GeneralPort::makeFit(section, 0.001);
+		GeneralPort::writePort(section, fit, coax ? 4.e9 : 10.e9, number, path, command);
+	}
+	command << R"PY(
+CSX.GetPropertiesByName('port_excite_2')[0].SetExcitation(np.zeros(3))
+folder = str(Path(Sim_Path) / 'run')
+FDTD.Run(folder, cleanup=True, numThreads=2)
+freq = np.array([3e9,4e9,5e9] if coax else [9e9,10e9,11e9])
+p,q = ports[1],ports[2]
+for port in (p,q):
+    port.CalcPort(folder,freq,ref_plane_shift=-12*dz)
+    assert port.u_time[1]-port.u_time[0] > 1.5*port.dt
+# Compare the raw electric probe spectra before separation or plane shifting.
+measured = q.u_data.ui_f_val[0]/p.u_data.ui_f_val[0]
+length = q.measurement-p.measurement
+k = 2*np.pi*freq*(1.5 if coax else 1.)/299792458.
+analytic = length*np.sqrt(k**2-(0 if coax else np.pi/.02286)**2)
+fit = length*np.sqrt(k**2-p.kc**2)
+corrected = p.phase_between(p.measurement,q.measurement)
+def error(prediction, signal):
+    return np.max(abs(np.angle(signal*np.exp(1j*prediction),deg=True)))
+errors = [error(phi,measured) for phi in (analytic,fit,corrected)]
+full = error(p.phase_between(0,p.axis[-1]),q.b/p.a)
+print('Phase errors (deg): ' + str([float(e) for e in errors+[full]]),flush=True)
+assert errors[2] < .3 and errors[2] < errors[1]*.1
+assert full < .3
+np.testing.assert_allclose(p.beta*length,corrected,rtol=1e-10)
+# Check partial intervals and both signs independently of the uniform run.
+graded = GeneralWaveguidePort.__new__(GeneralWaveguidePort)
+graded.number = 3
+graded.axis = np.array([0., .001, .003, .006])
+graded.beta_tilde = p.beta_tilde
+expected = sum(2*frac*np.arcsin(width*p.beta_tilde/2)
+               for width,frac in [(.001,.5),(.002,1.),(.003,.25)])
+np.testing.assert_allclose(graded.phase_between(.0005,.00375),expected)
+np.testing.assert_allclose(graded.phase_between(.00375,.0005),-expected)
+with np.testing.assert_raises(ValueError):
+    graded._half_phase(1.)
+)PY";
+	std::string output;
+	SubprocessManager process([](int) {}, [&](const std::string& text) { output += text; });
+	const auto solver = qEnvironmentVariable("OPENTWIN_DEV_ROOT").toStdString() + "/Deployment/openEMSSolver";
+	try
+	{
+		process.execute(solver, path, command.str(), 1.e-6);
+		const auto pos = output.find("Phase errors");
+		if (pos != std::string::npos) std::cout << output.substr(pos, output.find('\n', pos) - pos) << std::endl;
+	}
+	catch (const std::exception& error)
+	{
+		FAIL() << error.what() << "\n" << output;
+	}
+}
+
+TEST(PortModeFields, CoarseRectangularDispersion)
+{
+	checkCoarseDispersion(false);
+}
+
+TEST(PortModeFields, CoarseCoaxDispersion)
+{
+	checkCoarseDispersion(true);
 }
 
 TEST(PortModeFields, StandardComplexContourOnPortPlane)

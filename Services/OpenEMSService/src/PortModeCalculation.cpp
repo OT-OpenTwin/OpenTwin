@@ -170,7 +170,7 @@ void Application::calculatePortModes(ot::EntityInformation selected, std::string
 		std::unique_ptr<EntityMeshCartesian> mesh(updateAndLoadMeshEntity(meshName->getValueName(), meshes));
 		if (!mesh) throw std::runtime_error("Failed to load the port mesh.");
 		ui->setProgressInformation("Calculating port modes", true);
-		const auto section = FDTDSolver::extractPortSection(*solver, *mesh, *port);
+		const auto section = FDTDSolver::extractPortSection(*solver, *mesh, *port, false);
 		const auto fit = GeneralPort::makeFit(section, units->getScaleToSIDimension());
 		if (fit.gradient().rows() < static_cast<size_t>(count))
 			throw std::runtime_error("Not enough active port edges. Check the direction, mesh resolution and number of modes.");

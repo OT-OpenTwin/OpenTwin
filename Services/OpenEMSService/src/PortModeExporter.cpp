@@ -57,9 +57,14 @@ void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, d
 	const auto& id = fit.indices();
 	// Match the analytical TE10 convention (negative E_v). WaveguidePort already
 	// applies the propagation sign to the H probe, so always export for +w.
-	const auto peak = std::max_element(mode.e.begin(), mode.e.end(),
-		[](double a, double b) { return std::abs(a) < std::abs(b); }) - mode.e.begin();
-	const double sign = std::find(id.ev.begin(), id.ev.end(), peak) != id.ev.end() ? -1. : 1.;
+	// A symmetric coax has several equally strong edges of opposite sign.
+	// Resolve ties in fixed grid order, independently of eigensolver roundoff.
+	double peak = 0.;
+	for (double e : mode.e) peak = std::max(peak, std::abs(e));
+	const auto anchor = std::find_if(mode.e.begin(), mode.e.end(),
+		[peak](double e) { return std::abs(e) >= peak * (1. - 1.e-6); });
+	const bool alongV = std::find(id.ev.begin(), id.ev.end(), anchor - mode.e.begin()) != id.ev.end();
+	const double sign = std::copysign(1., *anchor) * (alongV ? -1. : 1.);
 
 	std::ofstream out(std::filesystem::path(directory) / (name + ".bin"), std::ios::binary);
 	out.exceptions(std::ios::badbit | std::ios::failbit);
@@ -125,13 +130,33 @@ void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, d
 	stop[u] = x.back();
 	start[v] = y.front();
 	stop[v] = y.back();
-	// The built-in CalcPort uses air-filled TE dispersion. Use the same
-	// constants as the eigenproblem to avoid a spurious cutoff for TEM.
-	const double k0 = 2. * std::acos(-1.) * frequencyHz * std::sqrt(CartesianFIT2D::epsilon0 * CartesianFIT2D::mu0);
-	const double kc = std::sqrt(std::max(0., k0 * k0 - mode.betaSquared));
-	command << "print('" << name << ": mode 1 at " << frequencyHz
-		<< " Hz. S-parameters use the openEMS air-filled TE approximation.', flush=True)\n";
-	command << "\nimport h5py\nfrom openEMS.ports import WaveguidePort\n"
+	// Field impedance, not the terminal voltage/current ratio of a TEM line.
+	const auto& metric = fit.diagonals();
+	double e2 = 0., h2 = 0.;
+	for (size_t i = 0; i < mode.e.size(); ++i)
+	{
+		const double ratio = metric.dualLength[i] / metric.length[i];
+		e2 += mode.e[i] * mode.e[i] * ratio;
+		h2 += std::norm(mode.q[i]) / ratio;
+	}
+	const double impedance = std::sqrt(e2 / h2);
+	const auto firstCell = std::find(id.hw.begin(), id.hw.end(), 0) - id.hw.begin();
+	const auto& material = section.materials.at(section.cells.at(firstCell));
+	bool homogeneous = true;
+	for (size_t i = 0; i < id.hw.size(); ++i)
+	{
+		if (id.hw[i] < 0) continue;
+		const auto& m = section.materials.at(section.cells[i]);
+		if (m.epsilon != material.epsilon || m.mu != material.mu) homogeneous = false;
+	}
+	const double k = 2. * std::acos(-1.) * frequencyHz *
+		std::sqrt(CartesianFIT2D::epsilon0 * CartesianFIT2D::mu0 * material.epsilon * material.mu);
+	const double kc2 = k * k - mode.betaSquared;
+	const bool tem = std::abs(kc2) < 1.e-8 * k * k;
+	const double kc = homogeneous && !tem ? std::sqrt(std::max(0., kc2)) : 0.;
+	const double eta = std::sqrt(CartesianFIT2D::mu0 * material.mu / (CartesianFIT2D::epsilon0 * material.epsilon));
+	const char* kind = !homogeneous ? "fixed" : tem ? "TEM" : impedance > eta ? "TE" : "TM";
+	command << "\nimport h5py\n"
 		<< "profile = Path(Sim_Path) / '" << name << "'\n"
 		<< "nx, ny = " << x.size() << ", " << y.size() << "\n"
 		<< R"PY(with profile.with_suffix('.bin').open('rb') as raw:
@@ -146,8 +171,10 @@ void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, d
 )PY"
 		// WaveguidePort copies stop[w] into an array inferred from start. Integer
 		// literals would truncate fractional measurement planes to whole units.
-		<< "ports[" << number << "] = WaveguidePort(CSX, " << number << ", np.array(["
+		<< "ports[" << number << "] = GeneralWaveguidePort(CSX, " << number << ", np.array(["
 		<< start[0] << ", " << start[1] << ", " << start[2] << "], dtype=float), np.array(["
 		<< stop[0] << ", " << stop[1] << ", " << stop[2] << "], dtype=float), '" << "xyz"[w]
-		<< "', None, None, " << kc << ", excite=1, E_WG_file=str(profile)+'_E.h5', H_WG_file=str(profile)+'_H.h5')\n";
+		<< "', None, None, " << kc << ", excite=1, E_WG_file=str(profile)+'_E.h5', H_WG_file=str(profile)+'_H.h5')\n"
+		<< "ports[" << number << "].calibrate(" << frequencyHz << ", " << mode.beta.real() << ", "
+		<< impedance << ", '" << kind << "')\n";
 }

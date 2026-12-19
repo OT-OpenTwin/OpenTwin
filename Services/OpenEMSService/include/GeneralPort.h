@@ -22,6 +22,7 @@
 #include "OTCartesianMesh/CartesianPortMask.h"
 #include "OTCartesianMesh/CartesianMeshFill.h"
 #include "OpenEMSMeshFill.h"
+#include <functional>
 
 class EntityBase;
 
@@ -38,6 +39,13 @@ namespace GeneralPort
 	};
 
 	Plane determinePlane(const CartesianPortMask::Selection& selection, double step, bool invert);
+	void validateBoundary(const std::string& port, const Plane& plane, const std::vector<double>& lines,
+		const std::string& boundary, double minimumStep);
+
+	using Cells = std::vector<CartesianMeshFill::ItemIndex>;
+	void validateHomogeneity(const std::string& port, const Plane& plane, const std::vector<double>& lines,
+		size_t excitation, size_t measurement, const std::vector<char>& mask, const Cells& reference,
+		const std::vector<OpenEMSMeshFill::Material>& materials, const std::function<void(size_t, Cells&)>& readLayer);
 
 	// Local grid lines and cell data in the same U-fast order as the port mask.
 	struct Section

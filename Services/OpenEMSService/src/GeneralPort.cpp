@@ -21,6 +21,7 @@
 #include "OTModelEntities/EntityFacetData.h"
 
 #include <cmath>
+#include <sstream>
 #include <stdexcept>
 
 double GeneralPort::modeFrequency(EntityBase& port, EntityBase& solver)
@@ -75,4 +76,57 @@ GeneralPort::Plane GeneralPort::determinePlane(const CartesianPortMask::Selectio
 	}
 	if (plane.normal < 0) throw std::runtime_error("No usable port triangles found.");
 	return plane;
+}
+
+void GeneralPort::validateBoundary(const std::string& port, const Plane& plane, const std::vector<double>& lines,
+	const std::string& boundary, double minimumStep)
+{
+	const std::string side = std::string(1, "XYZ"[plane.normal]) + (plane.positive ? "min" : "max");
+	if (lines.size() < 2) throw std::runtime_error(port + ": missing port grid.");
+	const double expected = plane.positive ? lines.front() : lines.back();
+	if (!std::isfinite(plane.position) || std::abs(plane.position - expected) > 1.e-4 * minimumStep)
+	{
+		std::ostringstream message;
+		message << port << ": the selected port face at " << plane.position << " must lie on " << side
+			<< " (" << expected << ") and point into the mesh. Check port direction and mesh boundaries.";
+		throw std::runtime_error(message.str());
+	}
+	if (boundary != "PML_8" && boundary != "PML")
+		throw std::runtime_error(port + ": " + side + " requires a PML boundary condition (currently " + boundary + ").");
+}
+
+void GeneralPort::validateHomogeneity(const std::string& port, const Plane& plane, const std::vector<double>& lines,
+	size_t excitation, size_t measurement, const std::vector<char>& mask, const Cells& reference,
+	const std::vector<OpenEMSMeshFill::Material>& materials, const std::function<void(size_t, Cells&)>& readLayer)
+{
+	const bool positive = plane.positive;
+	if (excitation >= lines.size() || measurement == 0 || measurement >= lines.size() - 1 ||
+		(positive ? measurement <= excitation : measurement >= excitation))
+		throw std::runtime_error(port + ": insufficient mesh cells for the measurement plane and its adjacent H samples.");
+	if (mask.size() != reference.size()) throw std::runtime_error(port + ": inconsistent port mask.");
+	const size_t distance = positive ? measurement - excitation : excitation - measurement;
+	Cells layer;
+	// The first inward cell defines the mode. NODE_INTERPOLATE also uses
+	// the cell immediately beyond the E measurement plane for the H probe.
+	for (size_t offset = 1; offset <= distance; ++offset)
+	{
+		const size_t line = positive ? excitation + offset : excitation - offset;
+		readLayer(positive ? line : line - 1, layer);
+		if (layer.size() != mask.size()) throw std::runtime_error(port + ": inconsistent mesh cross section.");
+		for (size_t i = 0; i < mask.size(); ++i)
+		{
+			if (!mask[i] || reference[i] == layer[i]) continue;
+			const auto& a = materials.at(reference[i]);
+			const auto& b = materials.at(layer[i]);
+			if (a.pec == b.pec && (a.pec || (a.epsilon == b.epsilon && a.mu == b.mu && a.conductivity == b.conductivity)))
+				continue;
+			std::ostringstream message;
+			message << port << ": insufficient homogeneous waveguide length. "
+				<< (a.pec != b.pec ? "PEC geometry" : "Material") << " changes at " << "XYZ"[plane.normal]
+				<< " = " << lines[line] << " after " << offset << " homogeneous " << (offset == 1 ? "cell" : "cells")
+				<< ". The port needs " << distance << " cells to the measurement plane plus one for the H probe."
+				<< " Extend the uniform port section.";
+			throw std::runtime_error(message.str());
+		}
+	}
 }

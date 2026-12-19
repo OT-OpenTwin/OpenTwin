@@ -32,6 +32,7 @@ namespace GeneralPort
 	CartesianFIT2D makeFit(const Section& section, double metresPerUnit);
 	// Physical transverse E or Q=(H_v,-H_u) on the paired FIT edges.
 	std::complex<double> edgeField(const CartesianFIT2D& fit, const PortModeSolver::Mode& mode, int edge, bool electric);
+	void writePowerWaves(std::ostream& command);
 	void writePort(const Section& section, const CartesianFIT2D& fit, double frequencyHz,
 		int number, const std::string& directory, std::ostream& command);
 

@@ -52,7 +52,7 @@ public:
 	virtual ~FDTDSolver();
 
 	std::string generateRunCommand();
-	static GeneralPort::Section extractPortSection(EntityBase& solver, EntityMeshCartesian& mesh, EntityWaveguidePort& port);
+	static GeneralPort::Section extractPortSection(EntityBase& solver, EntityMeshCartesian& mesh, EntityWaveguidePort& port, bool forFDTD);
 	void convertAndStoreResults(const std::string &logFileText);
 	double getEnergyStopLevel() const { return energyStopLevel; };
 

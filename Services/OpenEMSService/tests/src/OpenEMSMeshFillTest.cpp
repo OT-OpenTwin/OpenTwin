@@ -87,6 +87,58 @@ TEST(GeneralPort, DeterminesDirectionAndRejectsNonplanarFaces)
 	EXPECT_THROW(GeneralPort::determinePlane(faces, 1., false), std::runtime_error);
 }
 
+TEST(GeneralPort, BoundaryMustMatchFaceDirectionAndPML)
+{
+	const std::vector<double> lines{ -1., 0., 1. };
+	for (int axis = 0; axis < 3; ++axis)
+		for (bool positive : { false, true })
+		{
+			GeneralPort::Plane plane{ axis, positive ? -1. : 1., positive };
+			EXPECT_NO_THROW(GeneralPort::validateBoundary("Port 1", plane, lines, "PML_8", 1.));
+			for (auto boundary : { "PEC", "PMC", "MUR" })
+				EXPECT_THROW(GeneralPort::validateBoundary("Port 1", plane, lines, boundary, 1.), std::runtime_error);
+			plane.position *= -1.;
+			EXPECT_THROW(GeneralPort::validateBoundary("Port 1", plane, lines, "PML_8", 1.), std::runtime_error);
+			plane.position = 0.;
+			EXPECT_THROW(GeneralPort::validateBoundary("Port 1", plane, lines, "PML_8", 1.), std::runtime_error);
+		}
+}
+
+TEST(GeneralPort, CoaxBendMaterialTransition)
+{
+	// Reduced axial traces from the bend: two distinct material sequences
+	// in the incident aperture, one in the outgoing aperture. Coordinates in mil.
+	const std::vector<double> z{ -1020., -1012.26, -1004.75, -997.24, -992.09, -981.77, -966.29, -950.82,
+		-940.50, -935.34, -927.6701038, -920., -909.53, -899.06, -888.59, -878.1252195, -871.15 };
+	const std::vector<double> x{ 520., 527.7911284, 535.58, 540.81, 551.27, 566.97, 582.65884825, 598.35,
+		614.04, 629.74, 645.43, 661.12, 671.58, 676.81, 684.48, 692.15, 700. };
+	const std::vector<OpenEMSMeshFill::Material> materials{ { true }, {}, { false, 2.04 }, {} };
+	const GeneralPort::Plane input{ 2, -1020., true }, output{ 0, 700., false };
+	GeneralPort::validateBoundary("Port 1", input, z, "PML_8", 1.);
+	GeneralPort::validateBoundary("Port 2", output, x, "PML_8", 1.);
+	auto bend = [](size_t layer, GeneralPort::Cells& cells) {
+		cells = { 1, layer >= 11 ? 2u : 1u };
+	};
+	try
+	{
+		GeneralPort::validateHomogeneity("Port 1", input, z, 10, 15, { 1, 1 }, { 1, 1 }, materials, bend);
+		FAIL() << "Dielectric step between excitation and measurement was missed";
+	}
+	catch (const std::runtime_error& error)
+	{
+		const std::string message = error.what();
+		EXPECT_NE(message.find("Port 1"), std::string::npos);
+		EXPECT_NE(message.find("Z = -920 after 1"), std::string::npos);
+	}
+	EXPECT_NO_THROW(GeneralPort::validateHomogeneity("Port 1", input, z, 10, 15, { 1, 0 }, { 1, 1 }, materials, bend));
+	auto uniform = [](size_t, GeneralPort::Cells& cells) { cells = { 3, 1 }; };
+	EXPECT_NO_THROW(GeneralPort::validateHomogeneity("Port 1", input, z, 10, 15, { 1, 1 }, { 1, 1 }, materials, uniform));
+	EXPECT_NO_THROW(GeneralPort::validateHomogeneity("Port 2", output, x, 6, 1, { 1, 1 }, { 1, 1 }, materials, uniform));
+	// The negative-direction H sample uses cell zero beyond measurement line one.
+	auto metal = [](size_t layer, GeneralPort::Cells& cells) { cells = { layer == 0 ? 0u : 1u, 1 }; };
+	EXPECT_THROW(GeneralPort::validateHomogeneity("Port 2", output, x, 6, 1, { 1, 1 }, { 1, 1 }, materials, metal), std::runtime_error);
+}
+
 TEST(OpenEMSMeshFill, NewSolversDefaultToMeshFillAndExistingSolversKeepTheirMode)
 {
 	EntitySolverOpenEMS solver;

@@ -629,6 +629,7 @@ std::string FDTDSolver::getStartStopString(EntityFieldDump* fieldDump, int dumpM
 void FDTDSolver::addPorts(std::stringstream& runCommand)
 {
 	runCommand << "ports = {}\n";
+	GeneralPort::writePowerWaves(runCommand);
 
 	addWaveguidePorts(runCommand);
 	addLumpedPorts(runCommand);
@@ -661,16 +662,20 @@ void FDTDSolver::addWaveguidePorts(std::stringstream& runCommand)
 
 		if (port->getClassName() == EntityGeneralWaveguidePort::className())
 		{
-			const auto section = extractPortSection(*solverEntity, *meshEntity, *port);
+			const auto section = extractPortSection(*solverEntity, *meshEntity, *port, true);
 			const auto fit = GeneralPort::makeFit(section, entityUnits->getScaleToSIDimension());
 			const double f = GeneralPort::modeFrequency(*port, *solverEntity);
 			GeneralPort::writePort(section, fit, f * entityUnits->getScaleToSIFrequency(), portNumber, tempDirPath, runCommand);
 			continue;
 		}
 
-		EntityFacetData* facetEntity = dynamic_cast<EntityFacetData*>(ot::EntityAPI::readEntityFromEntityIDandVersion(facetEntitiesInfo.front().getEntityID(), facetEntitiesInfo.front().getEntityVersion()));
+		if (facetEntitiesInfo.empty()) throw std::runtime_error(port->getName() + ": missing port facets.");
+		std::unique_ptr<EntityBase> facets(ot::EntityAPI::readEntityFromEntityIDandVersion(facetEntitiesInfo.front().getEntityID(), facetEntitiesInfo.front().getEntityVersion()));
+		auto facetEntity = dynamic_cast<EntityFacetData*>(facets.get());
 		facetEntitiesInfo.pop_front();
-		if (facetEntity != nullptr)
+		if (!facetEntity || facetEntity->getNodeVector().empty())
+			throw std::runtime_error(port->getName() + ": invalid port facets.");
+		else
 		{
 			EntityPropertiesSelection* modeProperty = dynamic_cast<EntityPropertiesSelection*>(port->getProperties().getProperty("Mode"));
 			if (modeProperty == nullptr)
@@ -698,10 +703,19 @@ void FDTDSolver::addWaveguidePorts(std::stringstream& runCommand)
 
 			double tolerance = 1e-4;
 
+			auto checkFace = [&](int axis, double low, double high, double normal, const std::vector<double>& lines,
+				const std::string& lowerBoundary, const std::string& upperBoundary) {
+				if (high - low > tolerance * minimumMeshStepWidth)
+					throw std::runtime_error(port->getName() + ": the selected port face must be planar.");
+				GeneralPort::validateBoundary(port->getName(), { axis, 0.5 * (low + high), normal > 0. }, lines,
+					normal > 0. ? lowerBoundary : upperBoundary, minimumMeshStepWidth);
+			};
+
 			if (fabs(ny) < tolerance && fabs(nz) < tolerance && fabs(fabs(nx) - 1.0) < tolerance)
 			{
 				// Port normal +/- x direction (u = y, v = z)
 				double from = 0.0, to = 0.0;
+				checkFace(0, box.getXmin(), box.getXmax(), nx, xLines, xminBoundary, xmaxBoundary);
 				findPortRange(0.5 * (box.getXmin() + box.getXmax()), xLines, xminBoundary, xmaxBoundary, nx, from, to);
 
 				runCommand << "start=np.array([" << from << ", " << box.getYmin() << ", " << box.getZmin() << "], dtype=float)\n";
@@ -713,6 +727,7 @@ void FDTDSolver::addWaveguidePorts(std::stringstream& runCommand)
 			{
 				// Port normal +/- y direction (u = z, v = x)
 				double from = 0.0, to = 0.0;
+				checkFace(1, box.getYmin(), box.getYmax(), ny, yLines, yminBoundary, ymaxBoundary);
 				findPortRange(0.5 * (box.getYmin() + box.getYmax()), yLines, yminBoundary, ymaxBoundary, ny, from, to);
 
 				runCommand << "start=np.array([" << box.getXmin() << ", " << from << ", " << box.getZmin() << "], dtype=float)\n";
@@ -724,15 +739,14 @@ void FDTDSolver::addWaveguidePorts(std::stringstream& runCommand)
 			{
 				// Port normal +/- z direction (u = x, v = y)
 				double from = 0.0, to = 0.0;
+				checkFace(2, box.getZmin(), box.getZmax(), nz, zLines, zminBoundary, zmaxBoundary);
 				findPortRange(0.5 * (box.getZmin() + box.getZmax()), zLines, zminBoundary, zmaxBoundary, nz, from, to);
 
 				runCommand << "start=np.array([" << box.getXmin() << ", " << box.getYmin() << ", " << from << "], dtype=float)\n";
 				runCommand << "stop =np.array([" << box.getXmax() << ", " << box.getYmax() << ", " << to << "], dtype=float)\n";
 				runCommand << "ports[" << portNumber << "] = FDTD.AddRectWaveGuidePort( " << portNumber << ", start, stop, 'z', " << box.getXmax() - box.getXmin() << "*gunit, " << box.getYmax() - box.getYmin() << "*gunit, '" << mode << "', 1)\n";
 			}
-
-			delete facetEntity;
-			facetEntity = nullptr;
+			else throw std::runtime_error(port->getName() + ": port must be perpendicular to a mesh axis.");
 		}
 	}
 }
@@ -1511,7 +1525,7 @@ void FDTDSolver::addMeshFill(EntityMeshCartesianData& meshData, std::stringstrea
 	maximumObjectPriority = 2;
 }
 
-GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMeshCartesian& mesh, EntityWaveguidePort& port)
+GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMeshCartesian& mesh, EntityWaveguidePort& port, bool forFDTD)
 {
 	auto load = [](const auto& key) {
 		ot::EntityInformation info;
@@ -1566,6 +1580,7 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 		return property ? property->getValue() : std::string("PEC");
 	};
 	double from, to;
+	if (forFDTD) GeneralPort::validateBoundary(port.getName(), plane, w, boundary(plane.positive ? "min" : "max"), grid->getSmallestStepWidth());
 	findPortRange(plane.position, w, boundary("min"), boundary("max"), plane.positive ? 1. : -1., from, to);
 	const size_t line = std::lower_bound(w.begin(), w.end(), from) - w.begin();
 	CartesianPortMask mask(*grid, selection, plane.normal, line, plane.positive, reverse->getValue());
@@ -1575,7 +1590,15 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 	readMeshMaterials(&mesh, *grid, entities, items, materials);
 	CartesianMeshFill fill(*grid, items, plane.normal);
 	std::vector<CartesianMeshFill::ItemIndex> cells;
-	fill.createPlaneFill(mask.getPlaneIndex(), mask.getUBegin(), mask.getUEnd(), mask.getVBegin(), mask.getVEnd(), cells);
+	auto readLayer = [&](size_t index, GeneralPort::Cells& result) {
+		fill.createPlaneFill(index, mask.getUBegin(), mask.getUEnd(), mask.getVBegin(), mask.getVEnd(), result);
+	};
+	readLayer(mask.getPlaneIndex(), cells);
+	if (forFDTD)
+	{
+		const size_t measurement = std::lower_bound(w.begin(), w.end(), to) - w.begin();
+		GeneralPort::validateHomogeneity(port.getName(), plane, w, line, measurement, mask.getMask(), cells, materials, readLayer);
+	}
 	const auto& u = *lines[(plane.normal + 1) % 3];
 	const auto& v = *lines[(plane.normal + 2) % 3];
 	std::vector<double> localU(u.begin() + mask.getUBegin(), u.begin() + mask.getUEnd() + 1);
@@ -2194,7 +2217,7 @@ void FDTDSolver::addSparameterPostprocessing(std::stringstream& runCommand)
 		"\n"
 		"        if port_type == 'MSLPort':\n"
 		"            propagation_axis = int(port.prop_ny)\n"
-		"        elif port_type in ('RectWGPort', 'WaveguidePort'):\n"
+		"        elif port_type in ('RectWGPort', 'WaveguidePort', 'GeneralWaveguidePort'):\n"
 		"            propagation_axis = int(port.exc_ny)\n"
 		"\n"
 		"        # LumpedPort does not support a reference-plane shift\n"
@@ -2267,44 +2290,9 @@ void FDTDSolver::addSparameterPostprocessing(std::stringstream& runCommand)
 		"            f'port_z_{port.number}'\n"
 		"        )\n"
 		"\n"
-		"    incident_wave = ports[input_port].uf_inc\n"
-		"    input_reference_impedance = np.asarray(\n"
-		"        ports[input_port].Z_ref,\n"
-		"        dtype=np.complex128\n"
-		"    )\n"
-		"\n"
+		"    incident_wave = power_wave(ports[input_port], True)\n"
 		"    for output_port in sorted(ports.keys()):\n"
-		"        output_reference_impedance = np.asarray(\n"
-		"            ports[output_port].Z_ref,\n"
-		"            dtype=np.complex128\n"
-		"        )\n"
-		"\n"
-		"        input_resistance = np.real(\n"
-		"            input_reference_impedance\n"
-		"        )\n"
-		"        output_resistance = np.real(\n"
-		"            output_reference_impedance\n"
-		"        )\n"
-		"\n"
-		"        if np.any(input_resistance <= 0.0):\n"
-		"            raise ValueError(\n"
-		"                f'Port {input_port} has a non-positive reference impedance.'\n"
-		"            )\n"
-		"\n"
-		"        if np.any(output_resistance <= 0.0):\n"
-		"            raise ValueError(\n"
-		"                f'Port {output_port} has a non-positive reference impedance.'\n"
-		"            )\n"
-		"\n"
-		"        impedance_normalization = np.sqrt(\n"
-		"            input_resistance / output_resistance\n"
-		"        )\n"
-		"\n"
-		"        s_parameter = (\n"
-		"            ports[output_port].uf_ref\n"
-		"            / incident_wave\n"
-		"            * impedance_normalization\n"
-		"        )\n"
+		"        s_parameter = power_wave(ports[output_port], False) / incident_wave\n"
 		"\n"
 		"        save_xy_data(\n"
 		"            freq,\n"
