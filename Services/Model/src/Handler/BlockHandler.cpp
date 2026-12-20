@@ -22,6 +22,7 @@
 // Service header
 #include "Model.h"
 #include "Application.h"
+#include "QueuingHttpRequestsRAII.h"
 #include "Handler/BlockHandler.h"
 
 // OpenTwin header
@@ -305,7 +306,24 @@ void BlockHandler::entityRemoved(EntityBase* _entityToRemove, const std::list<En
 	}
 }
 
-void BlockHandler::mergeRedundantCircuitConnectors() {
+BlockHandler::ConnectionEndpoint BlockHandler::getOtherConnectionEndpoint(const ot::GraphicsConnectionCfg& _cfg, ot::UID _connectorID) const
+{
+	ConnectionEndpoint endpoint;
+	if (_cfg.getOriginUid() == _connectorID) {
+		endpoint.uid = _cfg.getDestinationUid();
+		endpoint.connectable = _cfg.getDestinationConnectable();
+		endpoint.pos = _cfg.getDestinationPos();
+	}
+	else {
+		endpoint.uid = _cfg.getOriginUid();
+		endpoint.connectable = _cfg.getOriginConnectable();
+		endpoint.pos = _cfg.getOriginPos();
+	}
+	return endpoint;
+}
+
+void BlockHandler::mergeRedundantCircuitConnectors()
+{
 	if (m_isMergingConnectors || m_pendingMergeConnectorIDs.empty()) {
 		return;
 	}
@@ -317,35 +335,10 @@ void BlockHandler::mergeRedundantCircuitConnectors() {
 	m_pendingMergeConnectorIDs.clear();
 
 	m_isMergingConnectors = true;
-	struct MergeGuard {
-		bool& flag;
-		~MergeGuard() { flag = false; }
-	} guard{ m_isMergingConnectors };
-
-	struct ConnectionEndpoint {
-		ot::UID uid = ot::invalidUID;
-		std::string connectable;
-		ot::Point2DD pos;
-	};
-
-	auto getOtherEndpoint = [](const ot::GraphicsConnectionCfg& _cfg, ot::UID _connectorID) -> ConnectionEndpoint {
-		ConnectionEndpoint ep;
-		if (_cfg.getOriginUid() == _connectorID) {
-			ep.uid = _cfg.getDestinationUid();
-			ep.connectable = _cfg.getDestinationConnectable();
-			ep.pos = _cfg.getDestinationPos();
-		}
-		else {
-			ep.uid = _cfg.getOriginUid();
-			ep.connectable = _cfg.getOriginConnectable();
-			ep.pos = _cfg.getOriginPos();
-		}
-		return ep;
-	};
 
 	for (ot::UID connectorID : connectorIDs) {
 		ot::EntityBlockCircuitConnector* connectorEntity = dynamic_cast<ot::EntityBlockCircuitConnector*>(model->getEntityByID(connectorID));
-		if (!connectorEntity) {
+		if (connectorEntity == nullptr) {
 			continue;
 		}
 
@@ -365,7 +358,7 @@ void BlockHandler::mergeRedundantCircuitConnectors() {
 		}
 
 		EntityGraphicsScene* scene = dynamic_cast<EntityGraphicsScene*>(model->getEntityByID(sceneID));
-		if (!scene) {
+		if (scene == nullptr) {
 			continue;
 		}
 
@@ -389,15 +382,15 @@ void BlockHandler::mergeRedundantCircuitConnectors() {
 
 		ot::EntityBlockConnection* connA = dynamic_cast<ot::EntityBlockConnection*>(model->getEntityByID(uniqueConnectionIDs[0]));
 		ot::EntityBlockConnection* connB = dynamic_cast<ot::EntityBlockConnection*>(model->getEntityByID(uniqueConnectionIDs[1]));
-		if (!connA || !connB) {
+		if (connA == nullptr || connB == nullptr) {
 			continue;
 		}
 
 		const ot::GraphicsConnectionCfg cfgA = connA->getConnectionCfg();
 		const ot::GraphicsConnectionCfg cfgB = connB->getConnectionCfg();
 
-		const ConnectionEndpoint endA = getOtherEndpoint(cfgA, connectorID);
-		const ConnectionEndpoint endB = getOtherEndpoint(cfgB, connectorID);
+		const ConnectionEndpoint endA = this->getOtherConnectionEndpoint(cfgA, connectorID);
+		const ConnectionEndpoint endB = this->getOtherConnectionEndpoint(cfgB, connectorID);
 
 		// Avoid creating a self-pin loop
 		if (endA.uid != ot::invalidUID && endA.uid == endB.uid && endA.connectable == endB.connectable) {
@@ -435,12 +428,16 @@ void BlockHandler::mergeRedundantCircuitConnectors() {
 			connA->getName(),
 			connB->getName()
 		};
-		model->enableQueuingHttpRequests(true);
-		model->deleteEntitiesFromModel(entitiesToDelete, false);
+		{
+			QueuingHttpRequestsRAII queue;
+			model->deleteEntitiesFromModel(entitiesToDelete, false);
 
-		addConnection(sceneID, *mergedEntity);
-		model->addEntitiesToModel(modelStateInfo, "Merged circuit branch", false, false, true);
+			addConnection(sceneID, *mergedEntity);
+			model->addEntitiesToModel(modelStateInfo, "Merged circuit branch", false, false, true);
+		}
 	}
+
+	m_isMergingConnectors = false;
 }
 
 void BlockHandler::collectHiddenConnectorIDs(EntityBase* _entity, std::list<ot::UID>& _targetIDs) const

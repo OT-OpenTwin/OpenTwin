@@ -64,7 +64,7 @@ public:
 
 	void removeFromMap(EntityBase* entBase);
 	void entityRemoved(EntityBase* _entity, const std::list<EntityBase*>& _otherEntitiesToRemove);
-	//! @brief Removes redundant circuit connectors that have exactly two remaining connections and merges those connections into one.
+	//! @brief Cleans up affected circuit connectors by removing orphaned connectors (<= 1 connections) and merging connectors with exactly two remaining connections into one.
 	void mergeRedundantCircuitConnectors();
 
 	//! @brief Recursively collects UIDs of hidden circuit junction connectors below a container being deleted.
@@ -117,6 +117,17 @@ protected:
 	// Private: Helper
 
 private:
+	struct ConnectionEndpoint {
+		ot::UID uid = ot::invalidUID;
+		std::string connectable;
+		ot::Point2DD pos;
+	};
+
+	//! @brief Returns the endpoint of a connection that is not attached to the specified circuit connector.
+	//! @param _cfg Connection configuration to inspect.
+	//! @param _connectorID UID of the circuit connector to skip.
+	//! @return The opposite connection endpoint.
+	ConnectionEndpoint getOtherConnectionEndpoint(const ot::GraphicsConnectionCfg& _cfg, ot::UID _connectorID) const;
 
 	//! @brief Handles the connection of one block to another block.
 	//! @param _scene The graphics scene in which the connection is being made.

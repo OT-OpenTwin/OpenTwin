@@ -22,6 +22,8 @@
 // Service header
 #include "Model.h"
 #include "Application.h"
+#include "QueuingHttpRequestsRAII.h"
+#include "Handler/BlockHandler.h"
 #include "Handler/SelectionHandler.h"
 #include "Handler/CopyPasteHandler.h"
 
@@ -31,7 +33,15 @@
 #include "OTGui/CopyInformation.h"
 #include "OTCommunication/ActionTypes.h"
 #include "OTBlockEntities/EntityBlock.h"
+#include "OTBlockEntities/EntityBlockConnection.h"
+#include "OTBlockEntities/Circuit/EntityBlockCircuitConnector.h"
+#include "OTModelEntities/EntityGraphicsScene.h"
 #include "OTModelEntities/EntityParameter.h"
+
+// std header
+#include <algorithm>
+#include <limits>
+#include <vector>
 
 #pragma warning(disable:4996)
 
@@ -99,7 +109,224 @@ void CopyPasteHandler::recursivelyRenameChildren(const std::string &oldName, con
 	}
 }
 
-void CopyPasteHandler::storeEntities(std::map<ot::UID, EntityBase*>& _newEntitiesByName)
+void CopyPasteHandler::collectImplicitBlockAndConnectionEntities(std::set<ot::UID>& _entitiesToCopy) const
+{
+	Model* model = Application::instance()->getModel();
+	OTAssertNullptr(model);
+	BlockHandler& blockHandler = Application::instance()->getBlockHandler();
+
+	std::set<ot::UID> copiedBlockIDs;
+	std::map<ot::UID, const ot::GraphicsItemMap*> sceneMapsByBlockID;
+
+	for (ot::UID uid : _entitiesToCopy) {
+		EntityBase* entity = model->getEntityByID(uid);
+		ot::EntityBlock* block = dynamic_cast<ot::EntityBlock*>(entity);
+		if (block == nullptr) {
+			continue;
+		}
+
+		copiedBlockIDs.insert(uid);
+
+		EntityGraphicsScene* scene = blockHandler.findElementGraphicsScene(block->getName());
+		if (scene == nullptr) {
+			continue;
+		}
+
+		const ot::GraphicsItemMap* itemMap = blockHandler.getGraphicsItemMap(scene->getEntityID());
+		if (itemMap != nullptr) {
+			sceneMapsByBlockID[uid] = itemMap;
+		}
+	}
+
+	if (copiedBlockIDs.empty()) {
+		return;
+	}
+
+	// Fixed-point loop: include hidden EntityBlockCircuitConnectors with >= 2 connections to copied blocks/connectors
+	bool addedConnector = true;
+	while (addedConnector) {
+		addedConnector = false;
+		std::map<ot::UID, std::set<ot::UID>> connectorAttachedConnections;
+
+		for (ot::UID blockID : copiedBlockIDs) {
+			auto mapIt = sceneMapsByBlockID.find(blockID);
+			if (mapIt == sceneMapsByBlockID.end()) {
+				continue;
+			}
+
+			const std::list<ot::GraphicsConnectionInfo> connections = mapIt->second->getItemConnections(blockID);
+			for (const ot::GraphicsConnectionInfo& connInfo : connections) {
+				const ot::UID otherID = (connInfo.getOriginUid() == blockID) ? connInfo.getDestinationUid() : connInfo.getOriginUid();
+				if (otherID == ot::invalidUID || copiedBlockIDs.find(otherID) != copiedBlockIDs.end()) {
+					continue;
+				}
+
+				EntityBase* otherEntity = model->getEntityByID(otherID);
+				if (dynamic_cast<ot::EntityBlockCircuitConnector*>(otherEntity) != nullptr) {
+					connectorAttachedConnections[otherID].insert(connInfo.getUid());
+				}
+			}
+		}
+
+		for (const auto& connectorEntry : connectorAttachedConnections) {
+			if (connectorEntry.second.size() >= 2) {
+				const ot::UID connectorID = connectorEntry.first;
+				copiedBlockIDs.insert(connectorID);
+				_entitiesToCopy.insert(connectorID);
+				addedConnector = true;
+
+				EntityBase* connectorEntity = model->getEntityByID(connectorID);
+				ot::EntityBlock* connectorBlock = dynamic_cast<ot::EntityBlock*>(connectorEntity);
+				if (connectorBlock != nullptr) {
+					EntityGraphicsScene* scene = blockHandler.findElementGraphicsScene(connectorBlock->getName());
+					if (scene != nullptr) {
+						const ot::GraphicsItemMap* itemMap = blockHandler.getGraphicsItemMap(scene->getEntityID());
+						if (itemMap != nullptr) {
+							sceneMapsByBlockID[connectorID] = itemMap;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Include all connections whose origin and destination are both in copiedBlockIDs
+	for (ot::UID blockID : copiedBlockIDs) {
+		auto mapIt = sceneMapsByBlockID.find(blockID);
+		if (mapIt == sceneMapsByBlockID.end()) {
+			continue;
+		}
+
+		const std::list<ot::GraphicsConnectionInfo> connections = mapIt->second->getItemConnections(blockID);
+		for (const ot::GraphicsConnectionInfo& connInfo : connections) {
+			if (copiedBlockIDs.find(connInfo.getOriginUid()) != copiedBlockIDs.end() &&
+				copiedBlockIDs.find(connInfo.getDestinationUid()) != copiedBlockIDs.end()) {
+				_entitiesToCopy.insert(connInfo.getUid());
+			}
+		}
+	}
+}
+
+void CopyPasteHandler::remapPastedConnections(std::map<ot::UID, EntityBase*>& _newEntitiesByName, const std::map<ot::UID, EntityBase*>& _oldUidToNewEntity, const ot::Point2DD& _positionDelta) const
+{
+	for (auto& newEntityEntry : _newEntitiesByName) {
+		ot::EntityBlockConnection* connection = dynamic_cast<ot::EntityBlockConnection*>(newEntityEntry.second);
+		if (connection == nullptr) {
+			continue;
+		}
+
+		ot::GraphicsConnectionCfg cfg = connection->getConnectionCfg();
+
+		auto originIt = _oldUidToNewEntity.find(cfg.getOriginUid());
+		if (originIt != _oldUidToNewEntity.end() && originIt->second != nullptr) {
+			cfg.setOriginUid(originIt->second->getEntityID());
+			if (dynamic_cast<ot::EntityBlockCircuitConnector*>(originIt->second) != nullptr) {
+				cfg.setOriginConnectable(originIt->second->getName());
+			}
+		}
+		else {
+			cfg.setOriginUid(ot::invalidUID);
+			cfg.setOriginConnectable("");
+		}
+
+		auto destIt = _oldUidToNewEntity.find(cfg.getDestinationUid());
+		if (destIt != _oldUidToNewEntity.end() && destIt->second != nullptr) {
+			cfg.setDestinationUid(destIt->second->getEntityID());
+			if (dynamic_cast<ot::EntityBlockCircuitConnector*>(destIt->second) != nullptr) {
+				cfg.setDestinationConnectable(destIt->second->getName());
+			}
+		}
+		else {
+			cfg.setDestinationUid(ot::invalidUID);
+			cfg.setDestinationConnectable("");
+		}
+
+		cfg.setOriginPos(cfg.getOriginPos() + _positionDelta);
+		cfg.setDestinationPos(cfg.getDestinationPos() + _positionDelta);
+
+		connection->setConnectionCfg(cfg);
+	}
+}
+
+void CopyPasteHandler::retargetPastedGraphicsEntities(std::map<ot::UID, EntityBase*>& _entityMap, const ot::CopyInformation& _copyInformation) const
+{
+	if (_copyInformation.getDestinationViewInfo().getViewType() != ot::WidgetViewBase::ViewGraphics) {
+		return;
+	}
+
+	Model* model = Application::instance()->getModel();
+	OTAssertNullptr(model);
+	BlockHandler& blockHandler = Application::instance()->getBlockHandler();
+
+	const std::string destinationSceneName = _copyInformation.getDestinationViewInfo().getEntityName();
+	if (destinationSceneName.empty()) {
+		return;
+	}
+
+	EntityGraphicsScene* destScene = dynamic_cast<EntityGraphicsScene*>(model->findEntityFromName(destinationSceneName));
+	if (destScene == nullptr) {
+		return;
+	}
+
+	std::string originViewSceneName;
+	if (_copyInformation.getOriginViewInfo().getViewType() == ot::WidgetViewBase::ViewGraphics) {
+		originViewSceneName = _copyInformation.getOriginViewInfo().getEntityName();
+	}
+
+	const std::string destPickerKey = destScene->getGraphicsPickerKey();
+
+	for (auto& entry : _entityMap) {
+		EntityBase* entity = entry.second;
+		if (entity == nullptr) {
+			continue;
+		}
+
+		ot::EntityBlock* block = dynamic_cast<ot::EntityBlock*>(entity);
+		ot::EntityBlockConnection* connection = dynamic_cast<ot::EntityBlockConnection*>(entity);
+		if (block == nullptr && connection == nullptr) {
+			continue;
+		}
+
+		const std::string entityPickerKey = (block != nullptr) ? block->getGraphicsPickerKey() : connection->getGraphicsPickerKey();
+		if (!destPickerKey.empty() && !entityPickerKey.empty() && entityPickerKey != destPickerKey) {
+			continue;
+		}
+
+		const std::string entityName = entity->getName();
+		std::string originSceneName;
+		if (!originViewSceneName.empty() &&
+			entityName.size() > originViewSceneName.size() &&
+			entityName.compare(0, originViewSceneName.size() + 1, originViewSceneName + "/") == 0) {
+			originSceneName = originViewSceneName;
+		}
+		else {
+			EntityGraphicsScene* originScene = blockHandler.findElementGraphicsScene(entityName);
+			if (originScene != nullptr) {
+				originSceneName = originScene->getName();
+			}
+		}
+
+		if (originSceneName.empty() || originSceneName == destinationSceneName) {
+			continue;
+		}
+
+		if (entityName.size() <= originSceneName.size() ||
+			entityName.compare(0, originSceneName.size() + 1, originSceneName + "/") != 0) {
+			continue;
+		}
+
+		entity->setName(destinationSceneName + entityName.substr(originSceneName.size()));
+		entity->setCallbackData(destScene->getCallbackData());
+		if (block != nullptr) {
+			block->setGraphicsPickerKey(destPickerKey);
+		}
+		else {
+			connection->setGraphicsPickerKey(destPickerKey);
+		}
+	}
+}
+
+void CopyPasteHandler::storeEntities(std::map<ot::UID, EntityBase*>& _newEntitiesByName, const std::map<ot::UID, EntityBase*>& _oldUidToNewEntity, const ot::Point2DD& _positionDelta)
 {
 	Model* model = Application::instance()->getModel();
 	auto entityNames = model->getListOfEntityNames();
@@ -175,9 +402,15 @@ void CopyPasteHandler::storeEntities(std::map<ot::UID, EntityBase*>& _newEntitie
 		}
 	}
 
+	// Remap connection endpoints and coordinates after unique renaming so connector names are final
+	this->remapPastedConnections(_newEntitiesByName, _oldUidToNewEntity, _positionDelta);
+
 	// Now we add all new entities (including children and data entities) to the storage
-	ot::UIDList topoEntID, topoEntVers, dataEntID, dataEntVers, dataEntParent;
-	std::list<bool> forceVis;
+	ot::UIDList nonConnTopoEntID, nonConnTopoEntVers;
+	std::list<bool> nonConnForceVis;
+	ot::UIDList connTopoEntID, connTopoEntVers;
+	std::list<bool> connForceVis;
+	ot::UIDList dataEntID, dataEntVers, dataEntParent;
 	ot::UIDList pastedParameterIDs;
 
 	for (auto& newEntityByName : _newEntitiesByName)
@@ -202,11 +435,18 @@ void CopyPasteHandler::storeEntities(std::map<ot::UID, EntityBase*>& _newEntitie
 
 		if (newEntity->getEntityType() == EntityBase::entityType::TOPOLOGY)
 		{
-			topoEntID.push_back(newEntity->getEntityID());
-			topoEntVers.push_back(newEntity->getEntityStorageVersion());
-			forceVis.push_back(false);
-			if(dynamic_cast<EntityParameter*>(newEntity) != nullptr)
-			{
+			if (dynamic_cast<ot::EntityBlockConnection*>(newEntity) != nullptr) {
+				connTopoEntID.push_back(newEntity->getEntityID());
+				connTopoEntVers.push_back(newEntity->getEntityStorageVersion());
+				connForceVis.push_back(false);
+			}
+			else {
+				nonConnTopoEntID.push_back(newEntity->getEntityID());
+				nonConnTopoEntVers.push_back(newEntity->getEntityStorageVersion());
+				nonConnForceVis.push_back(false);
+			}
+
+			if (dynamic_cast<EntityParameter*>(newEntity) != nullptr) {
 				pastedParameterIDs.push_back(newEntity->getEntityID());
 			}
 		}
@@ -220,13 +460,30 @@ void CopyPasteHandler::storeEntities(std::map<ot::UID, EntityBase*>& _newEntitie
 		}
 	}
 
-	if (pastedParameterIDs.empty()) {
-		model->addEntitiesToModel(topoEntID, topoEntVers, forceVis, dataEntID, dataEntVers, dataEntParent, "Copy+Paste Entities", true, false, true);
+	if (connTopoEntID.empty()) {
+		if (pastedParameterIDs.empty()) {
+			model->addEntitiesToModel(nonConnTopoEntID, nonConnTopoEntVers, nonConnForceVis, dataEntID, dataEntVers, dataEntParent, "Copy+Paste Entities", true, false, true);
+		}
+		else {
+			model->addEntitiesToModel(nonConnTopoEntID, nonConnTopoEntVers, nonConnForceVis, dataEntID, dataEntVers, dataEntParent, "Copy+Paste Entities", false, false, true);
+			model->evaluateParameterExpressions(pastedParameterIDs);
+			model->modelChangeOperationCompleted("Copy+Paste Entities", false);
+		}
 	}
 	else {
-		model->addEntitiesToModel(topoEntID, topoEntVers, forceVis, dataEntID, dataEntVers, dataEntParent, "Copy+Paste Entities", false, false, true);
-		model->evaluateParameterExpressions(pastedParameterIDs);
-		model->modelChangeOperationCompleted("Copy+Paste Entities",false);
+		{
+			QueuingHttpRequestsRAII queue;
+			if (!nonConnTopoEntID.empty() || !dataEntID.empty()) {
+				model->addEntitiesToModel(nonConnTopoEntID, nonConnTopoEntVers, nonConnForceVis, dataEntID, dataEntVers, dataEntParent, "Copy+Paste Entities", false, false, true);
+			}
+
+			model->addEntitiesToModel(connTopoEntID, connTopoEntVers, connForceVis, {}, {}, {}, "Copy+Paste Entities", pastedParameterIDs.empty(), false, true);
+		}
+
+		if (!pastedParameterIDs.empty()) {
+			model->evaluateParameterExpressions(pastedParameterIDs);
+			model->modelChangeOperationCompleted("Copy+Paste Entities", false);
+		}
 	}
 	
 }
@@ -283,6 +540,8 @@ std::string CopyPasteHandler::selectedEntitiesSerialiseAction(ot::JsonDocument& 
 		}
 	}
 
+	this->collectImplicitBlockAndConnectionEntities(entitiesToCopy);
+
 	for (ot::UID uid : entitiesToCopy) {
 		// Find entity
 		EntityBase* entity = model->getEntityByID(uid);
@@ -315,41 +574,93 @@ std::string CopyPasteHandler::pasteEntitiesAction(ot::JsonDocument& _document) {
 	OTAssertNullptr(model);
 	EntityFactory& factory = EntityFactory::instance();
 	std::map<ot::UID, EntityBase*> entityMap;
+	std::map<ot::UID, EntityBase*> oldUidToNewEntity;
 
-	// Deserialize entities
+	std::vector<std::pair<const ot::CopyEntityInformation*, ot::JsonDocument>> parsedEntries;
+	std::map<ot::UID, ot::Point2DD> origPosByOldUid;
+	bool hasBlockAnchor = false;
+	double minBlockX = std::numeric_limits<double>::max();
+	double minBlockY = std::numeric_limits<double>::max();
+	bool hasConnectionAnchor = false;
+	double minConnX = std::numeric_limits<double>::max();
+	double minConnY = std::numeric_limits<double>::max();
+
+	// Pass 1: parse serialised entities and compute anchor position to preserve relative layout
 	for (const ot::CopyEntityInformation& entityInfo : info.getEntities()) {
 		const std::string serialisedEntities = entityInfo.getRawData();
-		if (!serialisedEntities.empty())
-		{
-			ot::JsonDocument document;
-			document.fromJson(serialisedEntities);
-			std::string entityType = ot::json::getString(document, "SchemaType");
-			std::unique_ptr<EntityBase> entity (factory.create(entityType));
-					
-			if (entity != nullptr)
-			{
-				bool serialisedSuccessfully = entity->deserialiseFromJSON(document.getConstObject(),info, entityMap);
-				if (serialisedSuccessfully)
-				{
-					//If successfull, a pointer of the entity is stored in the entitymap during deserialisation.
-					entity.release();
-				}
-				else
-				{
-					OT_LOG_E("Failed to create entity from paste information.");
-				}
-			}
-			else
-			{
-				OT_LOG_E("Failed to create entity from paste information.");
+		if (serialisedEntities.empty()) {
+			OT_LOG_E("No data for pasting an entity.");
+			continue;
+		}
+
+		ot::JsonDocument document;
+		document.fromJson(serialisedEntities);
+
+		if (document.HasMember("SerialisationOfPosition") && document["SerialisationOfPosition"].IsObject()) {
+			const ot::ConstJsonObject posObj = ot::json::getObject(document, "SerialisationOfPosition");
+			if (posObj.HasMember("LocationX") && posObj.HasMember("LocationY")) {
+				const double x = ot::json::getDouble(posObj, "LocationX");
+				const double y = ot::json::getDouble(posObj, "LocationY");
+				origPosByOldUid[entityInfo.getUid()] = ot::Point2DD(x, y);
+				minBlockX = std::min(minBlockX, x);
+				minBlockY = std::min(minBlockY, y);
+				hasBlockAnchor = true;
 			}
 		}
-		else
-		{
-			OT_LOG_E("No data for pasting an entity.");
+		else if (document.HasMember("OriginPosX") && document.HasMember("OriginPosY") &&
+			document.HasMember("DestinationPosX") && document.HasMember("DestinationPosY")) {
+			const double ox = ot::json::getDouble(document, "OriginPosX");
+			const double oy = ot::json::getDouble(document, "OriginPosY");
+			const double dx = ot::json::getDouble(document, "DestinationPosX");
+			const double dy = ot::json::getDouble(document, "DestinationPosY");
+			minConnX = std::min({ minConnX, ox, dx });
+			minConnY = std::min({ minConnY, oy, dy });
+			hasConnectionAnchor = true;
+		}
+
+		parsedEntries.emplace_back(&entityInfo, std::move(document));
+	}
+
+	ot::Point2DD positionDelta(20.0, 20.0);
+	if (info.getDestinationScenePosSet()) {
+		if (hasBlockAnchor) {
+			positionDelta = info.getDestinationScenePos() - ot::Point2DD(minBlockX, minBlockY);
+		}
+		else if (hasConnectionAnchor) {
+			positionDelta = info.getDestinationScenePos() - ot::Point2DD(minConnX, minConnY);
 		}
 	}
 
-	storeEntities(entityMap);
+	// Pass 2: deserialise entities, record old-to-new UID mapping, and apply relative block positions
+	for (const auto& entry : parsedEntries) {
+		const ot::CopyEntityInformation& entityInfo = *entry.first;
+		std::string entityType = ot::json::getString(entry.second, "SchemaType");
+		std::unique_ptr<EntityBase> entity(factory.create(entityType));
+
+		if (entity != nullptr) {
+			bool serialisedSuccessfully = entity->deserialiseFromJSON(entry.second.getConstObject(), info, entityMap);
+			if (serialisedSuccessfully) {
+				EntityBase* rawEntity = entity.release();
+				oldUidToNewEntity[entityInfo.getUid()] = rawEntity;
+
+				ot::EntityBlock* block = dynamic_cast<ot::EntityBlock*>(rawEntity);
+				if (block != nullptr && block->getCoordinateEntity() != nullptr) {
+					auto posIt = origPosByOldUid.find(entityInfo.getUid());
+					if (posIt != origPosByOldUid.end()) {
+						block->getCoordinateEntity()->setCoordinates(posIt->second + positionDelta);
+					}
+				}
+			}
+			else {
+				OT_LOG_E("Failed to create entity from paste information.");
+			}
+		}
+		else {
+			OT_LOG_E("Failed to create entity from paste information.");
+		}
+	}
+
+	this->retargetPastedGraphicsEntities(entityMap, info);
+	storeEntities(entityMap, oldUidToNewEntity, positionDelta);
 	return ot::ReturnMessage().toJson();
 }

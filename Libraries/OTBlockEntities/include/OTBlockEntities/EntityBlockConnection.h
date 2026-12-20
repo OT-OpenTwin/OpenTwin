@@ -59,6 +59,17 @@ namespace ot {
 		virtual void addVisualizationNodes(void) override;
 		virtual int getSchemaVersion(void) override { return 1; };
 
+		//! @brief Serialises the connection entity to a JSON string for copy/paste.
+		//! @return Serialised JSON string.
+		virtual std::string serialiseAsJSON() override;
+
+		//! @brief Deserialises the connection entity from a JSON object during paste and assigns a new entity UID.
+		//! @param _serialisation Serialised JSON object.
+		//! @param _copyInformation Copy/paste metadata.
+		//! @param _entityMap Map collecting newly created entities by UID.
+		//! @return True on success, false otherwise.
+		virtual bool deserialiseFromJSON(const ot::ConstJsonObject& _serialisation, const ot::CopyInformation& _copyInformation, std::map<ot::UID, EntityBase*>& _entityMap) noexcept override;
+
 		void setHidden(bool _hidden) { if (m_hidden != _hidden) { m_hidden = _hidden; setModified(); } };
 		bool getHidden() const { return m_hidden; };
 

@@ -40,7 +40,7 @@ ot::EntityBlockConnection::EntityBlockConnection(ot::UID ID, EntityBase* parent,
 	visTypes.addGraphicsConnectionVisualisation();
 	setDefaultVisualizationTypes(visTypes);
 
-	this->setDefaultIsCopyable(false);
+	this->setDefaultIsCopyable(true);
 }
 
 ot::EntityBlockConnection::~EntityBlockConnection()
@@ -123,6 +123,36 @@ ot::GraphicsConnectionCfg::ConnectionShape ot::EntityBlockConnection::getLineSha
 	const EntityPropertiesSelection* lineShape = dynamic_cast<const EntityPropertiesSelection*>(this->getProperties().getProperty("Line Shape"));
 	OTAssertNullptr(lineShape);
 	return ot::GraphicsConnectionCfg::stringToShape(lineShape->getValue());
+}
+
+std::string ot::EntityBlockConnection::serialiseAsJSON()
+{
+	auto docConnection = EntityBase::serialiseAsMongoDocument();
+	const std::string jsonDocConnection = bsoncxx::to_json(docConnection);
+	ot::JsonDocument entireDoc;
+	entireDoc.fromJson(jsonDocConnection);
+
+	return entireDoc.toJson();
+}
+
+bool ot::EntityBlockConnection::deserialiseFromJSON(const ot::ConstJsonObject& _serialisation, const ot::CopyInformation& _copyInformation, std::map<ot::UID, EntityBase*>& _entityMap) noexcept
+{
+	try {
+		const std::string serialisationString = ot::json::toJson(_serialisation);
+		std::string_view serialisedEntityJSONView(serialisationString);
+		auto serialisedEntityBSON = bsoncxx::from_json(serialisedEntityJSONView);
+		auto serialisedEntityBSONView = serialisedEntityBSON.view();
+
+		readSpecificDataFromDataBase(serialisedEntityBSONView, _entityMap);
+		setEntityID(createEntityUID());
+
+		_entityMap[getEntityID()] = this;
+		return true;
+	}
+	catch (const std::exception& _e) {
+		OT_LOG_E("Failed to deserialise " + getClassName() + " because: " + std::string(_e.what()));
+		return false;
+	}
 }
 
 void ot::EntityBlockConnection::createConnectionItem() const
