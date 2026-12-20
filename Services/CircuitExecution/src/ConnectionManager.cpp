@@ -262,13 +262,8 @@ void ConnectionManager::stopHealthCheck()
 	waitForHealthcheck = false;
 }
 
-void ConnectionManager::sendBackResults(std::map<std::string, std::vector<double>>& _results) {
-
-    if (_results.empty()) {
-        OT_LOG_E("No Results");
-		QMetaObject::invokeMethod(this, [this]() {stopHealthCheck(); handleDisconnected(); }, Qt::QueuedConnection);
-        return;
-    }
+QByteArray ConnectionManager::serializeResults(const std::map<std::string, ResultVector>& _results) {
+    static_assert(sizeof(std::complex<double>) == 2 * sizeof(double), "std::complex<double> must match double[2] layout");
 
     QJsonObject jsonObject;
     QJsonArray jsonArray;
@@ -276,21 +271,42 @@ void ConnectionManager::sendBackResults(std::map<std::string, std::vector<double
     for (const auto& pair : _results) {
         QJsonObject entry;
         entry["key"] = QString::fromStdString(pair.first);
+        entry["is_complex"] = pair.second.isComplex;
 
-		const std::vector<double> &vec = pair.second;
-		QByteArray rawBytes = QByteArray::fromRawData(reinterpret_cast<const char *>(vec.data()), vec.size() * sizeof(double));
-		entry["values_b64"] = QString::fromUtf8(rawBytes.toBase64());
+        if (pair.second.isComplex) {
+            const std::vector<std::complex<double>>& vec = pair.second.complexValues;
+            QByteArray rawBytes = QByteArray::fromRawData(reinterpret_cast<const char*>(vec.data()), static_cast<int>(vec.size() * sizeof(std::complex<double>)));
+            entry["values_b64"] = QString::fromUtf8(rawBytes.toBase64());
+        }
+        else {
+            const std::vector<double>& vec = pair.second.realValues;
+            QByteArray rawBytes = QByteArray::fromRawData(reinterpret_cast<const char*>(vec.data()), static_cast<int>(vec.size() * sizeof(double)));
+            entry["values_b64"] = QString::fromUtf8(rawBytes.toBase64());
+        }
         jsonArray.append(entry);
     }
-    
+
     jsonObject["results"] = jsonArray;
 
     //Adding Action
     jsonObject["type"] = toString(ConnectionManager::SendResults);
-    
+
     QJsonDocument jsonDoc(jsonObject);
     QByteArray data = jsonDoc.toJson(QJsonDocument::Compact);
     data.append('\n');
-    
+
+    return data;
+}
+
+void ConnectionManager::sendBackResults(std::map<std::string, ResultVector>& _results) {
+
+    if (_results.empty()) {
+        OT_LOG_E("No Results");
+		QMetaObject::invokeMethod(this, [this]() {stopHealthCheck(); handleDisconnected(); }, Qt::QueuedConnection);
+        return;
+    }
+
+    QByteArray data = serializeResults(_results);
+
 	QMetaObject::invokeMethod(this, [this, data = std::move(data)]() { stopHealthCheck(); OT_LOG_D("Sending Back Results"); sendJson(data); }, Qt::QueuedConnection);
 }

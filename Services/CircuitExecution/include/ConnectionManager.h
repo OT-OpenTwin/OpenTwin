@@ -24,6 +24,7 @@
 #include "OTCore/Logging/LogDispatcher.h"
 #include "OTCore/ReturnMessage.h"
 #include "OTCommunication/ServiceLogNotifier.h"
+#include "SimulationResults.h"
 
 class NGSpice;
 
@@ -42,7 +43,8 @@ public:
 	~ConnectionManager();
 
 	void connectToCircuitSimulatorService(const QString& serverName);
-	void sendBackResults(std::map<std::string, std::vector<double>>& _results);
+	static QByteArray serializeResults(const std::map<std::string, ResultVector>& _results);
+	void sendBackResults(std::map<std::string, ResultVector>& _results);
 public slots:
 	void sendMessage(std::string messageType,std::string message);
 private slots:

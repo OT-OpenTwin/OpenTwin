@@ -38,47 +38,98 @@ SimulationResults* SimulationResults::getInstance()
 }
 
 void SimulationResults::addToResultMap(const std::string& key, double value)
-
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    resultMap[key].push_back(value);
+    resultMap[key].realValues.push_back(value);
 }
 
-void SimulationResults::addResults(const QJsonValue& _result) {
-    
+void SimulationResults::addToResultMap(const std::string& key, std::complex<double> value)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    auto& vec = resultMap[key];
+    vec.isComplex = true;
+    vec.complexValues.push_back(value);
+}
+
+void SimulationResults::parseResults(const QJsonValue& _result) {
+    static_assert(sizeof(std::complex<double>) == 2 * sizeof(double), "std::complex<double> must match double[2] layout");
+
     QJsonArray resultsArray = _result.toArray();
 
     for (const QJsonValue& value : resultsArray) {
-		if (value.isObject())
-		{
-			QJsonObject obj = value.toObject();
-			QString key = obj["key"].toString();
-			std::vector<double> values;
+        if (value.isObject())
+        {
+            QJsonObject obj = value.toObject();
+            QString key = obj["key"].toString();
+            const bool isComplex = obj["is_complex"].toBool(false);
 
-			if (obj.contains("values_b64"))
-			{
-				QByteArray decoded = QByteArray::fromBase64(obj["values_b64"].toString().toUtf8());
-				const size_t count = static_cast<size_t>(decoded.size() / sizeof(double));
-				values.resize(count);
-				if (count > 0) {
-					std::memcpy(values.data(), decoded.constData(), count * sizeof(double));
-				}
-			}
-			else
-			{
-				QJsonArray valuesArray = obj["values"].toArray();	
-				values.reserve(static_cast<size_t>(valuesArray.size()));
-				for (const QJsonValue& val : valuesArray) {
-					values.push_back(val.toDouble());
-				}
-			}
+            ResultVector resultVector;
+            resultVector.isComplex = isComplex;
 
-			 resultMap[key.toStdString()] = std::move(values);
-		}
+            if (obj.contains("values_b64"))
+            {
+                QByteArray decoded = QByteArray::fromBase64(obj["values_b64"].toString().toUtf8());
+                if (isComplex)
+                {
+                    const size_t count = static_cast<size_t>(decoded.size() / sizeof(std::complex<double>));
+                    resultVector.complexValues.resize(count);
+                    if (count > 0) {
+                        std::memcpy(resultVector.complexValues.data(), decoded.constData(), count * sizeof(std::complex<double>));
+                    }
+                }
+                else
+                {
+                    const size_t count = static_cast<size_t>(decoded.size() / sizeof(double));
+                    resultVector.realValues.resize(count);
+                    if (count > 0) {
+                        std::memcpy(resultVector.realValues.data(), decoded.constData(), count * sizeof(double));
+                    }
+                }
+            }
+            else
+            {
+                QJsonArray valuesArray = obj["values"].toArray();
+                if (isComplex)
+                {
+                    resultVector.complexValues.reserve(static_cast<size_t>(valuesArray.size()));
+                    for (const QJsonValue& val : valuesArray) {
+                        if (val.isArray()) {
+                            QJsonArray pair = val.toArray();
+                            const double realPart = pair.size() > 0 ? pair[0].toDouble() : 0.0;
+                            const double imagPart = pair.size() > 1 ? pair[1].toDouble() : 0.0;
+                            resultVector.complexValues.emplace_back(realPart, imagPart);
+                        }
+                        else if (val.isObject()) {
+                            QJsonObject pairObj = val.toObject();
+                            const double realPart = pairObj["real"].toDouble();
+                            const double imagPart = pairObj["imag"].toDouble();
+                            resultVector.complexValues.emplace_back(realPart, imagPart);
+                        }
+                        else {
+                            resultVector.complexValues.emplace_back(val.toDouble(), 0.0);
+                        }
+                    }
+                }
+                else
+                {
+                    resultVector.realValues.reserve(static_cast<size_t>(valuesArray.size()));
+                    for (const QJsonValue& val : valuesArray) {
+                        resultVector.realValues.push_back(val.toDouble());
+                    }
+                }
+            }
+
+            resultMap[key.toStdString()] = std::move(resultVector);
+        }
     }
-    
+}
+
+void SimulationResults::addResults(const QJsonValue& _result) {
+
+    parseResults(_result);
+
     m_blockEntityHandler.setModelComponent(this->getInstance()->_modelComponent);
-	m_blockEntityHandler.setUIComponent(this->getInstance()->_uiComponent);
+    m_blockEntityHandler.setUIComponent(this->getInstance()->_uiComponent);
     m_blockEntityHandler.createResultCurves(solverName, simulationType, circuitName, m_outputTimesteps);
     this->resultMap.clear();
 }

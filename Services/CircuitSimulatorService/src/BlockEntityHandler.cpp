@@ -182,7 +182,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 {
 	OT_LOG_D("=== createResultCurves START === solverName=" + solverName + ", simulationType=" + simulationType);
 
-	std::map<std::string, std::vector<double>>& resultVectors = SimulationResults::getInstance()->getResultMap();
+	std::map<std::string, ResultVector>& resultVectors = SimulationResults::getInstance()->getResultMap();
 
 	if (resultVectors.empty()) {
 		OT_LOG_E("No result vectors available");
@@ -191,8 +191,21 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 
 	OT_LOG_D("ResultVectors size: " + std::to_string(resultVectors.size()));
 
-	// Normalize simulation type to uppercase for comparison
+	// Normalize simulation type to lowercase for comparison
 	std::transform(simulationType.begin(), simulationType.end(), simulationType.begin(), ::tolower);
+
+	auto extractAxisValues = [](ResultVector& _vec) -> std::vector<double> {
+		if (_vec.isComplex) {
+			std::vector<double> values;
+			values.reserve(_vec.complexValues.size());
+			for (const std::complex<double>& val : _vec.complexValues) {
+				values.push_back(val.real());
+			}
+			_vec.clear();
+			return values;
+		}
+		return std::move(_vec.realValues);
+	};
 
 	std::vector<double> xValues;
 	std::string normalizedSimType;
@@ -200,7 +213,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 	if (simulationType == ".dc") {
 		auto it = resultVectors.find("v-sweep");
 		if (it != resultVectors.end()) {
-			xValues = std::move(it->second);
+			xValues = extractAxisValues(it->second);
 			resultVectors.erase(it);
 		}
 		else {
@@ -212,7 +225,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 	else if (simulationType == ".tran") {
 		auto it = resultVectors.find("time");
 		if (it != resultVectors.end()) {
-			xValues = std::move(it->second);
+			xValues = extractAxisValues(it->second);
 			resultVectors.erase(it);
 		}
 		else {
@@ -224,7 +237,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 	else if (simulationType == ".ac") {
 		auto it = resultVectors.find("frequency");
 		if (it != resultVectors.end()) {
-			xValues = std::move(it->second);
+			xValues = extractAxisValues(it->second);
 			resultVectors.erase(it);
 		}
 		else {
@@ -255,7 +268,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 									normalizedSimType == "TRAN" ? "time" : "frequency");
 	baseParameter.parameterLabel = baseParameter.parameterName; 
 	baseParameter.unit = normalizedSimType == "DC" ? "V" : 
-						  normalizedSimType == "TRAN" ? "s" : "hz";
+						  normalizedSimType == "TRAN" ? "s" : "Hz";
 	for (const double& value : xValues) {
 		baseParameter.values.push_back(ot::Variable(value));
 	}
@@ -303,11 +316,63 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 	std::vector<std::string> curveTargetPlots;
 	size_t voltageCurveCount = 0;
 	size_t currentCurveCount = 0;
+	bool hasComplexVoltages = false;
+	bool hasComplexCurrents = false;
 	auto isCurrentVector = [](const std::string& _vecName) {
 		const std::string lower = ElementNamingRegistry::toLowercase(_vecName);
 		return lower.find("#branch") != std::string::npos ||
 			(lower.rfind("i(", 0) == 0 && lower.back() == ')') ||
 			(lower.size() >= 3 && (lower.substr(lower.size() - 3) == "#i1" || lower.substr(lower.size() - 3) == "#i2"));
+	};
+
+	auto buildCurveDescription = [&](std::pair<const std::string, ResultVector>& _resultPair, const std::string& _unit, const std::string& _labelUnit, const std::string& _targetPlot, bool& _hasComplexFlag, size_t& _curveCount) {
+		std::unique_ptr<QuantityDescriptionCurve> quantity(new QuantityDescriptionCurve());
+		const bool isComplex = _resultPair.second.isComplex;
+		if (isComplex) {
+			quantity->defineQuantityAsComplex(ot::ComplexNumberFormat::Cartesian, ot::TypeNames::getDoubleTypeName(), "", "");
+			quantity->reserveDatapointSize(_resultPair.second.complexValues.size());
+			for (const std::complex<double>& value : _resultPair.second.complexValues) {
+				ot::Variable entry(value);
+				quantity->addDatapoint(std::move(entry));
+			}
+			_hasComplexFlag = true;
+		}
+		else {
+			quantity->defineQuantityAsSingle(ot::TypeNames::getDoubleTypeName(), _unit);
+			quantity->reserveDatapointSize(_resultPair.second.realValues.size());
+			for (const double& value : _resultPair.second.realValues) {
+				quantity->addDatapoint(ot::Variable(value));
+			}
+		}
+		_resultPair.second.clear();
+
+		DatasetDescription dataset;
+		dataset.addParameterDescription(sharedParameterDescr);
+
+		std::string key = ElementNamingRegistry::toLowercase(_resultPair.first);
+		std::size_t branchPos = key.find("#branch");
+		if (branchPos != std::string::npos) {
+			key = key.substr(0, branchPos);
+		}
+		else if (key.rfind("i(", 0) == 0 && key.back() == ')') {
+			key = key.substr(2, key.size() - 3);
+		}
+		std::string displayName = (nameMap.find(key) != nameMap.end()) ? nameMap.at(key) : _resultPair.first;
+		std::replace(displayName.begin(), displayName.end(), '/', '.');
+		std::string curveName = displayName + "-" + normalizedSimType;
+
+		quantity->setName(curveName);
+		++_curveCount;
+
+		if (!isComplex) {
+			// Set the quantity label for Y-axis display (curve name with unit)
+			quantity->getMetadataQuantity().quantityLabel = curveName + " [" + _labelUnit + "]";
+		}
+
+		dataset.setQuantityDescription(quantity.release());
+
+		allCurveDescriptions.push_back(std::move(dataset));
+		curveTargetPlots.push_back(_targetPlot);
 	};
 	
 	// Process Voltage Curves
@@ -317,42 +382,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 		bool isVoltage = !isCurrentVector(resultPair.first);
 		if (!isVoltage) continue;
 
-		std::unique_ptr<QuantityDescriptionCurve> quantity(new QuantityDescriptionCurve());
-		quantity->reserveDatapointSize(resultPair.second.size());
-		for (const double& value : resultPair.second) {
-			quantity->addDatapoint(ot::Variable(value));
-		}
-		resultPair.second.clear();
-		resultPair.second.shrink_to_fit();
-
-		DatasetDescription dataset;
-		dataset.addParameterDescription(sharedParameterDescr);
-
-		std::string key = ElementNamingRegistry::toLowercase(resultPair.first);
-		std::size_t branchPos = key.find("#branch");
-		if (branchPos != std::string::npos) {
-			key = key.substr(0, branchPos);
-		}
-		else if (key.rfind("i(", 0) == 0 && key.back() == ')') {
-			key = key.substr(2, key.size() - 3);
-		}
-		std::string displayName = (nameMap.find(key) != nameMap.end()) ? nameMap.at(key) : resultPair.first;
-		std::replace(displayName.begin(), displayName.end(), '/', '.');
-		std::string curveName = displayName + "-" + normalizedSimType;
-
-
-		quantity->setName(curveName);
-		quantity->defineQuantityAsSingle(ot::TypeNames::getDoubleTypeName(), "V");
-		++voltageCurveCount;
-
-		// Set the quantity label for Y-axis display (curve name with unit)
-		quantity->getMetadataQuantity().quantityLabel = curveName + " [V]";
-
-		QuantityDescriptionCurve* quantityPtr = quantity.release();
-		dataset.setQuantityDescription(quantityPtr);
-
-		allCurveDescriptions.push_back(std::move(dataset));
-		curveTargetPlots.push_back(fullPlotNameVoltage);
+		buildCurveDescription(resultPair, "V", "V", fullPlotNameVoltage, hasComplexVoltages, voltageCurveCount);
 	}
 	
 	// Process Current Curves
@@ -362,41 +392,7 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 		bool isVoltage = !isCurrentVector(resultPair.first);
 		if (isVoltage) continue;
 
-		std::unique_ptr<QuantityDescriptionCurve> quantity(new QuantityDescriptionCurve());
-		quantity->reserveDatapointSize(resultPair.second.size());
-		for (const double& value : resultPair.second) {
-			quantity->addDatapoint(ot::Variable(value));
-		}
-	
-		resultPair.second.clear();
-		resultPair.second.shrink_to_fit();
-
-		DatasetDescription dataset;
-		dataset.addParameterDescription(sharedParameterDescr);
-		std::string key = ElementNamingRegistry::toLowercase(resultPair.first);
-		std::size_t branchPos = key.find("#branch");
-		if (branchPos != std::string::npos) {
-			key = key.substr(0, branchPos);
-		}
-		else if (key.rfind("i(", 0) == 0 && key.back() == ')') {
-			key = key.substr(2, key.size() - 3);
-		}
-		std::string displayName = (nameMap.find(key) != nameMap.end()) ? nameMap.at(key) : resultPair.first;
-		std::replace(displayName.begin(), displayName.end(), '/', '.');
-		std::string curveName = displayName + "-" + normalizedSimType;
-
-		quantity->setName(curveName);
-		quantity->defineQuantityAsSingle(ot::TypeNames::getDoubleTypeName(), "A");
-		++currentCurveCount;
-
-		// Set the quantity label for Y-axis display (curve name with unit)
-		quantity->getMetadataQuantity().quantityLabel = curveName + " [I]";
-
-		QuantityDescriptionCurve* quantityPtr = quantity.release();
-		dataset.setQuantityDescription(quantityPtr);
-
-		allCurveDescriptions.push_back(std::move(dataset));
-		curveTargetPlots.push_back(fullPlotNameCurrent);
+		buildCurveDescription(resultPair, "A", "I", fullPlotNameCurrent, hasComplexCurrents, currentCurveCount);
 	}
 
 	// Process Timestep Curve (optional, TRAN only)
@@ -456,8 +452,10 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 		ot::Plot1DCfg plotCfg;
 		plotCfg.setTitle("Voltages");
 		plotCfg.setXAxisParameter(sharedParameterDescr->getMetadataParameter().parameterLabel);
-		plotCfg.setYAxisLabel("Voltage [V]");
-		plotCfg.setYAxisLabelAutoDetermine(false);
+		if (!hasComplexVoltages) {
+			plotCfg.setYAxisLabel("Voltage [V]");
+			plotCfg.setYAxisLabelAutoDetermine(false);
+		}
 		newPlotVoltages.setStaticCurveQueryOptions(plotCfg);
 		newPlotVoltages.storeToDataBase();
 		modelComponent->addNewTopologyEntity(newPlotVoltages.getEntityID(), newPlotVoltages.getEntityStorageVersion(), false);
@@ -471,8 +469,10 @@ void BlockEntityHandler::createResultCurves(std::string solverName, std::string 
 		ot::Plot1DCfg plotCfg;
 		plotCfg.setTitle("Currents");
 		plotCfg.setXAxisParameter(sharedParameterDescr->getMetadataParameter().parameterLabel);
-		plotCfg.setYAxisLabel("Current [A]");
-		plotCfg.setYAxisLabelAutoDetermine(false);
+		if (!hasComplexCurrents) {
+			plotCfg.setYAxisLabel("Current [A]");
+			plotCfg.setYAxisLabelAutoDetermine(false);
+		}
 		newPlotCurrents.setStaticCurveQueryOptions(plotCfg);
 		newPlotCurrents.storeToDataBase();
 		modelComponent->addNewTopologyEntity(newPlotCurrents.getEntityID(), newPlotCurrents.getEntityStorageVersion(), false);

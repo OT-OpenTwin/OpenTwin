@@ -124,7 +124,7 @@ int NGSpice::MySendDataFunction(pvecvaluesall vectorsAll, int numStructs, int id
 		{
 			break;
 		}
-		std::vector<double> *targetVector = vectorTargets[static_cast<size_t>(i)];
+		ResultVector* targetVector = vectorTargets[static_cast<size_t>(i)];
 		if (targetVector == nullptr)
 		{
 			continue;
@@ -136,14 +136,26 @@ int NGSpice::MySendDataFunction(pvecvaluesall vectorsAll, int numStructs, int id
 			continue;
 		}
 
-		double value = 0.0;
 		if (vectorsAll->vecsa[i]->is_complex) {
-			value = calculateMagnitude(vectorsAll->vecsa[i]->creal, vectorsAll->vecsa[i]->cimag);
+			if (!targetVector->isComplex) {
+				targetVector->complexValues.reserve(targetVector->realValues.size() + 1);
+				for (double realVal : targetVector->realValues) {
+					targetVector->complexValues.emplace_back(realVal, 0.0);
+				}
+				targetVector->realValues.clear();
+				targetVector->realValues.shrink_to_fit();
+				targetVector->isComplex = true;
+			}
+			targetVector->complexValues.emplace_back(vectorsAll->vecsa[i]->creal, vectorsAll->vecsa[i]->cimag);
 		}
 		else {
-			value = vectorsAll->vecsa[i]->creal;
+			if (targetVector->isComplex) {
+				targetVector->complexValues.emplace_back(vectorsAll->vecsa[i]->creal, 0.0);
+			}
+			else {
+				targetVector->realValues.push_back(vectorsAll->vecsa[i]->creal);
+			}
 		}
-		targetVector->push_back(value);
 	}
 	return 0;
 }
@@ -164,8 +176,17 @@ int NGSpice::MySendInitDataFunction(pvecinfoall vectorInfoAll, int idNumNGSpiceS
 		std::string name = vectorInfoAll->vecs[i]->vecname;
 		if (name != "voltagemeterconnection")
 		{
-			auto [it, inserted] = resultMap.insert_or_assign(name, std::vector<double>{});
-			it->second.reserve(4096);
+			ResultVector resultVector;
+			resultVector.isComplex = !vectorInfoAll->vecs[i]->is_real;
+			if (resultVector.isComplex)
+			{
+				resultVector.complexValues.reserve(4096);
+			}
+			else
+			{
+				resultVector.realValues.reserve(4096);
+			}
+			auto [it, inserted] = resultMap.insert_or_assign(name, std::move(resultVector));
 			vectorTargets[static_cast<size_t>(i)] = &(it->second);
 		}
 	}
@@ -223,9 +244,4 @@ void NGSpice::intializeNGSpice() {
 	else if (status == 1) {
 		OT_LOG_E("Something went wrong");
 	}
-}
-
-
-double NGSpice::calculateMagnitude(double real, double imag) {
-	return sqrt(real * real + imag * imag);
 }

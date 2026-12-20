@@ -32,7 +32,14 @@ SimulationResults* SimulationResults::getInstance() {
 
 void SimulationResults::addToResultMap(const std::string& key, double value) {
 
-    resultMap[key].push_back(value);
+    resultMap[key].realValues.push_back(value);
+}
+
+void SimulationResults::addToResultMap(const std::string& key, std::complex<double> value) {
+
+    auto& vec = resultMap[key];
+    vec.isComplex = true;
+    vec.complexValues.push_back(value);
 }
 
 void SimulationResults::triggerCallback(std::string messageType, std::string message) {

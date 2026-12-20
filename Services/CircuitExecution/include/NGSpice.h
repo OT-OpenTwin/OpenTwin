@@ -50,6 +50,4 @@ private:
 	static void initializeCallbacks();
 	static void intializeNGSpice();
 
-	static double calculateMagnitude(double real, double imag);
-
 };

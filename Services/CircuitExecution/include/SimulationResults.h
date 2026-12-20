@@ -19,15 +19,28 @@
 
 #pragma once
 // C++ Header
+#include <complex>
 #include <vector>
 #include <map>
 #include <string>
 
+// Qt Header
+#include "QtCore/qobject.h"
 
-// Service Header
-#include "ConnectionManager.h"
+struct ResultVector {
+    bool isComplex = false;
+    std::vector<double> realValues;
+    std::vector<std::complex<double>> complexValues;
 
-
+    size_t size() const { return isComplex ? complexValues.size() : realValues.size(); }
+    bool empty() const { return isComplex ? complexValues.empty() : realValues.empty(); }
+    void clear() {
+        realValues.clear();
+        realValues.shrink_to_fit();
+        complexValues.clear();
+        complexValues.shrink_to_fit();
+    }
+};
 
 class SimulationResults: public QObject {
     Q_OBJECT
@@ -35,7 +48,8 @@ public:
 
     static SimulationResults* getInstance();
     void addToResultMap(const std::string& key, double value);
-    std::map<std::string, std::vector<double>>& getResultMap() { return resultMap; }
+    void addToResultMap(const std::string& key, std::complex<double> value);
+    std::map<std::string, ResultVector>& getResultMap() { return resultMap; }
 
     //Setter
     void setVecAmount(int amount) {
@@ -47,7 +61,7 @@ public:
         return this->vecAmount;
     }
 
-	std::vector<std::vector<double>*>&  getVectorTargets() { return m_vectorTargets;}
+	std::vector<ResultVector*>& getVectorTargets() { return m_vectorTargets; }
 
     void triggerCallback(std::string messageType, std::string message);
 
@@ -58,8 +72,8 @@ private:
 
     SimulationResults() { this->vecAmount = 0; }
     static SimulationResults* instance;
-    std::map<std::string, std::vector<double>> resultMap;
+    std::map<std::string, ResultVector> resultMap;
     int vecAmount;
-	std::vector<std::vector<double> *> m_vectorTargets;
+	std::vector<ResultVector*> m_vectorTargets;
    
 };

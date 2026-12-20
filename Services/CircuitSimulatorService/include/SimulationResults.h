@@ -31,10 +31,26 @@
 #include "OTServiceFoundation/BusinessLogicHandler.h"
 #include "OTModelEntities/EntityResultText.h"
 //C++ Header
+#include <complex>
 #include <vector>
 #include <map>
 #include <string>
 #include <mutex>
+
+struct ResultVector {
+    bool isComplex = false;
+    std::vector<double> realValues;
+    std::vector<std::complex<double>> complexValues;
+
+    size_t size() const { return isComplex ? complexValues.size() : realValues.size(); }
+    bool empty() const { return isComplex ? complexValues.empty() : realValues.empty(); }
+    void clear() {
+        realValues.clear();
+        realValues.shrink_to_fit();
+        complexValues.clear();
+        complexValues.shrink_to_fit();
+    }
+};
 
 class SimulationResults : public BusinessLogicHandler
 {
@@ -43,8 +59,10 @@ public:
     
     static SimulationResults* getInstance();
     void addToResultMap(const std::string& key, double value);
-    std::map<std::string, std::vector<double>>& getResultMap() {   return resultMap; }
+    void addToResultMap(const std::string& key, std::complex<double> value);
+    std::map<std::string, ResultVector>& getResultMap() { return resultMap; }
 
+    void parseResults(const QJsonValue& _result);
     void addResults(const QJsonValue& _result);
     void setSolverInformation(std::string solverName, std::string simulationType, std::string circuitName, bool outputTimesteps = false);
 
@@ -78,7 +96,7 @@ private:
 
     SimulationResults() { this->vecAmount = 0; }
     static SimulationResults* instance;
-    std::map<std::string, std::vector<double>> resultMap;
+    std::map<std::string, ResultVector> resultMap;
     int vecAmount;
     BlockEntityHandler m_blockEntityHandler;
     std::string solverName;
