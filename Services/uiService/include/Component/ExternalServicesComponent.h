@@ -362,9 +362,8 @@ public:
 
 	void handleFillGraphicsPicker(ot::JsonDocument& _document);
 	void handleCreateGraphicsEditor(ot::JsonDocument& _document);
-	void handleAddGraphicsItem(ot::JsonDocument& _document);
+	void handleAddGraphicsItems(ot::JsonDocument& _document);
 	void handleRemoveGraphicsItem(ot::JsonDocument& _document);
-	void handleAddGraphicsConnection(ot::JsonDocument& _document);
 	void handleRemoveGraphicsConnection(ot::JsonDocument& _document);
 
 	// ###########################################################################################################################################################################################################################################################################################################################

@@ -35,7 +35,7 @@ bool GraphicsItemVisualiser::requestVisualization(const VisualiserState& _state,
 	doc.AddMember(OT_ACTION_PARAM_MODEL_EntityID, this->getVisualizationEntity(), doc.GetAllocator());
 
 	ot::VisualisationCfg visualisationCfg = createVisualiserConfig(_state, getSceneNode());
-	visualisationCfg.setVisualisationType(OT_ACTION_CMD_UI_GRAPHICSEDITOR_AddItem);
+	visualisationCfg.setVisualisationType(OT_ACTION_CMD_UI_GRAPHICSEDITOR_AddItems);
 
 	ot::JsonObject visualisationCfgJson;
 	visualisationCfg.addToJsonObject(visualisationCfgJson, doc.GetAllocator());

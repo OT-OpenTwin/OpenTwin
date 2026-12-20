@@ -171,7 +171,7 @@ void ViewVisualisationHandler::handleVisualisationRequest(ot::UID _entityID, ot:
 			Application::instance()->queuedRequestToFrontend(document);
 		}
 	}
-	else if (_visualisationCfg.getVisualisationType() == OT_ACTION_CMD_UI_GRAPHICSEDITOR_AddItem)
+	else if (_visualisationCfg.getVisualisationType() == OT_ACTION_CMD_UI_GRAPHICSEDITOR_AddItems)
 	{
 		ot::EntityBlock* blockEntity = dynamic_cast<ot::EntityBlock*>(baseEntity);
 		if (blockEntity != nullptr)

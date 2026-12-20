@@ -57,6 +57,6 @@ private:
     ot::GraphicsItemCfg* createNode(ot::UID _origin, const ot::Point2DD& _pos);
     std::string connectorFromDirection(double _dx, double _dy);
 
-    void sendGraphVisualisationRequest(const ot::GraphicsConnectionPackage& _connPckg, const ot::GraphicsScenePackage& _pckg);
+    void sendGraphVisualisationRequest(const ot::GraphicsScenePackage& _pckg);
 };
     

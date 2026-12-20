@@ -321,13 +321,13 @@ ot::JsonDocument ot::EntityBlockConnection::createGraphicsShowRequest() const
 
 	const std::string graphicsSceneName = ot::BlockConfigurationHelper::getGraphicSceneName(getName(), m_graphicsScenePackageChildName);
 
-	ot::GraphicsConnectionPackage connectionPckg(graphicsSceneName);
+	ot::GraphicsScenePackage pckg(graphicsSceneName);
 	ot::GraphicsConnectionCfg connectionCfg = this->getConnectionCfg();
 
-	connectionPckg.setPickerKey(m_pickerKey);
-	connectionPckg.addConnection(connectionCfg);
+	pckg.setPickerKey(m_pickerKey);
+	pckg.addConnection(connectionCfg);
 
-	reqDoc.AddMember(OT_ACTION_MEMBER, ot::JsonString(OT_ACTION_CMD_UI_GRAPHICSEDITOR_AddConnection, reqDoc.GetAllocator()), reqDoc.GetAllocator());
+	reqDoc.AddMember(OT_ACTION_MEMBER, ot::JsonString(OT_ACTION_CMD_UI_GRAPHICSEDITOR_AddItems, reqDoc.GetAllocator()), reqDoc.GetAllocator());
 
 	ot::VisualisationCfg visualisationCfg;
 	ot::JsonObject visualisationCfgJson;
@@ -335,7 +335,7 @@ ot::JsonDocument ot::EntityBlockConnection::createGraphicsShowRequest() const
 	reqDoc.AddMember(OT_ACTION_PARAM_VisualisationConfig, visualisationCfgJson, reqDoc.GetAllocator());
 
 	ot::JsonObject pckgObj;
-	connectionPckg.addToJsonObject(pckgObj, reqDoc.GetAllocator());
+	pckg.addToJsonObject(pckgObj, reqDoc.GetAllocator());
 	reqDoc.AddMember(OT_ACTION_PARAM_GRAPHICSEDITOR_Package, pckgObj, reqDoc.GetAllocator());
 
 	return reqDoc;

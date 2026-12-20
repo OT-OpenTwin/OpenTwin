@@ -319,9 +319,8 @@ ExternalServicesComponent::ExternalServicesComponent(AppBase* _owner) :
 	// Graphics Editor
 	connectAction(OT_ACTION_CMD_UI_GRAPHICSEDITOR_FillItemPicker, this, &ExternalServicesComponent::handleFillGraphicsPicker);
 	connectAction(OT_ACTION_CMD_UI_GRAPHICSEDITOR_CreateGraphicsEditor, this, &ExternalServicesComponent::handleCreateGraphicsEditor);
-	connectAction(OT_ACTION_CMD_UI_GRAPHICSEDITOR_AddItem, this, &ExternalServicesComponent::handleAddGraphicsItem);
+	connectAction(OT_ACTION_CMD_UI_GRAPHICSEDITOR_AddItems, this, &ExternalServicesComponent::handleAddGraphicsItems);
 	connectAction(OT_ACTION_CMD_UI_GRAPHICSEDITOR_RemoveItem, this, &ExternalServicesComponent::handleRemoveGraphicsItem);
-	connectAction(OT_ACTION_CMD_UI_GRAPHICSEDITOR_AddConnection, this, &ExternalServicesComponent::handleAddGraphicsConnection);
 	connectAction(OT_ACTION_CMD_UI_GRAPHICSEDITOR_RemoveConnection, this, &ExternalServicesComponent::handleRemoveGraphicsConnection);
 
 	// Text Editor
@@ -4130,7 +4129,7 @@ void ExternalServicesComponent::handleCreateGraphicsEditor(ot::JsonDocument& _do
 	}
 }
 
-void ExternalServicesComponent::handleAddGraphicsItem(ot::JsonDocument& _document)
+void ExternalServicesComponent::handleAddGraphicsItems(ot::JsonDocument& _document)
 {
 	ot::GraphicsScenePackage pckg("");
 	pckg.setFromJsonObject(ot::json::getObject(_document, OT_ACTION_PARAM_GRAPHICSEDITOR_Package));
@@ -4146,16 +4145,19 @@ void ExternalServicesComponent::handleAddGraphicsItem(ot::JsonDocument& _documen
 	}
 	ot::GraphicsViewView* editor = AppBase::instance()->findOrCreateGraphicsEditor(pckg.getName(), QString::fromStdString(pckg.getName()), pckg.getPickerKey(), insertFlags, visualisationCfg);
 
-	for (auto graphicsItemCfg : pckg.getItems())
+	// Add items first so connection endpoints already exist when a package contains both
+	for (ot::GraphicsItemCfg* graphicsItemCfg : pckg.getItems())
 	{
 		ot::GraphicsItem* graphicsItem = ot::GraphicsItemFactory::itemFromConfig(graphicsItemCfg, true);
 		if (graphicsItem != nullptr)
 		{
-			//const double xCoordinate = graphicsItemCfg->getPosition().x();
-			//const double yCoordinate = graphicsItemCfg->getPosition().y();
-			//graphicsItem->getQGraphicsItem()->setPos(QPointF(xCoordinate, yCoordinate));
 			editor->getGraphicsView()->addItem(graphicsItem);
 		}
+	}
+
+	for (const ot::GraphicsConnectionCfg& connection : pckg.getConnections())
+	{
+		editor->getGraphicsView()->addConnection(connection);
 	}
 
 	ot::WidgetView* currentView = ot::GlobalWidgetViewManager::instance().getLastFocusedCentralView();
@@ -4206,34 +4208,6 @@ void ExternalServicesComponent::handleRemoveGraphicsItem(ot::JsonDocument& _docu
 				v->getGraphicsView()->removeItem(uid);
 			}
 		}
-	}
-}
-
-void ExternalServicesComponent::handleAddGraphicsConnection(ot::JsonDocument& _document)
-{
-	ot::GraphicsConnectionPackage pckg;
-	pckg.setFromJsonObject(ot::json::getObject(_document, OT_ACTION_PARAM_GRAPHICSEDITOR_Package));
-
-	ot::VisualisationCfg visualisationCfg;
-	visualisationCfg.setFromJsonObject(ot::json::getObject(_document, OT_ACTION_PARAM_VisualisationConfig));
-
-	// Run delayed focus handling because of many items during view open request, which can cause focus flickering if the view is set as active view
-	ot::WidgetView::InsertFlags insertFlags(ot::WidgetView::UpdateFocusDelayed);
-	if (!visualisationCfg.getSetAsActiveView())
-	{
-		insertFlags |= ot::WidgetView::KeepCurrentFocus;
-	}
-	ot::GraphicsViewView* editor = AppBase::instance()->findOrCreateGraphicsEditor(pckg.getName(), QString::fromStdString(pckg.getName()), pckg.getPickerKey(), insertFlags, visualisationCfg);
-
-	for (const auto& connection : pckg.getConnections())
-	{
-		editor->getGraphicsView()->addConnection(connection);
-	}
-
-	ot::WidgetView* currentView = ot::GlobalWidgetViewManager::instance().getLastFocusedCentralView();
-	if (visualisationCfg.getSetAsActiveView() && (currentView == nullptr || currentView == editor))
-	{
-		AppBase::instance()->makeWidgetViewCurrentWithoutInputFocus(editor, true);
 	}
 }
 

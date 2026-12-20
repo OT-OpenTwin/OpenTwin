@@ -106,7 +106,7 @@ namespace ot {
 
 	// ###########################################################################################################################################################################################################################################################################################################################
 
-	//! @brief Package that will be used to add graphics items to an existing scene.
+	//! @brief Package that will be used to add graphics items and connections to an existing scene.
 	//! Note that the request to the UI must be send manually by providing this object (serialized) as the package
 	class OT_GUI_API_EXPORT GraphicsScenePackage : public ot::Serializable {
 		OT_DECL_NOCOPY(GraphicsScenePackage)
@@ -131,6 +131,24 @@ namespace ot {
 		void addItem(GraphicsItemCfg* _item) { m_items.push_back(_item); };
 		const std::list<GraphicsItemCfg*>& getItems() const { return m_items; };
 
+		//! @brief Add connection by endpoint UIDs and connectable names.
+		//! @param _fromUid Origin item UID.
+		//! @param _fromConnectable Origin connectable name.
+		//! @param _toUid Destination item UID.
+		//! @param _toConnectable Destination connectable name.
+		void addConnection(const ot::UID& _fromUid, const std::string& _fromConnectable, const ot::UID& _toUid, const std::string& _toConnectable);
+
+		//! @brief Add connection configuration.
+		//! @param _info Connection configuration to add.
+		void addConnection(const GraphicsConnectionCfg& _info) { m_connections.push_back(_info); };
+
+		//! @brief Add connection configuration.
+		//! @param _info Connection configuration to move into the package.
+		void addConnection(GraphicsConnectionCfg&& _info) { m_connections.push_back(std::move(_info)); };
+
+		//! @brief Returns the connections contained in this package.
+		const std::list<GraphicsConnectionCfg>& getConnections() const { return m_connections; };
+
 		void setName(const std::string& _name) { m_name = _name; };
 		const std::string& getName() const { return m_name; };
 
@@ -143,6 +161,7 @@ namespace ot {
 		std::string m_pickerKey;
 		std::string m_name;
 		std::list<ot::GraphicsItemCfg*> m_items;
+		std::list<GraphicsConnectionCfg> m_connections;
 	};
 
 	// ###########################################################################################################################################################################################################################################################################################################################

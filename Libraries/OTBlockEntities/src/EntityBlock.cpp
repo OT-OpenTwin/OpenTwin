@@ -335,7 +335,7 @@ ot::JsonDocument ot::EntityBlock::createGraphicsShowRequest(const ot::Point2DD& 
 	pckg.setPickerKey(m_graphicsPickerKey);
 
 	ot::JsonDocument reqDoc;
-	reqDoc.AddMember(OT_ACTION_MEMBER, ot::JsonString(OT_ACTION_CMD_UI_GRAPHICSEDITOR_AddItem, reqDoc.GetAllocator()), reqDoc.GetAllocator());
+	reqDoc.AddMember(OT_ACTION_MEMBER, ot::JsonString(OT_ACTION_CMD_UI_GRAPHICSEDITOR_AddItems, reqDoc.GetAllocator()), reqDoc.GetAllocator());
 
 	ot::VisualisationCfg visualisationCfg;
 	ot::JsonObject visualisationCfgJson;

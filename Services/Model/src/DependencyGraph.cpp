@@ -213,7 +213,7 @@ void DependencyGraph::createGraph(std::list<ot::TransactionEntry>& _transactions
     }
 
     
-    ot::GraphicsConnectionPackage connPkg(m_sceneName);
+    ot::GraphicsScenePackage pckg(m_sceneName);
     // Create only edges whose origin and target are reachable and positioned.
     for (const Edge& edge : edges)
     {
@@ -237,11 +237,9 @@ void DependencyGraph::createGraph(std::list<ot::TransactionEntry>& _transactions
             originConnector,
             edge.to,
             targetConnector);
-        connPkg.addConnection(connectionCfg);
+        pckg.addConnection(connectionCfg);
     }
-    
-    
-    ot::GraphicsScenePackage pckg(m_sceneName);
+
     // Create only nodes reachable from the center.
     for (const auto& [nodeID, position] : positions)
     {
@@ -249,7 +247,7 @@ void DependencyGraph::createGraph(std::list<ot::TransactionEntry>& _transactions
         pckg.addItem(item);
     }
 
-    sendGraphVisualisationRequest(connPkg, pckg);
+    sendGraphVisualisationRequest(pckg);
 }
 
 ot::GraphicsConnectionCfg DependencyGraph::createEdge(ot::UID _origin, const std::string& _originConnector, ot::UID _destination, const std::string& _destinationConnector)
@@ -294,10 +292,10 @@ std::string DependencyGraph::connectorFromDirection(double _dx, double _dy)
     }
     return ot::GraphicsHierarchicalItemBuilder::createConnectorItemName(selectedAlignment);
 }
-void DependencyGraph::sendGraphVisualisationRequest(const ot::GraphicsConnectionPackage& _connPckg, const ot::GraphicsScenePackage& _pckg)
+void DependencyGraph::sendGraphVisualisationRequest(const ot::GraphicsScenePackage& _pckg)
 {
     ot::JsonDocument reqDoc;
-    reqDoc.AddMember(OT_ACTION_MEMBER, ot::JsonString(OT_ACTION_CMD_UI_GRAPHICSEDITOR_AddItem, reqDoc.GetAllocator()), reqDoc.GetAllocator());
+    reqDoc.AddMember(OT_ACTION_MEMBER, ot::JsonString(OT_ACTION_CMD_UI_GRAPHICSEDITOR_AddItems, reqDoc.GetAllocator()), reqDoc.GetAllocator());
     ot::VisualisationCfg visualisationCfg;
     ot::JsonObject visualisationCfgJson;
     visualisationCfg.addToJsonObject(visualisationCfgJson, reqDoc.GetAllocator());
@@ -308,19 +306,5 @@ void DependencyGraph::sendGraphVisualisationRequest(const ot::GraphicsConnection
     reqDoc.AddMember(OT_ACTION_PARAM_GRAPHICSEDITOR_Package, pckgObj, reqDoc.GetAllocator());
 
     Application::instance()->queuedRequestToFrontend(reqDoc);
-
-
-    ot::JsonDocument connReqDoc;
-    connReqDoc.AddMember(OT_ACTION_MEMBER, ot::JsonString(OT_ACTION_CMD_UI_GRAPHICSEDITOR_AddConnection, reqDoc.GetAllocator()), reqDoc.GetAllocator());
-    ot::VisualisationCfg v;
-    ot::JsonObject vObj;
-    v.addToJsonObject(vObj, connReqDoc.GetAllocator());
-    connReqDoc.AddMember(OT_ACTION_PARAM_VisualisationConfig, vObj, connReqDoc.GetAllocator());
-
-    ot::JsonObject connPckgObj;
-    _connPckg.addToJsonObject(connPckgObj, connReqDoc.GetAllocator());
-    connReqDoc.AddMember(OT_ACTION_PARAM_GRAPHICSEDITOR_Package, connPckgObj, reqDoc.GetAllocator());
-
-    Application::instance()->queuedRequestToFrontend(connReqDoc);
 }
 

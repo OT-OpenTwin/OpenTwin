@@ -94,6 +94,15 @@ void ot::GraphicsScenePackage::addToJsonObject(JsonValue& _object, JsonAllocator
 	}
 
 	_object.AddMember("Items", itemsArr, _allocator);
+
+	JsonArray connectionsArr;
+	for (const GraphicsConnectionCfg& c : m_connections) {
+		JsonObject connectionObj;
+		c.addToJsonObject(connectionObj, _allocator);
+		connectionsArr.PushBack(connectionObj, _allocator);
+	}
+
+	_object.AddMember("Connections", connectionsArr, _allocator);
 	_object.AddMember("PickerKey", JsonString(m_pickerKey, _allocator), _allocator);
 }
 
@@ -103,17 +112,38 @@ void ot::GraphicsScenePackage::setFromJsonObject(const ConstJsonObject& _object)
 
 	this->memFree();
 
-	std::list<ConstJsonObject> itemsArr = json::getObjectList(_object, "Items");
-	for (auto itmObj : itemsArr) {
-		ot::GraphicsItemCfg* itm = GraphicsItemCfgFactory::create(itmObj);
-		OTAssertNullptr(itm);
-		if (itm) m_items.push_back(itm);
+	if (_object.HasMember("Items")) {
+		std::list<ConstJsonObject> itemsArr = json::getObjectList(_object, "Items");
+		for (const ConstJsonObject& itmObj : itemsArr) {
+			ot::GraphicsItemCfg* itm = GraphicsItemCfgFactory::create(itmObj);
+			OTAssertNullptr(itm);
+			if (itm != nullptr) {
+				m_items.push_back(itm);
+			}
+		}
+	}
+
+	if (_object.HasMember("Connections")) {
+		std::list<ConstJsonObject> connectionsArr = json::getObjectList(_object, "Connections");
+		for (const ConstJsonObject& connectionObj : connectionsArr) {
+			GraphicsConnectionCfg newConnection;
+			newConnection.setFromJsonObject(connectionObj);
+			m_connections.push_back(std::move(newConnection));
+		}
 	}
 }
 
+void ot::GraphicsScenePackage::addConnection(const ot::UID& _fromUid, const std::string& _fromConnectable, const ot::UID& _toUid, const std::string& _toConnectable) {
+	GraphicsConnectionCfg newConnection(_fromUid, _fromConnectable, _toUid, _toConnectable);
+	this->addConnection(std::move(newConnection));
+}
+
 void ot::GraphicsScenePackage::memFree(void) {
-	for (auto itm : m_items) delete itm;
+	for (auto itm : m_items) {
+		delete itm;
+	}
 	m_items.clear();
+	m_connections.clear();
 }
 
 // ###########################################################################################################################################################################################################################################################################################################################
