@@ -149,8 +149,9 @@ private:
 	//! @brief Handles the change of a block.
 	//! @param _changedBlock The block that changed.
 	//! @param _changeEvent The event data associated with the changed event.
-	//! @return True if theblock change was handled successfully, false otherwise.
-	bool updateBlock(const ot::GraphicsItemCfg* _changedBlock, const ot::GraphicsChangeEvent& _changeEvent);
+	//! @param _propertiesChanged Set to true if any block properties were modified.
+	//! @return True if the block change was handled successfully, false otherwise.
+	bool updateBlock(const ot::GraphicsItemCfg* _changedBlock, const ot::GraphicsChangeEvent& _changeEvent, bool& _propertiesChanged);
 
 	//! @brief Handles the change of a connection.
 	//! @param _changedConnection The connection that changed.

@@ -909,11 +909,12 @@ ot::ReturnMessage BlockHandler::graphicsChangeEvent(const ot::GraphicsChangeEven
 	}
 
 	// Fist handle the block changed requests
+	bool propertiesChanged = false;
 	const std::list<ot::GraphicsItemCfg*>& changedItems = _changeEvent.getChangedItems();
 	if (!changedItems.empty()) {
 		for (const ot::GraphicsItemCfg* item : changedItems) {
 			OTAssertNullptr(item);
-			if (!updateBlock(item, _changeEvent)) {
+			if (!updateBlock(item, _changeEvent, propertiesChanged)) {
 				OT_LOG_E("Could not handle block changed event");
 				return ot::ReturnMessage::Failed;
 			}
@@ -955,6 +956,10 @@ ot::ReturnMessage BlockHandler::graphicsChangeEvent(const ot::GraphicsChangeEven
 
 	model->setModified();
 	model->modelChangeOperationCompleted("Items and connections changed");
+
+	if (propertiesChanged) {
+		model->updatePropertyGrid();
+	}
 
 	// Check if any service wants to be notified about this change
 	if (!_changeEvent.isEventFlagSet(ot::GuiEvent::IgnoreNotify)) {
@@ -1141,7 +1146,7 @@ bool BlockHandler::createBlockToConnectionConnection(EntityGraphicsScene* _scene
 	return true;
 }
 
-bool BlockHandler::updateBlock(const ot::GraphicsItemCfg* _changedBlock, const ot::GraphicsChangeEvent& _changeEvent) {
+bool BlockHandler::updateBlock(const ot::GraphicsItemCfg* _changedBlock, const ot::GraphicsChangeEvent& _changeEvent, bool& _propertiesChanged) {
 	Model* model = Application::instance()->getModel();
 	OTAssertNullptr(model);
 
@@ -1152,43 +1157,42 @@ bool BlockHandler::updateBlock(const ot::GraphicsItemCfg* _changedBlock, const o
 	// Get EntityBlock
 	auto entBase = model->getEntityByID(blockID);
 	ot::EntityBlock* blockEnt = dynamic_cast<ot::EntityBlock*>(entBase);
-	if (!blockEnt) {
+	if (blockEnt == nullptr) {
 		OT_LOG_E("BlockEntity not found { \"EntityID\": " + std::to_string(blockID) + " }");
 		return false;
 	}
 
 	bool storeTopologyEntity = false;
 
-	// Here i will update the rotation
+	// Update rotation
 	if (PropertyHelper::hasProperty(blockEnt, "Rotation")) {
 		EntityPropertiesDouble* propertyRotation = PropertyHelper::getDoubleProperty(blockEnt, "Rotation");
-		if (propertyRotation->getValue() != transform.getRotation()) {
+		if (propertyRotation != nullptr && propertyRotation->getValue() != transform.getRotation()) {
 			propertyRotation->setValue(transform.getRotation());
 			storeTopologyEntity = true;
+			_propertiesChanged = true;
 		}
 	}
 
-	// Here i update the flip
-	std::map<ot::Transform::FlipState, std::string > stringFlipMap;
-	stringFlipMap.insert_or_assign(ot::Transform::NoFlip, "NoFlip");
-	stringFlipMap.insert_or_assign(ot::Transform::FlipVertically, "FlipVertically");
-	stringFlipMap.insert_or_assign(ot::Transform::FlipHorizontally, "FlipHorizontally");
-
-	if(PropertyHelper::hasProperty(blockEnt, "Flip")) {
-		EntityPropertiesSelection* propertyFlip = PropertyHelper::getSelectionProperty(blockEnt, "Flip");
-		auto propertyBaseFlip = blockEnt->getProperties().getProperty("Flip");
-		if (transform.getFlipStateFlags() & ot::Transform::FlipHorizontally) {
-			if (propertyFlip->getValue() != stringFlipMap[static_cast<ot::Transform::FlipState>(transform.getFlipStateFlags() & ot::Transform::FlipHorizontally)]) {
-				propertyFlip->setValue(stringFlipMap[ot::Transform::FlipHorizontally]);
-				storeTopologyEntity = true;
-			}
+	// Update flip horizontal
+	if (PropertyHelper::hasProperty(blockEnt, "Flip Horizontal")) {
+		EntityPropertiesBoolean* propertyFlipH = PropertyHelper::getBoolProperty(blockEnt, "Flip Horizontal");
+		const bool flipH = static_cast<bool>(transform.getFlipStateFlags() & ot::Transform::FlipHorizontally);
+		if (propertyFlipH != nullptr && propertyFlipH->getValue() != flipH) {
+			propertyFlipH->setValue(flipH);
+			storeTopologyEntity = true;
+			_propertiesChanged = true;
 		}
+	}
 
-		if (transform.getFlipStateFlags() & ot::Transform::FlipVertically) {
-			if (propertyFlip->getValue() != stringFlipMap[static_cast<ot::Transform::FlipState>(transform.getFlipStateFlags() & ot::Transform::FlipVertically)]) {
-				propertyFlip->setValue(stringFlipMap[ot::Transform::FlipVertically]);
-				storeTopologyEntity = true;
-			}
+	// Update flip vertical
+	if (PropertyHelper::hasProperty(blockEnt, "Flip Vertical")) {
+		EntityPropertiesBoolean* propertyFlipV = PropertyHelper::getBoolProperty(blockEnt, "Flip Vertical");
+		const bool flipV = static_cast<bool>(transform.getFlipStateFlags() & ot::Transform::FlipVertically);
+		if (propertyFlipV != nullptr && propertyFlipV->getValue() != flipV) {
+			propertyFlipV->setValue(flipV);
+			storeTopologyEntity = true;
+			_propertiesChanged = true;
 		}
 	}
 
