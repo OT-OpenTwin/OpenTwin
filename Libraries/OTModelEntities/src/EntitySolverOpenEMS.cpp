@@ -42,7 +42,7 @@ void EntitySolverOpenEMS::createProperties(std::string& _meshFolderName, ot::UID
 	std::list<std::string> boundaryValues{ "PEC", "PMC", "MUR", "PML_8" };
 
 	// Excitation types lists
-	std::list<std::string> excitationTypes{ "Gaussian" };
+	std::list<std::string> excitationTypes{ "Gaussian", "Band Limited", "Automatic" };
 	
 	EntityPropertiesSelection::createProperty("Excitation", "Type", excitationTypes, "Gaussian", "OpenEMSSolver", getProperties());
 	EntityPropertiesDouble::createProperty("Excitation", "Fmin", 0, "OpenEMSSolver", getProperties())->setToolTip("Minimum excitation frequency");
@@ -84,6 +84,14 @@ void EntitySolverOpenEMS::createDiscretizationProperty(const std::string& defaul
 void EntitySolverOpenEMS::readSpecificDataFromDataBase(const bsoncxx::document::view& docView, std::map<ot::UID, EntityBase*>& entityMap)
 {
 	EntitySolver::readSpecificDataFromDataBase(docView, entityMap);
+	if (auto type = dynamic_cast<EntityPropertiesSelection*>(getProperties().getProperty("Type")))
+	{
+		const auto options = type->getOptionStrings();
+		for (const std::string option : { "Band Limited", "Automatic" })
+		{
+			if (std::find(options.begin(), options.end(), option) == options.end()) type->addOption(option);
+		}
+	}
 	if (!getProperties().getProperty("Material Discretization"))
 	{
 		createDiscretizationProperty("Geometry (STL)");

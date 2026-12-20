@@ -18,6 +18,7 @@
 // @otlicense-end
 
 #include "FDTDSolver.h"
+#include "BandLimitedExcitation.h"
 #include "OpenEMSMeshFill.h"
 #include "GeneralPort.h"
 #include "PortModeFields.h"
@@ -2031,8 +2032,9 @@ void FDTDSolver::addSolverSetup(std::stringstream& runCommand)
 	energyStopLevel            = (energyStopLevelProperty != nullptr) ? energyStopLevelProperty->getValue() : 1e-5;
 	int oversamplingFactor     = (oversamplingProperty != nullptr) ? oversamplingProperty->getValue() : 4;
 
-	double centerFreq    = 0.5 * (fMin + fMax) * entityUnits->getScaleToSIFrequency();
-	double halfBandwidth = 0.5 * (fMax - fMin) * entityUnits->getScaleToSIFrequency();
+	if (fMin < 0 || fMin >= fMax) throw(std::string("Invalid frequency range. Range must not be empty."));
+	if (excitationType != "Gaussian" && excitationType != "Automatic" && excitationType != "Band Limited")
+		throw(std::string("Unknown excitation type."));
 
 	runCommand << "#=================================================================================\n";
 	runCommand << "# Setup solver and define frequency ranges\n";
@@ -2042,16 +2044,8 @@ void FDTDSolver::addSolverSetup(std::stringstream& runCommand)
 	runCommand << "FDTD = openEMS(NrTS=" << maxTimesteps << ", EndCriteria=" << energyStopLevel << ", OverSampling=" << oversamplingFactor << ")\n";
 	runCommand << "FDTD.SetCSX(CSX)\n";
 
-	if (excitationType == "Gaussian")
-	{
-		if (fMin >= fMax || fMax == 0.0) throw(std::string("Invalid frequency range. Range must not be empty."));
-	
-		runCommand << "FDTD.SetGaussExcite(" << centerFreq << "," << halfBandwidth << ")\n";
-	}
-	else
-	{
-		assert(0); // Unknown excitation type
-	}
+	runCommand << bandLimitedExcitation;
+	runCommand << "excitation_type = '" << excitationType << "'\nmax_steps = " << maxTimesteps << "\n";
 
 	EntityPropertiesSelection* xminBoundaryProperty = dynamic_cast<EntityPropertiesSelection*>(solverEntity->getProperties().getProperty("Xmin"));
 	EntityPropertiesSelection* xmaxBoundaryProperty = dynamic_cast<EntityPropertiesSelection*>(solverEntity->getProperties().getProperty("Xmax"));
@@ -2092,6 +2086,7 @@ void FDTDSolver::addSolverRun(std::stringstream& runCommand)
 	runCommand << "#=================================================================================\n";
 
 	runCommand <<
+		"pulse_duration = configure_excitation(FDTD, ports, excitation_type, f_start, f_stop)\n"
 		"# Store the excitation properties and their original vectors\n"
 		"port_excitations = {}\n"
 		"\n"
@@ -2183,11 +2178,7 @@ void FDTDSolver::addSolverRun(std::stringstream& runCommand)
 		"\n";
 
 	runCommand <<
-		"    FDTD.Run(\n"
-		"        run_path,\n"
-		"        cleanup=False,\n"
-		"        verbose=0\n"
-		"    )\n"
+		"    run_excitation(FDTD, run_path, run_index, pulse_duration, max_steps, verbose=0)\n"
 		"\n";
 
 	runCommand << 

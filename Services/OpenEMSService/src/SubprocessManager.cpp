@@ -18,6 +18,7 @@
 // @otlicense-end
 
 #include "SubprocessManager.h"
+#include "ExcitationMonitor.h"
 
 #include <QDir>
 #include <QFile>
@@ -94,6 +95,7 @@ void SubprocessManager::execute(const std::string& _solverDir, const std::string
 	bool lineStart = true;
 	std::string pending;
 	std::string timing;
+	ExcitationMonitor monitor(QDir(workDir), _energyStopLevel);
 	auto readOutput = [&]() {
 		const auto chunk = process.readAllStandardOutput().toStdString();
 		std::string text;
@@ -105,12 +107,14 @@ void SubprocessManager::execute(const std::string& _solverDir, const std::string
 				text += timing;
 				timing.clear();
 			}
-			if (!pending.empty() || (lineStart && (ch == '\t' || ch == 'R' || ch == 'T' ||
+			if (!pending.empty() || (lineStart && (ch == '\t' || ch == 'R' || ch == 'T' || ch == 'O' ||
+				(monitor.active() && (ch == 'F' || ch == '[' || ch == 'o')) ||
 				!timing.empty() || (!meshFillReported && ch == 'C') || (meshFillReported && ch == 'F'))))
 			{
 				pending += ch;
 				if (ch == '\n')
 				{
+					monitor.processLine(pending);
 					if (!timing.empty())
 					{
 						const auto end = pending.find_last_not_of(" \t\r\n");
@@ -176,6 +180,7 @@ void SubprocessManager::execute(const std::string& _solverDir, const std::string
 		throw std::runtime_error(process.errorString().toStdString());
 	}
 	readOutput();
+	if (!monitor.error().empty()) throw std::runtime_error(monitor.error());
 	if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
 	{
 		throw std::runtime_error("Python exit code " + std::to_string(process.exitCode()));
