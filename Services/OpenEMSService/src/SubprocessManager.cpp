@@ -108,7 +108,7 @@ void SubprocessManager::execute(const std::string& _solverDir, const std::string
 				timing.clear();
 			}
 			if (!pending.empty() || (lineStart && (ch == '\t' || ch == 'R' || ch == 'T' || ch == 'O' ||
-				(monitor.active() && (ch == 'F' || ch == '[' || ch == 'o')) ||
+				ch == 'o' || ch == 'E' || (monitor.active() && (ch == 'F' || ch == '[')) ||
 				!timing.empty() || (!meshFillReported && ch == 'C') || (meshFillReported && ch == 'F'))))
 			{
 				pending += ch;
@@ -143,6 +143,9 @@ void SubprocessManager::execute(const std::string& _solverDir, const std::string
 					else if (pending.rfind("Running FDTD engine... this may take a while... grab a cup of coffee", 0) == 0)
 						text += pending.ends_with("\r\n") ? "Running FDTD engine...\r\n" : "Running FDTD engine...\n";
 					else if (!(meshFillReported && pending.starts_with("FDTD simulation size:")) &&
+						!pending.starts_with("openEMS - dump simulation statistics to '") &&
+						pending != "Energy estimate excludes Cartesian PML cells.\n" &&
+						pending != "Energy estimate excludes Cartesian PML cells.\r\n" &&
 						!pending.starts_with("ReadHDF5: Reading ") && (!inLibraries || !pending.starts_with("\t\t")))
 						text += pending;
 					pending.clear();

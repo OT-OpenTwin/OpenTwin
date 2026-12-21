@@ -117,7 +117,9 @@ for name in ('port_ut_1', 'port_it_1'):
 	output.clear();
 	process.execute(solverDir, workDir.path().toStdString(), R"PY(
 import sys, time
-for part in ['\tUsed external lib', 'raries:\r\n\t\tCSX', 'CAD\nRunning FDTD eng',
+for part in ['openEMS - dump simulation stat', "istics to 'openEMS_run_stats.txt' and 'openEMS_stats.txt'\r\n",
+             'Energy estimate excludes Cart', 'esian PML cells.\r\nEnergy estimate excludes Cartesian PML cells.\n',
+             '\tUsed external lib', 'raries:\r\n\t\tCSX', 'CAD\nRunning FDTD eng',
              'ine... this may take a while... grab a cup of coffee?!?\nReadHDF5: Rea',
              'ding "C:/Temp/OPENEMS_WORK8/meshfill.h5"\r\nReadHDF5: Error opening file\nWarning: keep\n',
              'Time for 5922 iterations with 1107600.00 ce', 'lls : 33.25 sec\n',

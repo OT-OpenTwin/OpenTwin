@@ -200,10 +200,11 @@ assert abs(s21[0]-.09384)<.01 and np.max(abs(s21[1:]))<.01
 		FAIL() << error.what() << "\n" << output;
 	}
 	EXPECT_NE(output.find("WARNING: Fmin"), std::string::npos);
-	EXPECT_NE(output.find("Energy estimate excludes Cartesian PML cells."), std::string::npos);
+	EXPECT_EQ(output.find("Energy estimate excludes Cartesian PML cells."), std::string::npos);
 	EXPECT_NE(output.find("WARNING: The remaining"), std::string::npos);
 	EXPECT_NE(output.find("Energy stop criterion reached after excitation."), std::string::npos) << output;
 	EXPECT_EQ(output.find("OT_KAISER"), std::string::npos);
+	EXPECT_EQ(output.find("openEMS - dump simulation statistics"), std::string::npos);
 	EXPECT_EQ(output.find("aborting simulation gracefully"), std::string::npos);
 	std::cout << output.substr(output.rfind("WR90:")) << std::endl;
 }
