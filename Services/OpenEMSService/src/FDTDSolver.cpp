@@ -1566,7 +1566,7 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 	auto& props = port.getProperties();
 	auto count = dynamic_cast<EntityPropertiesInteger*>(props.getProperty("Number of faces"));
 	auto reverse = dynamic_cast<EntityPropertiesBoolean*>(props.getProperty("Invert direction"));
-	if (!count || count->getValue() < 1 || !reverse) throw std::runtime_error("Incomplete general port definition.");
+	if (!count || count->getValue() < 1 || !reverse) throw std::runtime_error("Incomplete modal port definition.");
 
 	// Use the full bodies from the mesh snapshot. The port annotation alone has no side faces.
 	std::map<std::string, std::unique_ptr<EntityBase>> facetData;

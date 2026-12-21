@@ -85,9 +85,9 @@ Application::Application()
 	m_addWaveguidePortButton.setButtonLockFlags(ot::LockType::ModelWrite);
 	connectToolBarButton(m_addWaveguidePortButton, this, &Application::handleAddWaveguidePort);
 
-	m_addGeneralPortButton = ot::ToolBarButtonCfg("OpenEMS", "Ports", "Add General Port", "Default/FaceSelect");
-	m_addGeneralPortButton.setButtonLockFlags(ot::LockType::ModelWrite);
-	connectToolBarButton(m_addGeneralPortButton, this, &Application::handleAddGeneralPort);
+	m_addModalPortButton = ot::ToolBarButtonCfg("OpenEMS", "Ports", "Add Modal Port", "Default/FaceSelect");
+	m_addModalPortButton.setButtonLockFlags(ot::LockType::ModelWrite);
+	connectToolBarButton(m_addModalPortButton, this, &Application::handleAddModalPort);
 	m_calculatePortModesButton = ot::ToolBarButtonCfg("OpenEMS", "Ports", "Calculate Port Modes", "Default/FaceSelect");
 	m_calculatePortModesButton.setButtonLockFlags(ot::LockType::ModelWrite);
 	connectToolBarButton(m_calculatePortModesButton, this, &Application::handleCalculatePortModes);
@@ -131,7 +131,7 @@ void Application::uiConnected(ot::components::UiComponent * _ui) {
 	_ui->addMenuButton(m_addLumpedPortButton);
 	_ui->addMenuButton(m_addMicrostripPortButton);
 	_ui->addMenuButton(m_addWaveguidePortButton);
-	_ui->addMenuButton(m_addGeneralPortButton);
+	_ui->addMenuButton(m_addModalPortButton);
 	_ui->addMenuButton(m_calculatePortModesButton);
 	_ui->addMenuButton(m_addFieldDumpButton);
 	_ui->addMenuButton(m_addFarfieldDumpButton);
@@ -433,7 +433,7 @@ void Application::handleAddWaveguidePort()
 	startWaveguidePortSelection(false);
 }
 
-void Application::handleAddGeneralPort()
+void Application::handleAddModalPort()
 {
 	startWaveguidePortSelection(true);
 }
@@ -455,7 +455,7 @@ void Application::startWaveguidePortSelection(bool general)
 	options.insert_or_assign("colorG", std::to_string(TemplateDefaultManager::getTemplateDefaultManager()->getDefaultColor("PHREEC", "Port color", 1, 171)));
 	options.insert_or_assign("colorB", std::to_string(TemplateDefaultManager::getTemplateDefaultManager()->getDefaultColor("PHREEC", "Port color", 2, 0)));
 	options.insert_or_assign("BaseName", currentSolver + "/Ports/");
-	options.insert_or_assign("ModelStateName", "create waveguide port");
+	options.insert_or_assign("ModelStateName", general ? "create modal port" : "create waveguide port");
 	options.insert_or_assign("EntityType", general ? EntityGeneralWaveguidePort::className() : EntityWaveguidePort::className());
 
 	ot::ServiceBase* receiver = getConnectedServiceByName("Model");
@@ -464,7 +464,7 @@ void Application::startWaveguidePortSelection(bool general)
 	{
 		this->getUiComponent()->selectEntity(ot::ModelServiceAPI::getCurrentVisualizationModelID(), "Geometry");
 		this->getUiComponent()->enterEntitySelectionMode(ot::ModelServiceAPI::getCurrentVisualizationModelID(), ot::components::UiComponent::FACE, true, "", ot::components::UiComponent::PORT,
-			general ? "select coplanar faces perpendicular to X, Y or Z for the general port" : "create a new waveguide port", options, receiver->getServiceID());
+			general ? "select coplanar faces perpendicular to X, Y or Z for the modal port" : "create a new waveguide port", options, receiver->getServiceID());
 	}
 }
 

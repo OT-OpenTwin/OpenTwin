@@ -63,7 +63,7 @@ void EntityWaveguidePort::createProperties(bool general)
 
 	if (general)
 	{
-		EntityPropertiesSelection::createProperty("Port", "Port type", { "General" }, "General", "GeneralWaveguidePort", getProperties());
+		EntityPropertiesSelection::createProperty("Port", "Port type", { "Modal" }, "Modal", "GeneralWaveguidePort", getProperties());
 		EntityPropertiesBoolean::createProperty("Port", "Invert direction", false, "GeneralWaveguidePort", getProperties());
 		addModeProperties(getProperties());
 		return;
@@ -103,7 +103,19 @@ void EntityWaveguidePort::readSpecificDataFromDataBase(const bsoncxx::document::
 {
 	// We read the parent class information first 
 	EntityFaceAnnotation::readSpecificDataFromDataBase(doc_view, entityMap);
-	if (getClassName() == EntityGeneralWaveguidePort::className()) addModeProperties(getProperties());
+	if (getClassName() == EntityGeneralWaveguidePort::className())
+	{
+		// Keep the stored entity type compatible with existing projects.
+		auto* type = dynamic_cast<EntityPropertiesSelection*>(getProperties().getProperty("Port type"));
+		if (type && type->getValue() == "General")
+		{
+			type->clearOptions();
+			type->addOption("Modal");
+			type->setValue("Modal");
+			type->resetNeedsUpdate();
+		}
+		addModeProperties(getProperties());
+	}
 
 	resetModified();
 }

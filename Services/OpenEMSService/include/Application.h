@@ -63,7 +63,7 @@ public:
 	void handleAddLumpedPort(void);
 	void handleAddMicrostripPort(void);
 	void handleAddWaveguidePort(void);
-	void handleAddGeneralPort();
+	void handleAddModalPort();
 	void handleCalculatePortModes();
 	void calculatePortModes(std::string solverName);
 	void startWaveguidePortSelection(bool general);
@@ -87,7 +87,7 @@ private:
 	ot::ToolBarButtonCfg m_addLumpedPortButton;
 	ot::ToolBarButtonCfg m_addMicrostripPortButton;
 	ot::ToolBarButtonCfg m_addWaveguidePortButton;
-	ot::ToolBarButtonCfg m_addGeneralPortButton;
+	ot::ToolBarButtonCfg m_addModalPortButton;
 	ot::ToolBarButtonCfg m_calculatePortModesButton;
 	ot::ToolBarButtonCfg m_addFieldDumpButton;
 	ot::ToolBarButtonCfg m_addFarfieldDumpButton;

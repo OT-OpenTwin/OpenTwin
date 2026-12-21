@@ -209,7 +209,7 @@ void Application::calculatePortModes(std::string solverName)
 		ports.remove_if([](const ot::EntityInformation& info) {
 			return info.getEntityType() != EntityGeneralWaveguidePort::className();
 		});
-		if (ports.empty()) throw std::runtime_error("No general waveguide ports defined for " + solverName + ".");
+		if (ports.empty()) throw std::runtime_error("No modal ports defined for " + solverName + ".");
 		auto unitEntity = load("Units");
 		auto units = dynamic_cast<EntityUnits*>(unitEntity.get());
 		if (!units) throw std::runtime_error("Unable to load project units.");

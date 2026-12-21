@@ -38,13 +38,18 @@
 #include <sstream>
 #include <fstream>
 
-TEST(GeneralPort, FactoryPreservesRectangularPortAndCreatesGeneralFaceAnnotation)
+TEST(GeneralPort, FactoryPreservesRectangularPortAndCreatesModalPort)
 {
 	EntityWaveguidePort original;
 	EXPECT_NE(original.getProperties().getProperty("Mode"), nullptr);
 	std::unique_ptr<EntityBase> created(EntityFactory::instance().create(EntityGeneralWaveguidePort::className()));
 	auto port = dynamic_cast<EntityGeneralWaveguidePort*>(created.get());
 	ASSERT_NE(port, nullptr);
+	auto type = dynamic_cast<EntityPropertiesSelection*>(port->getProperties().getProperty("Port type"));
+	ASSERT_NE(type, nullptr);
+	EXPECT_EQ(type->getValue(), "Modal");
+	ASSERT_EQ(type->getOptions().size(), 1u);
+	EXPECT_EQ(type->getOptions().front().first, "Modal");
 	EXPECT_EQ(port->getProperties().getProperty("Mode"), nullptr);
 	auto invert = dynamic_cast<EntityPropertiesBoolean*>(port->getProperties().getProperty("Invert direction"));
 	ASSERT_NE(invert, nullptr);
