@@ -92,23 +92,28 @@ bool PropertyBundleVisVtkVectorVolumeComplex::updatePropertyVisibility(EntityBas
 
 	const auto arrows3D = m_properties.GetValueArrows3D();
 	const auto contour3DOption = m_properties.GetValueContour3D();
-	auto options = visType->getOptions();
-	const auto isContour3D = [&contour3DOption](const auto& option) { return option.first == contour3DOption; };
-	const auto contour = std::find_if(options.begin(), options.end(), isContour3D);
-	const auto option = contour == options.end()
-		? std::make_pair(contour3DOption, ot::PropertyBase::ValueHandlingType::Value) : *contour;
-	std::erase_if(options, isContour3D);
-	const auto arrows = std::find_if(options.begin(), options.end(),
-		[&arrows3D](const auto& entry) { return entry.first == arrows3D; });
-	options.insert(arrows == options.end() ? arrows : std::next(arrows), option);
-	if (options != visType->getOptions())
+	// Only upgrade views that offer 3D visualization. Port modes are planar.
+	if (std::any_of(visType->getOptions().begin(), visType->getOptions().end(),
+		[&arrows3D](const auto& entry) { return entry.first == arrows3D; }))
 	{
-		visType->clearOptions();
-		for (const auto& entry : options)
+		auto options = visType->getOptions();
+		const auto isContour3D = [&contour3DOption](const auto& option) { return option.first == contour3DOption; };
+		const auto contour = std::find_if(options.begin(), options.end(), isContour3D);
+		const auto option = contour == options.end()
+			? std::make_pair(contour3DOption, ot::PropertyBase::ValueHandlingType::Value) : *contour;
+		std::erase_if(options, isContour3D);
+		const auto arrows = std::find_if(options.begin(), options.end(),
+			[&arrows3D](const auto& entry) { return entry.first == arrows3D; });
+		options.insert(std::next(arrows), option);
+		if (options != visType->getOptions())
 		{
-			visType->addOption(entry);
+			visType->clearOptions();
+			for (const auto& entry : options)
+			{
+				visType->addOption(entry);
+			}
+			changes = true;
 		}
-		changes = true;
 	}
 
 	PropertiesVisCartesianVector::VisualizationType type = m_properties.GetVisualizationType(visType->getValue());

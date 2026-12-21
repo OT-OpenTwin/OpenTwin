@@ -27,7 +27,7 @@
 #include <complex>
 #include <memory>
 
-#include "GeneralPort.h"
+#include "PortModeFields.h"
 class Application;
 
 class EntityBase;
@@ -139,6 +139,8 @@ private:
 	std::vector<double> xLines, yLines, zLines;
 	OpenEMSMeshFill::Extension portExtension;
 	std::map<int, GeneralPort::Section> portSections;
+	std::map<int, std::vector<GeneralPort::ResultField>> portModeFields;
+	void storePortModeResults();
 	std::list<std::map<int, double>> excitationList;
 	std::list<EntityWaveguidePort*> waveguidePortList;
 	std::list<EntityLumpedFDTDPort*> lumpedPortList;

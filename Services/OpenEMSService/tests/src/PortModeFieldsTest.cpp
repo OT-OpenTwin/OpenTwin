@@ -90,6 +90,14 @@ namespace
 	}
 }
 
+TEST(PortModeFields, ResultPathsGroupFieldsByPortAndMode)
+{
+	const std::string parent = "Solvers/OpenEMS1/Results/Port Modes";
+	EXPECT_EQ(GeneralPort::fieldPath(parent, "1", 1, true, 4., "GHz"), parent + "/Port 1/Mode 1/E-Field (4 GHz)");
+	EXPECT_EQ(GeneralPort::fieldPath(parent, "1", 1, false, 4., "GHz"), parent + "/Port 1/Mode 1/H-Field (4 GHz)");
+	EXPECT_EQ(GeneralPort::fieldPath(parent, "3", 2, true, 1250.5, "MHz"), parent + "/Port 3/Mode 2/E-Field (1250.5 MHz)");
+}
+
 TEST(PortModeFields, MeasurementAtOriginalBoundaryWithExternalExcitation)
 {
 	const std::vector<double> grid{ 0., 1., 4., 6. };
@@ -126,8 +134,19 @@ TEST(PortModeFields, NumericalTE10AgainstRectangularPort)
 		auto section = guide(2, number == 1, number == 1 ? 12. : 88.);
 		section.measurementPosition = number == 1 ? 17.5 : 82.5;
 		const auto fit = GeneralPort::makeFit(section, 0.001);
-		EXPECT_THROW(GeneralPort::writePort(section, fit, 5.e9, number, path, command), std::runtime_error);
-		GeneralPort::writePort(section, fit, 10.e9, number, path, command);
+		const auto belowCutoff = PortModeSolver::solve(fit, 5.e9, 1);
+		EXPECT_THROW(GeneralPort::writePort(section, fit, belowCutoff.front(), 5.e9, number, path, command), std::runtime_error);
+		const auto modes = PortModeSolver::solve(fit, 10.e9, 2);
+		GeneralPort::writePort(section, fit, modes.front(), 10.e9, number, path, command);
+		const auto fields = GeneralPort::resultFields("Port Modes", std::to_string(number), 10., "GHz", section, fit, modes);
+		ASSERT_EQ(fields.size(), 4u);
+		EXPECT_EQ(fields[0].path, "Port Modes/Port " + std::to_string(number) + "/Mode 1/E-Field (10 GHz)");
+		EXPECT_EQ(fields[3].path, "Port Modes/Port " + std::to_string(number) + "/Mode 2/H-Field (10 GHz)");
+		for (const auto& field : fields)
+		{
+			EXPECT_FALSE(field.data.magnitude.empty());
+			EXPECT_FALSE(field.data.phase.empty());
+		}
 	}
 	const std::string setup = R"PY(
 from pathlib import Path
@@ -245,7 +264,8 @@ ports = {}
 		if (step && number == 1) section.materials[1].epsilon = 1.;
 		section.measurementPosition = number == 1 ? 10. : 40.;
 		const auto fit = GeneralPort::makeFit(section, 0.001);
-		GeneralPort::writePort(section, fit, 4.e9, number, path, command);
+		const auto modes = PortModeSolver::solve(fit, 4.e9, 1);
+		GeneralPort::writePort(section, fit, modes.front(), 4.e9, number, path, command);
 	}
 	command << R"PY(
 CSX.GetPropertiesByName('port_excite_2')[0].SetExcitation(np.zeros(3))
@@ -336,7 +356,9 @@ ports = {}
 		auto section = guide(2, number == 1, dz * (number == 1 ? 12 : 44), coax);
 		section.measurementPosition = dz * (number == 1 ? 17 : 39);
 		const auto fit = GeneralPort::makeFit(section, 0.001);
-		GeneralPort::writePort(section, fit, coax ? 4.e9 : 10.e9, number, path, command);
+		const double frequency = coax ? 4.e9 : 10.e9;
+		const auto modes = PortModeSolver::solve(fit, frequency, 1);
+		GeneralPort::writePort(section, fit, modes.front(), frequency, number, path, command);
 	}
 	command << R"PY(
 CSX.GetPropertiesByName('port_excite_2')[0].SetExcitation(np.zeros(3))
@@ -399,7 +421,7 @@ TEST(PortModeFields, CoarseCoaxDispersion)
 	checkCoarseDispersion(true);
 }
 
-TEST(PortModeFields, StandardComplexContourOnPortPlane)
+TEST(PortModeFields, OnlyPlanarViewsWithArrowsByDefault)
 {
 	PropertiesVisCartesianVector vis;
 	PlaneProperties plane;
@@ -415,12 +437,23 @@ TEST(PortModeFields, StandardComplexContourOnPortPlane)
 				auto prop = dynamic_cast<EntityPropertiesSelection*>(view.getProperties().getProperty(key));
 				return prop ? prop->getValue() : std::string{};
 			};
-			EXPECT_EQ(selection(vis.GetNameVisType()), vis.GetValueContour2D());
+			EXPECT_EQ(selection(vis.GetNameVisType()), vis.GetValueArrows2D());
 			EXPECT_EQ(selection(vis.GetNameVisQuantity()), vis.GetValueQuantityPhaseProjected());
 			auto phase = dynamic_cast<EntityPropertiesDouble*>(view.getProperties().getProperty(vis.GetNamePhase()));
 			ASSERT_NE(phase, nullptr);
 			EXPECT_DOUBLE_EQ(phase->getValue(), 0.);
 			EXPECT_EQ(selection(plane.GetPropertyNameNormal()), std::string(1, "XYZ"[axis]));
+			auto* type = dynamic_cast<EntityPropertiesSelection*>(view.getProperties().getProperty(vis.GetNameVisType()));
+			ASSERT_NE(type, nullptr);
+			for (const auto& value : { vis.GetValueContour2D(), vis.GetValueArrows2D() })
+			{
+				type->setValue(value);
+				view.updatePropertyVisibilities();
+				EXPECT_EQ(type->getValue(), value);
+				ASSERT_EQ(type->getOptions().size(), 2u);
+				EXPECT_EQ(type->getOptions()[0].first, vis.GetValueArrows2D());
+				EXPECT_EQ(type->getOptions()[1].first, vis.GetValueContour2D());
+			}
 		}
 	}
 }

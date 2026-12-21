@@ -41,14 +41,12 @@ namespace
 	}
 }
 
-void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, double frequencyHz,
+void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, const PortModeSolver::Mode& mode, double frequencyHz,
 	int number, const std::string& directory, std::ostream& command)
 {
 	const std::string name = "port_" + std::to_string(number) + "_mode_1";
 	if (!(frequencyHz > 0.) || !std::isfinite(frequencyHz))
 		throw std::runtime_error(name + ": invalid mode frequency.");
-	const auto modes = PortModeSolver::solve(fit, frequencyHz, 1);
-	const auto& mode = modes.front();
 	if (!(mode.betaSquared > 0.))
 		throw std::runtime_error(name + ": first mode is below cutoff at the selected mode frequency.");
 

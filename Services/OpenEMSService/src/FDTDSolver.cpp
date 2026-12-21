@@ -133,6 +133,7 @@ std::string FDTDSolver::generateRunCommand()
 	auto meshData = readMeshLineInformation();
 	auto solver = dynamic_cast<EntitySolverOpenEMS*>(solverEntity);
 	portSections.clear();
+	portModeFields.clear();
 	portExtension = {};
 	for (auto port : waveguidePortList)
 	{
@@ -676,7 +677,12 @@ void FDTDSolver::addWaveguidePorts(std::stringstream& runCommand)
 			const auto& section = portSections.at(portNumber);
 			const auto fit = GeneralPort::makeFit(section, entityUnits->getScaleToSIDimension());
 			const double f = GeneralPort::modeFrequency(*port, *solverEntity);
-			GeneralPort::writePort(section, fit, f * entityUnits->getScaleToSIFrequency(), portNumber, tempDirPath, runCommand);
+			const double frequencyHz = f * entityUnits->getScaleToSIFrequency();
+			const auto modes = GeneralPort::solveModes(*port, fit, frequencyHz);
+			// Only the fundamental mode participates in the FDTD port and S-parameters.
+			GeneralPort::writePort(section, fit, modes.front(), frequencyHz, portNumber, tempDirPath, runCommand);
+			portModeFields.emplace(portNumber, GeneralPort::resultFields(solverEntity->getName() + "/Results/Port Modes",
+				port->getNameOnly(), f, entityUnits->getFrequencyUnit(), section, fit, modes));
 			continue;
 		}
 
@@ -2693,6 +2699,7 @@ void FDTDSolver::convertAndStoreResults(const std::string& logFileText)
 	determineStructureDimensions(structureCx, structureCy, structureCz, structureD);
 
 	resultFarfields.storeResults(excitationStringList, farfieldDumpList, farfieldDumpFrequencies, structureCx, structureCy, structureCz, structureD, entityUnits->getFrequencyUnit());
+	storePortModeResults();
 }
 
 void FDTDSolver::determineStructureDimensions(double& structureCx, double& structureCy, double& structureCz, double& structureD)

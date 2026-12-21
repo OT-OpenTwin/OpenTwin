@@ -65,7 +65,7 @@ public:
 	void handleAddWaveguidePort(void);
 	void handleAddGeneralPort();
 	void handleCalculatePortModes();
-	void calculatePortModes(ot::EntityInformation port, std::string solverName);
+	void calculatePortModes(std::string solverName);
 	void startWaveguidePortSelection(bool general);
 	void handleAddFieldDump(void);
 	void handleAddFarfieldDump(void);

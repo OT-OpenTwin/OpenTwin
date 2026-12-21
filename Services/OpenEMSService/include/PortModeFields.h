@@ -28,18 +28,32 @@ class EntityVisVtkVectorVolumeComplex;
 
 namespace GeneralPort
 {
+	std::string fieldPath(const std::string& parent, const std::string& port, size_t mode,
+		bool electric, double frequency, const std::string& unit);
 	void configureView(EntityVisVtkVectorVolumeComplex& view, const Section& section, bool electric);
 	CartesianFIT2D makeFit(const Section& section, double metresPerUnit);
 	// Physical transverse E or Q=(H_v,-H_u) on the paired FIT edges.
 	std::complex<double> edgeField(const CartesianFIT2D& fit, const PortModeSolver::Mode& mode, int edge, bool electric);
 	void writePowerWaves(std::ostream& command);
-	void writePort(const Section& section, const CartesianFIT2D& fit, double frequencyHz,
+	std::vector<PortModeSolver::Mode> solveModes(EntityBase& port, const CartesianFIT2D& fit, double frequencyHz);
+	void writePort(const Section& section, const CartesianFIT2D& fit, const PortModeSolver::Mode& mode, double frequencyHz,
 		int number, const std::string& directory, std::ostream& command);
 
 	struct FieldData
 	{
 		std::string magnitude, phase; // VTK XML rectilinear grid, phase in radians
 	};
+
+	struct ResultField
+	{
+		std::string path;
+		bool electric;
+		FieldData data;
+	};
+
+	std::vector<ResultField> resultFields(const std::string& parent, const std::string& port,
+		double frequency, const std::string& unit, const Section& section, const CartesianFIT2D& fit,
+		const std::vector<PortModeSolver::Mode>& modes);
 
 	// Interpolate the staggered field integrals to physical cell centres in XYZ order.
 	FieldData makeField(const Section& section, const CartesianFIT2D& fit,
