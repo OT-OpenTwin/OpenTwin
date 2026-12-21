@@ -249,7 +249,9 @@ void Application::calculatePortModes(std::string solverName)
 			{
 				const auto& mode = modes[i];
 				log << "Mode " << i + 1 << (mode.betaSquared > 0. ? " (1 W)" : " (evanescent, 1 var)")
-					<< "  beta = " << std::setprecision(9) << mode.beta << " 1/m, residual = " << mode.residual << "\n";
+					<< "  beta = " << std::setprecision(9) << mode.beta << " 1/m, residual = " << mode.residual;
+				if (mode.lineImpedance) log << ", Zpi = " << *mode.lineImpedance << " Ohm";
+				log << "\n";
 			}
 			ui->displayMessage(log.str());
 			ui->setProgress(static_cast<int>(100 * ++completed / ports.size()));

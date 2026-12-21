@@ -53,6 +53,39 @@ namespace
 		return result;
 	}
 
+	void calculateCurrents(const FIT& fit, PortModeSolver::Mode& mode, bool fundamental)
+	{
+		const auto& loops = fit.conductorLoops();
+		for (size_t row = 0; row < loops.rows(); ++row)
+		{
+			Complex current{};
+			for (size_t i = loops.offsets[row]; i < loops.offsets[row + 1]; ++i)
+				current += static_cast<double>(loops.sign[i]) * mode.q[loops.column[i]];
+			mode.conductorCurrents.push_back(current);
+		}
+		if (!fundamental || loops.rows() != 2 || mode.betaSquared <= 0.) return;
+
+		// Conservative quasi-TEM guards: small net current and small axial
+		// fractions of both field energies. These are not exact mode labels.
+		const auto outer = mode.conductorCurrents[0], inner = mode.conductorCurrents[1];
+		constexpr double maxImbalance = 0.05, maxAxialFraction = 0.05;
+		if (!(std::norm(inner) > 0.) ||
+			std::abs(inner + outer) > maxImbalance * (std::abs(inner) + std::abs(outer))) return;
+		const auto& d = fit.diagonals();
+		double et = 0., ht = 0., ew = 0., hw = 0.;
+		for (size_t i = 0; i < mode.e.size(); ++i)
+		{
+			et += d.epsilonT[i] * mode.e[i] * mode.e[i];
+			ht += d.muT[i] * std::norm(mode.q[i]);
+		}
+		for (size_t i = 0; i < mode.ew.size(); ++i) ew += d.epsilonW[i] * std::norm(mode.ew[i]);
+		for (size_t i = 0; i < mode.hw.size(); ++i) hw += d.muW[i] * std::norm(mode.hw[i]);
+		if (ew > maxAxialFraction * (et + ew) || hw > maxAxialFraction * (ht + hw)) return;
+
+		const double impedance = 2. * mode.power().real() / std::norm(inner);
+		if (std::isfinite(impedance) && impedance > 0.) mode.lineImpedance = impedance;
+	}
+
 	struct Pair
 	{
 		double value, residual;
@@ -211,6 +244,7 @@ std::vector<PortModeSolver::Mode> PortModeSolver::solve(const FIT& fit, double f
 		for (int i = 0; i < ew.size(); ++i)
 			mode.ew.push_back(Complex(0., scale * divergence[i]) / (mode.beta * ew[i]));
 		for (int i = 0; i < mw.size(); ++i) mode.hw.push_back(factor * ce[i] / mw[i]);
+		calculateCurrents(fit, mode, modes.empty());
 		modes.push_back(std::move(mode));
 	}
 	return modes;

@@ -27,6 +27,25 @@ namespace
 	using FIT = CartesianFIT2D;
 	using Fill = std::vector<CartesianMeshFill::ItemIndex>;
 
+	TEST(CartesianFIT2D, ConductorsFollowConstrainedEdges)
+	{
+		const std::vector<double> lines{ 0, 1, 2, 3, 4, 5, 6, 7 };
+		std::vector<char> mask(49, 1);
+		Fill cells(49, 1);
+		auto count = [&]() {
+			return FIT(lines, lines, mask, cells, { {}, {}, { true } }, 1.).conductorLoops().rows();
+		};
+		EXPECT_EQ(count(), 1u);
+		cells[2 + 7 * 3] = 2;
+		EXPECT_EQ(count(), 2u);
+		mask[5 + 7 * 3] = 0;
+		EXPECT_EQ(count(), 3u);
+		cells[6 + 7 * 3] = 0; // Connect the masked hole to the outer wall.
+		EXPECT_EQ(count(), 2u);
+		cells[1 + 7 * 3] = cells[7 * 3] = 2;
+		EXPECT_EQ(count(), 1u);
+	}
+
 	void checkComplex(const FIT& fit)
 	{
 		const auto& g = fit.gradient();

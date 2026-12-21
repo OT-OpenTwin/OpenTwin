@@ -174,5 +174,7 @@ void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, c
 		<< stop[0] << ", " << stop[1] << ", " << stop[2] << "], dtype=float), '" << "xyz"[w]
 		<< "', None, None, " << kc << ", excite=1, E_WG_file=str(profile)+'_E.h5', H_WG_file=str(profile)+'_H.h5')\n"
 		<< "ports[" << number << "].calibrate(" << frequencyHz << ", " << mode.beta.real() << ", "
-		<< impedance << ", '" << kind << "')\n";
+		<< impedance << ", '" << kind << "'";
+	if (mode.lineImpedance) command << ", line_impedance=" << *mode.lineImpedance;
+	command << ")\n";
 }

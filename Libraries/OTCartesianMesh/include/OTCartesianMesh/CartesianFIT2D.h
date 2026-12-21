@@ -74,6 +74,8 @@ public:
 	const Diagonals& diagonals() const { return m_diagonals; }
 	const Incidence& gradient() const { return m_gradient; }
 	const Incidence& curl() const { return m_curl; }
+	//! Signed dual-edge circulation for each connected PEC boundary, exterior first.
+	const Incidence& conductorLoops() const { return m_conductorLoops; }
 
 	// Same vacuum constants as FITTDService.
 	static constexpr double epsilon0 = 8.854187817E-12;
@@ -82,5 +84,5 @@ public:
 private:
 	Indices m_indices;
 	Diagonals m_diagonals;
-	Incidence m_gradient, m_curl;
+	Incidence m_gradient, m_curl, m_conductorLoops;
 };

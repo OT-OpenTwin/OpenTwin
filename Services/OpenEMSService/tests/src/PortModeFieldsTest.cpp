@@ -277,7 +277,9 @@ for port, index in [(ports[1],np.sqrt(eps_left)), (ports[2],1.5)]:
     assert port.kind == 'TEM'
     port.CalcPort(folder, freq, ref_plane_shift=-6.)
     np.testing.assert_allclose(port.beta_tilde,k0*index*np.sinc(freq*port.dt),rtol=1e-7)
-    np.testing.assert_allclose(port.Z_ref,376.730313/index,rtol=1e-6)
+    np.testing.assert_allclose(port.wave_impedance,376.730313/index,rtol=1e-6)
+    np.testing.assert_allclose(port.Z_ref,376.730313*np.log(3)/(2*np.pi*index),rtol=.12)
+    np.testing.assert_allclose(port.P_inc,abs(port.if_inc)**2*port.Z_ref/2)
 s11 = power_wave(ports[1],False)/power_wave(ports[1],True)
 s21 = power_wave(ports[2],False)/power_wave(ports[1],True)
 n = np.sqrt(eps_left)

@@ -20,6 +20,7 @@
 #pragma once
 
 #include <complex>
+#include <optional>
 #include <vector>
 
 class CartesianFIT2D;
@@ -38,6 +39,8 @@ public:
 		std::vector<double> e; // (E_u, E_v) along primal edges [V]
 		std::vector<std::complex<double>> q; // (H_v, -H_u) on the paired dual edges [A]
 		std::vector<std::complex<double>> ew, hw; // longitudinal E [V/m], H [A/m]
+		std::vector<std::complex<double>> conductorCurrents; // peak A, exterior first, positive along +w
+		std::optional<double> lineImpedance; // power-current impedance [Ohm] of a two-conductor line
 
 		std::complex<double> power() const
 		{

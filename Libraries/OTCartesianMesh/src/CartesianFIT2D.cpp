@@ -143,6 +143,40 @@ CartesianFIT2D::CartesianFIT2D(const std::vector<double>& u, const std::vector<d
 		}
 	}
 
+	// A constrained transverse edge joins equipotential PEC nodes. This
+	// includes the implicit wall of the port mask and field-free cells.
+	// Sum the dual loops of connected nodes. With Q=(H_v,-H_u), an
+	// outgoing primal edge contributes +Q and an incoming edge -Q.
+	m_conductorLoops.columns = d.length.size();
+	std::vector<char> visited(index.ew.size(), false);
+	std::vector<size_t> pending;
+	for (size_t seed = 0; seed < index.ew.size(); ++seed)
+	{
+		if (index.ew[seed] >= 0 || visited[seed]) continue;
+		visited[seed] = true;
+		pending.push_back(seed);
+		auto visit = [&](size_t neighbour, int edge, std::int8_t sign)
+		{
+			if (edge >= 0) add(m_conductorLoops, edge, sign);
+			else if (!visited[neighbour])
+			{
+				visited[neighbour] = true;
+				pending.push_back(neighbour);
+			}
+		};
+		while (!pending.empty())
+		{
+			const size_t p = pending.back();
+			pending.pop_back();
+			const size_t i = p % (nu + 1), j = p / (nu + 1);
+			if (i > 0) visit(p - 1, index.eu[p - j - 1], -1);
+			if (i < nu) visit(p + 1, index.eu[p - j], 1);
+			if (j > 0) visit(p - (nu + 1), index.ev[p - (nu + 1)], -1);
+			if (j < nv) visit(p + (nu + 1), index.ev[p], 1);
+		}
+		m_conductorLoops.offsets.push_back(m_conductorLoops.column.size());
+	}
+
 	// Positive circulation around each active cell, with constrained edges omitted.
 	m_curl.columns = d.length.size();
 	for (size_t j = 0; j < nv; ++j)

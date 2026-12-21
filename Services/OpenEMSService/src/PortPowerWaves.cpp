@@ -36,7 +36,8 @@ def power_wave(port, incident):
 class GeneralWaveguidePort(WaveguidePort):
     """One propagating FIT mode. a and b are peak-phasor power waves in sqrt(W)."""
 
-    def calibrate(self, f0, beta0, impedance, kind):
+    def calibrate(self, f0, beta0, impedance, kind, line_impedance=None):
+        self.line_impedance = line_impedance
         self.f0, self.beta0, self.z0, self.kind = f0, beta0, impedance, kind
         grid = self.CSX.GetGrid()
         self.unit_length = grid.GetDeltaUnit()
@@ -137,7 +138,10 @@ class GeneralWaveguidePort(WaveguidePort):
         scale = self.beta0*ratio/self.beta_tilde
         if self.kind == 'TM':
             scale = 1/scale
-        self.Z_ref = self.ZL = self.z0*scale
+        self.wave_impedance = self.z0*scale
+        # Use the same fixed mode profile as the excitation for quasi-TEM lines.
+        self.Z_ref = self.ZL = (self.wave_impedance if self.line_impedance is None
+                                else np.full_like(freq, self.line_impedance))
         e = self.uf_tot/(self.e1*np.sqrt(scale))
         h = self.if_tot*np.sqrt(scale)/self.h1
         # ReadUIData uses the individual E/H time stamps. NODE_INTERPOLATE

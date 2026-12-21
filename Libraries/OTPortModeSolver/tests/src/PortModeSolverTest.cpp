@@ -82,6 +82,8 @@ TEST(PortModeSolver, WR90AboveAndBelowCutoff)
 	}
 	// The TE10 voltage is parallel to V and sinusoidal in U.
 	const auto& first = modes.front();
+	EXPECT_EQ(first.conductorCurrents.size(), 1u);
+	EXPECT_FALSE(first.lineImpedance);
 	const double peak = first.e[fit.indices().ev[nx / 2]];
 	ASSERT_GT(peak, 0.);
 	for (int edge : fit.indices().eu)
@@ -103,9 +105,9 @@ TEST(PortModeSolver, SquareGuideRetainsBothPolarizations)
 	EXPECT_NEAR(overlap, 0., 1.e-7);
 }
 
-static double coaxImpedanceError(int n)
+static double coaxImpedanceError(int n, double outer = 0.003, double er = 2.25)
 {
-	const double inner = 0.001, outer = 0.003, er = 2.25, f = 2.e9;
+	const double inner = 0.001, f = 2.e9;
 	const auto grid = lines(n, 2. * outer, -outer);
 	std::vector<char> mask(n * n, 1);
 	Fill cells(n * n, 1);
@@ -127,11 +129,16 @@ static double coaxImpedanceError(int n)
 		const int edge = fit.indices().eu[i + n * (n / 2)];
 		if (edge >= 0) voltage += mode.e[edge];
 	}
-	const double impedance = squared(voltage) / (2. * mode.power().real());
+	EXPECT_EQ(mode.conductorCurrents.size(), 2u);
+	if (mode.conductorCurrents.size() == 2)
+		EXPECT_LT(std::abs(mode.conductorCurrents[0] + mode.conductorCurrents[1]), 1.e-8);
+	EXPECT_TRUE(mode.lineImpedance.has_value());
+	const double impedance = mode.lineImpedance.value_or(0.);
+	EXPECT_NEAR(impedance, squared(voltage) / (2. * mode.power().real()), 1.e-6 * impedance);
 	const double analytical = std::sqrt(FIT::mu0 / (er * FIT::epsilon0)) * std::log(outer / inner) / (2. * pi);
 	std::cout << n << "x" << n << " TEM beta = " << mode.beta.real() << ", analytical = " << beta << ", residual = " << mode.residual
 		<< ", Z = " << impedance << ", analytical Z = " << analytical << std::endl;
-	EXPECT_NEAR(impedance, analytical, 0.05 * analytical);
+	EXPECT_NEAR(impedance, analytical, 0.03 * analytical);
 	double maxE = 0., maxH = 0.;
 	for (auto value : mode.ew) maxE = std::max(maxE, std::abs(value));
 	for (auto value : mode.hw) maxH = std::max(maxH, std::abs(value));
@@ -142,10 +149,97 @@ static double coaxImpedanceError(int n)
 
 TEST(PortModeSolver, DielectricCoaxTEM)
 {
+	coaxImpedanceError(144, 0.0023, 1.);
+	coaxImpedanceError(144, 0.0035, 1.);
+	coaxImpedanceError(144, 0.0033, 2.04);
 	const double coarse = coaxImpedanceError(72);
 	const double fine = coaxImpedanceError(144);
 	EXPECT_LT(fine, coarse);
 	EXPECT_LT(fine, 0.02);
+}
+
+// Dimensions in mm. The lower PEC wall is the ground plane. Grade the
+// mesh away from the strip edges without moving the material interfaces.
+static double microstrip(double width, double er, int refinement, double clearance, double frequency = 3.e9)
+{
+	const double thickness = 0.035;
+	auto graded = [refinement](double span) {
+		std::vector<double> points{ 0. };
+		const double first = refinement == 1 ? 0.028 : 0.035 / refinement;
+		for (double step = first; points.back() + 1.5 * step < span; step *= 1. + 0.25 / refinement)
+			points.push_back(points.back() + step);
+		points.push_back(span);
+		return points;
+	};
+	const auto side = graded(clearance), half = graded(width / 2.), substrate = graded(1.);
+	std::vector<double> x, y;
+	for (auto i = side.rbegin(); i != side.rend(); ++i) x.push_back(-width / 2. - *i);
+	for (size_t i = 1; i < half.size(); ++i) x.push_back(-width / 2. + half[i]);
+	for (size_t i = x.size() - 1; i > 0; --i) x.push_back(-x[i - 1]);
+	for (auto i = substrate.rbegin(); i != substrate.rend(); ++i) y.push_back(1. - *i);
+	for (int i = 1; i < refinement; ++i) y.push_back(1. + thickness * i / refinement);
+	for (double v : side) y.push_back(1. + thickness + v);
+	const size_t nx = x.size() - 1, ny = y.size() - 1;
+	Fill cells(nx * ny, 1);
+	for (size_t j = 0; j < ny; ++j)
+		for (size_t i = 0; i < nx; ++i)
+		{
+			if (y[j] < 1.) cells[i + nx * j] = 2;
+			else if (y[j] < 1. + thickness && x[i] >= -width / 2. && x[i + 1] <= width / 2.)
+				cells[i + nx * j] = 3;
+		}
+	const FIT fit(x, y, std::vector<char>(cells.size(), 1), cells, { {}, {}, { false, er }, { true } }, 0.001);
+	const auto mode = PortModeSolver::solve(fit, frequency, 1).front();
+	EXPECT_EQ(mode.conductorCurrents.size(), 2u);
+	EXPECT_TRUE(mode.lineImpedance.has_value());
+	const double z = mode.lineImpedance.value_or(0.);
+	std::cout << "Microstrip f=" << frequency << " w=" << width << " er=" << er << " clearance=" << clearance
+		<< " grid=" << nx << "x" << ny << " Zpi=" << z << std::endl;
+	return z;
+}
+
+TEST(PortModeSolver, MicrostripQuasiTEM)
+{
+	// Hammerstad & Jensen (1980), quasi-static with finite thickness
+	// correction, h = 1 mm, t = 35 um, unbounded air above the substrate.
+	struct Case { double width, er, reference; };
+	for (const Case c : { Case{ 0.5, 4.4, 92.6248 }, { 1., 4.4, 69.6357 }, { 2., 4.4, 48.0741 },
+		{ 4., 4.4, 30.3530 }, { 3., 2.2, 50.3456 }, { 1., 9.8, 48.4564 } })
+	{
+		EXPECT_NEAR(microstrip(c.width, c.er, 1, 20., 1.e9), c.reference, 0.02 * c.reference);
+		EXPECT_NEAR(microstrip(c.width, c.er, 2, 20.), c.reference, 0.02 * c.reference);
+	}
+	const double fine = microstrip(2., 4.4, 3, 20.);
+	EXPECT_NEAR(microstrip(2., 4.4, 1, 20.), fine, 0.02 * fine);
+	EXPECT_NEAR(microstrip(2., 4.4, 3, 10.), fine, 0.01 * fine);
+}
+
+TEST(PortModeSolver, LineImpedanceRequiresTwoConductorsAndFundamentalMode)
+{
+	const auto grid = lines(20, 0.006);
+	Fill cells(400, 1);
+	for (int j = 0; j < 20; ++j)
+		for (int i = 0; i < 20; ++i)
+			if (i >= 7 && i < 13 && j >= 7 && j < 13) cells[i + 20 * j] = 2;
+			else if (j < 10) cells[i + 20 * j] = 3;
+	auto solve = [&](double frequency) {
+		const FIT fit(grid, grid, std::vector<char>(400, 1), cells, { {}, {}, { true }, { false, 2.25 } }, 1.);
+		return PortModeSolver::solve(fit, frequency, 2);
+	};
+	const auto quasiTEM = solve(2.e9);
+	EXPECT_TRUE(quasiTEM.front().lineImpedance);
+	for (auto& cell : cells) if (cell == 3) cell = 1;
+	const auto high = solve(40.e9);
+	ASSERT_EQ(high.size(), 2u);
+	EXPECT_GT(high[1].betaSquared, 0.);
+	EXPECT_TRUE(high[0].lineImpedance);
+	EXPECT_FALSE(high[1].lineImpedance);
+	cells[3 + 20 * 10] = 2;
+	for (const auto& mode : solve(2.e9))
+	{
+		EXPECT_EQ(mode.conductorCurrents.size(), 3u);
+		EXPECT_FALSE(mode.lineImpedance);
+	}
 }
 
 TEST(PortModeSolver, PartiallyFilledGuideSatisfiesBothTransverseMaxwellEquations)
