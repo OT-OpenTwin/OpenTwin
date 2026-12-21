@@ -62,7 +62,7 @@ import numpy as np
 from openEMS import openEMS
 from CSXCAD import ContinuousStructure
 limit = 120000
-fdtd = openEMS(NrTS=limit, EndCriteria=1e-6, OverSampling=100)
+fdtd = openEMS(NrTS=limit, EndCriteria=1e-7, OverSampling=100)
 assert not configure_excitation(fdtd, {1:object(),2:SimpleNamespace(kc=0)}, 'Automatic', 0., 12e9)
 mode = SimpleNamespace(kc=3., beta0=4., f0=11e9)
 assert np.isclose(configure_excitation(fdtd, {1:mode}, 'Automatic', 6.7e9, 12e9)*1e9, 45.)
@@ -107,13 +107,14 @@ assert abs(s21[0]-.09384)<.01 and np.max(abs(s21[1:]))<.01
 	try
 	{
 		process.execute(qEnvironmentVariable("OPENTWIN_DEV_ROOT").toStdString() + "/Deployment/openEMSSolver",
-			directory.path().toStdString(), script, 1.e-6);
+			directory.path().toStdString(), script, 1.e-7);
 	}
 	catch (const std::exception& error)
 	{
 		FAIL() << error.what() << "\n" << output;
 	}
 	EXPECT_NE(output.find("WARNING: Fmin"), std::string::npos);
+	EXPECT_NE(output.find("Energy estimate excludes Cartesian PML cells."), std::string::npos);
 	EXPECT_NE(output.find("WARNING: The remaining"), std::string::npos);
 	EXPECT_NE(output.find("Energy stop criterion reached after excitation."), std::string::npos) << output;
 	EXPECT_EQ(output.find("OT_KAISER"), std::string::npos);

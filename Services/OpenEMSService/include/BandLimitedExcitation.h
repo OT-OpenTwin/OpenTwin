@@ -81,6 +81,9 @@ def configure_excitation(fdtd, ports, choice, low, high):
     return duration
 
 def run_excitation(fdtd, path, index, duration, max_steps, **kwargs):
+    # OpenTwin's openEMS build excludes the absorbing layers from both the
+    # native Gaussian stop criterion and the energy reported to our monitor.
+    kwargs['exclude_pml_energy'] = True
     if not duration:
         fdtd.Run(path, cleanup=False, **kwargs)
         return
