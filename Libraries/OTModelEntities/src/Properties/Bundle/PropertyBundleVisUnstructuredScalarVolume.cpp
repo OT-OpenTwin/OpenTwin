@@ -37,7 +37,7 @@ void PropertyBundleVisUnstructuredScalarVolume:: setProperties(EntityBase * _thi
 	EntityPropertiesBoolean::createProperty(m_groupNameGeneral, m_properties.GetNameShow2DMesh(), false, m_defaultCategory, _thisObject->getProperties());
 	EntityPropertiesColor::createProperty(m_groupNameGeneral, m_properties.GetName2DMeshColor(), { 255, 255, 255 }, m_defaultCategory, _thisObject->getProperties());
 
-	EntityPropertiesBoolean::createProperty(m_groupNameContour, m_properties.GetNameShow2DIsolines(), true, m_defaultCategory, _thisObject->getProperties());
+	EntityPropertiesBoolean::createProperty(m_groupNameContour, m_properties.GetNameShow2DIsolines(), false, m_defaultCategory, _thisObject->getProperties());
 	EntityPropertiesColor::createProperty(m_groupNameContour, m_properties.GetName2DIsolineColor(), { 0, 0, 0 }, m_defaultCategory, _thisObject->getProperties());
 
 	EntityPropertiesDouble::createProperty(m_groupNamePoints, m_properties.GetNamePointScale(), 1., m_defaultCategory, _thisObject->getProperties());
