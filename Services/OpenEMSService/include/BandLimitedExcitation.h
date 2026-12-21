@@ -76,7 +76,10 @@ def configure_excitation(fdtd, ports, choice, low, high):
     sinc = f'if(abs({arg})<1e-7,1,sin({arg})/{arg})'
     carrier = f'cos({2*np.pi*center}*(t-{duration/2}))'
     expr = f'if(t<{duration},{sinc}*{carrier}*{window}/{np.i0(6.5)},0)'
-    fdtd.SetCustomExcite(expr, center, high+width)
+    # openEMS 0.37.0 derives the field sampling interval from f0 even for
+    # custom signals. The carrier is already defined by the expression.
+    upper_edge = high + width
+    fdtd.SetCustomExcite(expr, upper_edge, upper_edge)
     fdtd.SetEndCriteria(0)
     return duration
 

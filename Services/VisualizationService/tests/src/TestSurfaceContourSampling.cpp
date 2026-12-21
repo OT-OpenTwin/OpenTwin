@@ -51,6 +51,7 @@
 #include <vtkTransformFilter.h>
 #include <vtkTrivialProducer.h>
 #include <vtkTriangle.h>
+#include <vtkTriangleFilter.h>
 
 class SurfaceContourSamplingTest : public testing::TestWithParam<double>
 {
@@ -206,6 +207,89 @@ TEST(SurfaceContourMeshBoundaryTest, UsesAdjacentCellCentresOnlyAtCoveredMeshBou
 	mesh.getMeshLinesZ() = {0.0, 2.0, 4.0, 6.0, 8.0};
 	const auto mismatched = sampleSurfaceContour(*surface, field->GetOutputPort(), *grid, &mesh);
 	EXPECT_EQ(mismatched->GetNumberOfPolys(), 0);
+}
+
+class PortContourTest : public testing::TestWithParam<int> {};
+
+INSTANTIATE_TEST_SUITE_P(ExtraBoundaryCells, PortContourTest, testing::Values(0, 1, 2, 3, 6));
+
+TEST_P(PortContourTest, PortFacesAndWallsUseOnlyInteriorVectors)
+{
+	vtkNew<vtkDoubleArray> axis;
+	for (double v : {0.5, 1.5, 2.5, 3.5}) axis->InsertNextValue(v);
+	const bool fullWidth = (GetParam() & 4) != 0;
+	vtkNew<vtkDoubleArray> x;
+	x->DeepCopy(axis);
+	if (fullWidth) x->InsertNextValue(4.5);
+	vtkNew<vtkDoubleArray> y;
+	if (GetParam() & 1) y->InsertNextValue(-0.5);
+	for (double v : {0.5, 1.5, 2.5, 3.5}) y->InsertNextValue(v);
+	if (GetParam() & 2) y->InsertNextValue(4.5);
+	vtkNew<vtkRectilinearGrid> grid;
+	grid->SetDimensions(static_cast<int>(x->GetNumberOfTuples()), static_cast<int>(y->GetNumberOfTuples()), 4);
+	grid->SetXCoordinates(x);
+	grid->SetYCoordinates(y);
+	grid->SetZCoordinates(axis);
+	for (const char* name : {"SurfaceReal", "SurfaceImaginary"})
+	{
+		vtkNew<vtkDoubleArray> vectors;
+		vectors->SetName(name);
+		vectors->SetNumberOfComponents(3);
+		for (vtkIdType i = 0; i < grid->GetNumberOfPoints(); ++i)
+		{
+			double p[3];
+			grid->GetPoint(i, p);
+			const bool interior = (fullWidth ? p[0] < 4. : p[0] > 1. && p[0] < 3.) && p[1] > 0. && p[1] < 4.;
+			vectors->InsertNextTuple3(interior ? 2. : 0., 0., interior ? -3. : 0.);
+		}
+		grid->GetPointData()->AddArray(vectors);
+	}
+	vtkNew<vtkTrivialProducer> field;
+	field->SetOutput(grid);
+	vtkNew<vtkCubeSource> cube;
+	const double bounds[] = {fullWidth ? 0. : 1., fullWidth ? 4. : 3., 0., 4., 0., 4.};
+	cube->SetBounds(bounds[0], bounds[1], 0., 4., 0., 4.);
+	vtkNew<vtkTriangleFilter> triangles;
+	triangles->SetInputConnection(cube->GetOutputPort());
+	triangles->Update();
+	EntityMeshCartesianData mesh;
+	mesh.getMeshLinesX() = {0., 1., 2., 3., 4.};
+	mesh.getMeshLinesY() = mesh.getMeshLinesX();
+	mesh.getMeshLinesZ() = mesh.getMeshLinesX();
+	auto samples = sampleSurfaceContour(*triangles->GetOutput(), field->GetOutputPort(), *grid, &mesh,
+		SurfaceContourSampling::InsideBodyPointVectors);
+	ASSERT_GT(samples->GetNumberOfPolys(), 0);
+	EXPECT_DOUBLE_EQ(samples->GetBounds()[2], 0.);
+	EXPECT_DOUBLE_EQ(samples->GetBounds()[3], 4.);
+	// Side walls alone also reach both endpoints. Check the actual cap areas.
+	for (int side = 0; side < 6; ++side)
+	{
+		const int dim = side / 2;
+		const double plane = bounds[side];
+		double area = 0.;
+		for (vtkIdType i = 0; i < samples->GetNumberOfCells(); ++i)
+		{
+			auto* face = samples->GetCell(i);
+			ASSERT_EQ(face->GetNumberOfPoints(), 3);
+			double a[3], b[3], c[3];
+			face->GetPoints()->GetPoint(0, a);
+			face->GetPoints()->GetPoint(1, b);
+			face->GetPoints()->GetPoint(2, c);
+			if (a[dim] == plane && b[dim] == plane && c[dim] == plane)
+				area += vtkTriangle::TriangleArea(a, b, c);
+		}
+		EXPECT_NEAR(area, (fullWidth || dim == 0) ? 16. : 8., 1.e-8) << side;
+	}
+	for (const char* name : {"SurfaceReal", "SurfaceImaginary"})
+	{
+		auto* data = samples->GetPointData()->GetArray(name);
+		ASSERT_NE(data, nullptr);
+		for (vtkIdType i = 0; i < samples->GetNumberOfPoints(); ++i)
+		{
+			EXPECT_NEAR(data->GetComponent(i, 0), 2., 1.e-10);
+			EXPECT_NEAR(data->GetComponent(i, 2), -3., 1.e-10);
+		}
+	}
 }
 
 TEST(SurfaceContourSamplingTest, SamplesPreparedCellArraysTogetherInModelCoordinates)

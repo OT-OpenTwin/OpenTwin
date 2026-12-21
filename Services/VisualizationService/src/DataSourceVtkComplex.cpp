@@ -302,7 +302,7 @@ vtkSmartPointer<vtkPolyData> DataSourceVtkComplex::getSurfaceContour(ot::Applica
 	auto samples = m_surfaceContour.getSamples(application, visEntity, *vtkGridAbs, [this]()
 	{
 		return prepareComplexSurfaceField(*vtkGridAbs, *vtkGridArg, scaleFactor, hasCellVector);
-	});
+	}, SurfaceContourSampling::InsideBodyPointVectors);
 	auto result = vtkSmartPointer<vtkPolyData>::New();
 	result->ShallowCopy(samples);
 	if (result->GetNumberOfPoints() == 0)

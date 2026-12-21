@@ -39,6 +39,7 @@ namespace ot { class ApplicationBase; class EntityInformation; }
 enum class SurfaceContourSampling
 {
 	Interpolated,
+	InsideBodyPointVectors,
 	InsideBodyPointScalars,
 	InsideBodyCellScalars
 };

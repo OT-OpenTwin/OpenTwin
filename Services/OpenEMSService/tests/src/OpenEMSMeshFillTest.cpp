@@ -120,8 +120,6 @@ TEST(GeneralPort, CoaxBendMaterialTransition)
 	auto bend = [](size_t layer, GeneralPort::Cells& cells) {
 		cells = { 1, layer >= 11 ? 2u : 1u };
 	};
-	EXPECT_EQ(GeneralPort::requiredExtension(true, z.size()-1, { 1, 1 }, { 1, 1 }, materials, bend), 5u);
-	EXPECT_EQ(GeneralPort::requiredExtension(true, z.size()-1, { 1, 0 }, { 1, 1 }, materials, bend), 0u);
 	try
 	{
 		GeneralPort::validateHomogeneity("Port 1", input, z, 10, 15, { 1, 1 }, { 1, 1 }, materials, bend);
@@ -135,13 +133,10 @@ TEST(GeneralPort, CoaxBendMaterialTransition)
 	}
 	EXPECT_NO_THROW(GeneralPort::validateHomogeneity("Port 1", input, z, 10, 15, { 1, 0 }, { 1, 1 }, materials, bend));
 	auto uniform = [](size_t, GeneralPort::Cells& cells) { cells = { 3, 1 }; };
-	EXPECT_EQ(GeneralPort::requiredExtension(false, x.size()-1, { 1, 1 }, { 1, 1 }, materials, uniform), 0u);
-	EXPECT_EQ(GeneralPort::requiredExtension(false, 4, { 1, 1 }, { 1, 1 }, materials, uniform), 12u);
 	EXPECT_NO_THROW(GeneralPort::validateHomogeneity("Port 1", input, z, 10, 15, { 1, 1 }, { 1, 1 }, materials, uniform));
 	EXPECT_NO_THROW(GeneralPort::validateHomogeneity("Port 2", output, x, 6, 1, { 1, 1 }, { 1, 1 }, materials, uniform));
 	// The negative-direction H sample uses cell zero beyond measurement line one.
 	auto metal = [](size_t layer, GeneralPort::Cells& cells) { cells = { layer == 0 ? 0u : 1u, 1 }; };
-	EXPECT_EQ(GeneralPort::requiredExtension(false, x.size()-1, { 1, 1 }, { 1, 1 }, materials, metal), 1u);
 	EXPECT_THROW(GeneralPort::validateHomogeneity("Port 2", output, x, 6, 1, { 1, 1 }, { 1, 1 }, materials, metal), std::runtime_error);
 }
 

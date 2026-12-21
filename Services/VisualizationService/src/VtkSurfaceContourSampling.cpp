@@ -57,6 +57,7 @@
 #include <vtkSelectEnclosedPoints.h>
 #include <vtkStaticCellLocator.h>
 #include <vtkGenericCell.h>
+#include <vtkIdList.h>
 #include <vtkUnsignedCharArray.h>
 #include <vtkTriangleFilter.h>
 #include <vtkTrivialProducer.h>
@@ -258,8 +259,20 @@ bool extendToMeshBoundary(const std::vector<double>& lines, vtkDataArray& coordi
 
 	// Verify that the dump coordinates are cell centres of this simulation mesh.
 	// An older result can still exist after the solver's mesh has been changed.
+	// Legacy dumps can contain one extra dual cell at either end when
+	// openEMS rounds a monitor box outwards. Only accept that cell when
+	// the adjacent original boundary centre is present as well.
+	vtkIdType begin = 0, end = coordinates.GetNumberOfTuples();
+	const auto matches = [&](vtkIdType index, double expected) {
+		return std::abs(coordinates.GetComponent(index, 0) * scale - expected) <= tolerance;
+	};
+	const double first = std::midpoint(lines.front(), lines[1]);
+	const double last = std::midpoint(lines[lines.size() - 2], lines.back());
+	if (end >= 2 && matches(0, lines.front() - (first - lines.front())) && matches(1, first)) ++begin;
+	if (end - begin >= 2 && matches(end - 1, lines.back() + (lines.back() - last)) && matches(end - 2, last)) --end;
+
 	size_t cell = 0;
-	for (vtkIdType i = 0; i < coordinates.GetNumberOfTuples(); ++i)
+	for (vtkIdType i = begin; i < end; ++i)
 	{
 		const double coordinate = coordinates.GetComponent(i, 0) * scale;
 		while (cell + 1 < lines.size() && std::midpoint(lines[cell], lines[cell + 1]) < coordinate - tolerance)
@@ -273,11 +286,11 @@ bool extendToMeshBoundary(const std::vector<double>& lines, vtkDataArray& coordi
 	}
 
 	// A cropped or subsampled dump may omit the outermost cell.
-	if (std::abs(bounds[0] - std::midpoint(lines[0], lines[1])) <= tolerance)
+	if (begin != 0 || std::abs(bounds[0] - first) <= tolerance)
 	{
 		bounds[0] = lines.front();
 	}
-	if (std::abs(bounds[1] - std::midpoint(lines[lines.size() - 2], lines.back())) <= tolerance)
+	if (end != coordinates.GetNumberOfTuples() || std::abs(bounds[1] - last) <= tolerance)
 	{
 		bounds[1] = lines.back();
 	}
@@ -339,8 +352,9 @@ ScalarStencil getScalarStencil(const std::vector<double>& axis, double coordinat
 vtkSmartPointer<vtkPolyData> sampleInsideBody(vtkPolyData& displaySurface, vtkPoints& queryPoints,
 	vtkPolyData& body, vtkRectilinearGrid& grid, vtkDataSet& field, const double modelBounds[6], bool cellData)
 {
-	auto* data = cellData ? field.GetCellData()->GetScalars() : field.GetPointData()->GetScalars();
-	if (data == nullptr)
+	vtkDataSetAttributes* data = field.GetPointData();
+	if (cellData) data = field.GetCellData();
+	if (data->GetNumberOfArrays() == 0)
 	{
 		return vtkSmartPointer<vtkPolyData>::New();
 	}
@@ -405,8 +419,12 @@ vtkSmartPointer<vtkPolyData> sampleInsideBody(vtkPolyData& displaySurface, vtkPo
 		return valid;
 	};
 
-	vtkNew<vtkDoubleArray> values;
-	values->SetName(data->GetName());
+	auto result = vtkSmartPointer<vtkPolyData>::New();
+	result->CopyStructure(&displaySurface);
+	auto* values = result->GetPointData();
+	values->InterpolateAllocate(data, queryPoints.GetNumberOfPoints());
+	vtkNew<vtkIdList> ids;
+	double weights[8];
 	vtkNew<vtkUnsignedCharArray> mask;
 	mask->SetName("vtkValidPointMask");
 	for (vtkIdType i = 0; i < queryPoints.GetNumberOfPoints(); ++i)
@@ -416,7 +434,7 @@ vtkSmartPointer<vtkPolyData> sampleInsideBody(vtkPolyData& displaySurface, vtkPo
 		const ScalarStencil x = getScalarStencil(axes[0], point[0]);
 		const ScalarStencil y = getScalarStencil(axes[1], point[1]);
 		const ScalarStencil z = getScalarStencil(axes[2], point[2]);
-		double sum = 0.0;
+		ids->Reset();
 		double weightSum = 0.0;
 		for (int corner = 0; corner < 8; ++corner)
 		{
@@ -431,18 +449,24 @@ vtkSmartPointer<vtkPolyData> sampleInsideBody(vtkPolyData& displaySurface, vtkPo
 			const vtkIdType id = position[0] + width * (position[1] + height * position[2]);
 			if (isInside(id, position))
 			{
-				sum += weight * data->GetComponent(id, 0);
+				weights[ids->InsertNextId(id)] = weight;
 				weightSum += weight;
 			}
 		}
-		values->InsertNextValue(weightSum > 0.0 ? sum / weightSum : 0.0);
+		if (weightSum > 0.0)
+		{
+			for (vtkIdType j = 0; j < ids->GetNumberOfIds(); ++j) weights[j] /= weightSum;
+			values->InterpolatePoint(data, i, ids, weights);
+		}
+		else
+		{
+			// Keep the tuple count aligned until invalid points are removed.
+			values->NullPoint(i);
+		}
 		mask->InsertNextValue(weightSum > 0.0 ? 1 : 0);
 	}
 
 	inside->Complete();
-	auto result = vtkSmartPointer<vtkPolyData>::New();
-	result->CopyStructure(&displaySurface);
-	result->GetPointData()->SetScalars(values);
 	result->GetPointData()->AddArray(mask);
 	return result;
 }
@@ -566,6 +590,13 @@ vtkSmartPointer<vtkPolyData> SurfaceContourCache::getSamples(ot::ApplicationBase
 		ot::ModelServiceAPI::getEntityInformation(m_facetIDs, facetInfo);
 	}
 	auto facetVersions = getVersions(facetInfo);
+	const auto meshInfo = getSolverMeshInfo(visEntity);
+	// At an openEMS solid boundary the external stencil can contain PEC
+	// zeros. Use the same one-sided stencil for all complex field arrays.
+	if (sampling == SurfaceContourSampling::InsideBodyPointVectors && meshInfo.getEntityID() == ot::invalidUID)
+	{
+		sampling = SurfaceContourSampling::Interpolated;
+	}
 	const bool perBody = sampling != SurfaceContourSampling::Interpolated;
 	if (m_facetVersions != facetVersions)
 	{
@@ -588,7 +619,6 @@ vtkSmartPointer<vtkPolyData> SurfaceContourCache::getSamples(ot::ApplicationBase
 		return vtkSmartPointer<vtkPolyData>::New();
 	}
 
-	const auto meshInfo = getSolverMeshInfo(visEntity);
 	const auto meshVersion = std::make_pair(meshInfo.getEntityID(), meshInfo.getEntityVersion());
 	if (m_samples != nullptr && m_meshVersion == meshVersion)
 	{

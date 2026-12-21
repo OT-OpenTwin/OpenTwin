@@ -83,7 +83,7 @@ vtkSmartPointer<vtkPolyData> DataSourceVtkTime::getSurfaceContour(ot::Applicatio
 	return m_surfaceContour.getSamples(application, visEntity, *vtkGrid, [this]()
 	{
 		return prepareSurfaceContourField(*vtkGrid, scaleFactor, hasCellVector);
-	});
+	}, SurfaceContourSampling::InsideBodyPointVectors);
 }
 
 void DataSourceVtkTime::ensureDataLoaded(double time)

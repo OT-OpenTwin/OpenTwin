@@ -120,21 +120,14 @@ namespace
 	}
 }
 
-size_t GeneralPort::requiredExtension(bool positive, size_t depth, const std::vector<char>& mask, const Cells& reference,
-	const std::vector<OpenEMSMeshFill::Material>& materials, const ReadLayer& readLayer)
-{
-	return requiredCells - matchingCells(positive, positive ? 0 : depth - 1, std::min(depth, requiredCells),
-		mask, reference, materials, readLayer);
-}
-
 void GeneralPort::positionPort(Section& section, const std::vector<double>& extendedLines)
 {
-	if (extendedLines.size() <= requiredCells) throw std::runtime_error("Insufficient grid depth for waveguide port.");
+	if (extendedLines.size() <= extensionCells + 1) throw std::runtime_error("Insufficient grid depth for waveguide port.");
 	auto position = [&](size_t offset) {
 		return extendedLines[section.plane.positive ? offset : extendedLines.size() - 1 - offset];
 	};
 	section.excitationPosition = position(excitationOffset);
-	section.measurementPosition = position(excitationOffset + probeDistance);
+	section.measurementPosition = position(extensionCells);
 }
 
 void GeneralPort::validateHomogeneity(const std::string& port, const Plane& plane, const std::vector<double>& lines,

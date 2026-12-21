@@ -19,6 +19,7 @@
 
 #include "FDTDSolver.h"
 #include "BandLimitedExcitation.h"
+#include "FieldDumpArguments.h"
 #include "OpenEMSMeshFill.h"
 #include "GeneralPort.h"
 #include "PortModeFields.h"
@@ -137,7 +138,8 @@ std::string FDTDSolver::generateRunCommand()
 	{
 		if (port->getClassName() != EntityGeneralWaveguidePort::className()) continue;
 		auto section = extractPortSection(*solverEntity, *meshEntity, *port, true);
-		portExtension.request(section.plane.normal, section.plane.positive, section.extension);
+		if (section.excitationPosition)
+			portExtension.request(section.plane.normal, section.plane.positive, GeneralPort::extensionCells);
 		portSections.emplace(std::stoi(port->getNameOnly()), std::move(section));
 	}
 	addMesh(runCommand);
@@ -189,10 +191,7 @@ void FDTDSolver::addFieldDumps(std::stringstream& runCommand)
 
 			runCommand << "dump" << count << " = CSX.AddDump('" << fieldDumpName << "', dump_type=" << dumpType << ", dump_mode=" << dumpMode << ", file_type=0";
 
-			if (!frequencyString.empty())
-			{
-				runCommand << ", frequency=[" << frequencyString << "]";
-			}
+			runCommand << fieldDumpFrequencyArguments(frequencyString);
 
 			if (!subSamplingString.empty())
 			{
@@ -590,14 +589,9 @@ std::string FDTDSolver::getFieldDumpName(EntityFieldDump* fieldDump)
 
 std::string FDTDSolver::getStartStopString(EntityFieldDump* fieldDump, int dumpMode)
 {
-	int upperOffset = dumpMode == 2 ? 1 : 0;
-
-	double xMin = xLines[0];
-	double xMax = xLines[xLines.size() - 1 - upperOffset];
-	double yMin = yLines[0];
-	double yMax = yLines[yLines.size() - 1 - upperOffset];
-	double zMin = zLines[0];
-	double zMax = zLines[zLines.size() - 1 - upperOffset];
+	double xMin = xLines.front(), xMax = xLines.back();
+	double yMin = yLines.front(), yMax = yLines.back();
+	double zMin = zLines.front(), zMax = zLines.back();
 
 	EntityPropertiesBoolean* subrangeProperty = dynamic_cast<EntityPropertiesBoolean*>(fieldDump->getProperties().getProperty("Subrange"));
 	
@@ -628,8 +622,15 @@ std::string FDTDSolver::getStartStopString(EntityFieldDump* fieldDump, int dumpM
 		}
 	}
 
+	if (dumpMode == 2)
+	{
+		limitFieldDumpToCellCentres(xLines, xMin, xMax);
+		limitFieldDumpToCellCentres(yLines, yMin, yMax);
+		limitFieldDumpToCellCentres(zLines, zMin, zMax);
+	}
+
 	std::stringstream result;
-	result << std::defaultfloat << std::setprecision(6);
+	result << std::defaultfloat << std::setprecision(12);
 	result << "start = [" << xMin << ", " << yMin << ", " << zMin << "]\n";
 	result << "stop  = [" << xMax << ", " << yMax << ", " << zMax << "]\n";
 
@@ -1619,10 +1620,7 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 		fill.createPlaneFill(index, mask.getUBegin(), mask.getUEnd(), mask.getVBegin(), mask.getVEnd(), result);
 	};
 	readLayer(mask.getPlaneIndex(), cells);
-	size_t extra = 0;
-	if (forFDTD && useBoundary)
-		extra = GeneralPort::requiredExtension(plane.positive, w.size() - 1, mask.getMask(), cells, materials, readLayer);
-	else if (forFDTD)
+	if (forFDTD && !useBoundary)
 	{
 		const size_t measurement = std::lower_bound(w.begin(), w.end(), to) - w.begin();
 		GeneralPort::validateHomogeneity(port.getName(), plane, w, line, measurement, mask.getMask(), cells, materials, readLayer);
@@ -1632,7 +1630,7 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 	std::vector<double> localU(u.begin() + mask.getUBegin(), u.begin() + mask.getUEnd() + 1);
 	std::vector<double> localV(v.begin() + mask.getVBegin(), v.begin() + mask.getVEnd() + 1);
 	return { plane, std::move(mask), std::move(localU), std::move(localV), std::move(cells), std::move(materials), to,
-		extra, useBoundary ? std::optional<double>(outer) : std::nullopt };
+		useBoundary ? std::optional<double>(outer) : std::nullopt };
 }
 
 void FDTDSolver::addGeometry(std::stringstream& runCommand)
