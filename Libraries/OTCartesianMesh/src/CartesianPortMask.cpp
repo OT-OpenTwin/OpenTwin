@@ -28,6 +28,32 @@
 
 using Lines = std::vector<double>;
 
+CartesianPortMask::CartesianPortMask(EntityMeshCartesianData& mesh, const std::array<double, 3>& low,
+	const std::array<double, 3>& high, int normal, size_t gridLine, bool positive) : m_normal(normal)
+{
+	const Lines* grid[] = { &mesh.getMeshLinesX(), &mesh.getMeshLinesY(), &mesh.getMeshLinesZ() };
+	if (normal < 0 || normal > 2) throw std::invalid_argument("Invalid port normal");
+	for (auto lines : grid)
+		if (lines->size() < 2) throw std::invalid_argument("Empty port grid");
+	const auto& w = *grid[normal];
+	if (gridLine >= w.size() - (positive ? 1 : 0) || (!positive && !gridLine))
+		throw std::out_of_range("No cell layer on the selected side of the port");
+	m_plane = positive ? gridLine : gridLine - 1;
+	m_position = w[gridLine];
+	const double tolerance = 1.e-4 * mesh.getSmallestStepWidth();
+	auto crop = [&](int axis, size_t& begin, size_t& end) {
+		const auto& lines = *grid[axis];
+		const double a = std::max(lines.front(), low[axis]) + tolerance;
+		const double b = std::min(lines.back(), high[axis]) - tolerance;
+		if (!(a < b)) throw std::invalid_argument("Empty rectangular port inside mesh");
+		begin = std::upper_bound(lines.begin(), lines.end(), a) - lines.begin() - 1;
+		end = std::lower_bound(lines.begin(), lines.end(), b) - lines.begin();
+	};
+	crop((normal + 1) % 3, m_uBegin, m_uEnd);
+	crop((normal + 2) % 3, m_vBegin, m_vEnd);
+	m_mask.assign((m_uEnd - m_uBegin) * (m_vEnd - m_vBegin), 1);
+}
+
 CartesianPortMask::CartesianPortMask(EntityMeshCartesianData& mesh, const Selection& faces,
 	int normal, size_t gridLine, bool positive) : CartesianPortMask(mesh, faces, normal, gridLine, positive, false)
 {

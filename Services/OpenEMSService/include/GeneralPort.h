@@ -20,6 +20,7 @@
 #pragma once
 
 #include "OTCartesianMesh/CartesianPortMask.h"
+#include "OTCartesianMesh/CartesianFIT2D.h"
 #include "OTCartesianMesh/CartesianMeshFill.h"
 #include "OpenEMSMeshFill.h"
 #include <functional>
@@ -64,6 +65,9 @@ namespace GeneralPort
 		std::vector<OpenEMSMeshFill::Material> materials;
 		double measurementPosition = 0.;
 		std::optional<double> excitationPosition;
+		CartesianFIT2D::MagneticWalls pmc;
 	};
+	CartesianFIT2D::MagneticWalls magneticWalls(const CartesianPortMask& mask, size_t uCells, size_t vCells,
+		const std::function<std::string(int, const std::string&)>& boundary);
 	void positionPort(Section& section, const std::vector<double>& extendedLines);
 }

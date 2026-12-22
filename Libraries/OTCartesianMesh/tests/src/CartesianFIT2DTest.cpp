@@ -73,6 +73,40 @@ namespace
 	}
 }
 
+TEST(CartesianFIT2D, MagneticWallsClipDualCells)
+{
+	const FIT fit({ 0, 2 }, { 0, 4 }, { 1 }, { 1 }, { {}, { false, 3., 2. } }, 1., { true, true, true, true });
+	checkComplex(fit);
+	EXPECT_EQ(fit.conductorLoops().rows(), 0u);
+	const auto& d = fit.diagonals();
+	ASSERT_EQ(d.dualArea.size(), 4u);
+	for (size_t i = 0; i < 4; ++i)
+	{
+		EXPECT_DOUBLE_EQ(d.dualArea[i], 2.);
+		EXPECT_DOUBLE_EQ(d.epsilonW[i], 6. * FIT::epsilon0);
+	}
+	ASSERT_EQ(d.length.size(), 4u);
+	EXPECT_DOUBLE_EQ(d.dualLength[0], 2.);
+	EXPECT_DOUBLE_EQ(d.dualLength[2], 1.);
+	EXPECT_DOUBLE_EQ(d.epsilonT[0], 3. * FIT::epsilon0);
+	EXPECT_DOUBLE_EQ(d.muT[2], 8. * FIT::mu0);
+}
+
+TEST(CartesianFIT2D, PecTakesPrecedenceAtMagneticWall)
+{
+	const FIT fit({ 0, 1, 3 }, { 0, 2, 5 }, { 1, 1, 0, 1 }, Fill(4, 1),
+		{ {}, {} }, 1., { false, true, true, true });
+	checkComplex(fit);
+	const auto& id = fit.indices();
+	EXPECT_EQ(id.ew[0], -1);
+	EXPECT_EQ(id.ew[7], -1);
+	EXPECT_EQ(id.eu[4], -1);
+	ASSERT_GE(id.ew[8], 0);
+	EXPECT_DOUBLE_EQ(fit.diagonals().dualArea[id.ew[8]], 1.5);
+	ASSERT_GE(id.ew[1], 0);
+	EXPECT_DOUBLE_EQ(fit.diagonals().dualArea[id.ew[1]], 1.5);
+}
+
 TEST(CartesianFIT2D, RectangularGuideAndMetric)
 {
 	FIT fit({ 0, 1, 3, 6 }, { 0, 2, 6 }, std::vector<char>(6, 1), Fill(6, 1),

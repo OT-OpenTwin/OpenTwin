@@ -18,6 +18,9 @@
 // @otlicense-end
 
 #include "PortModeFields.h"
+#include "AdaptivePortProfiles.h"
+#include "OTCADEntities/EntityWaveguidePort.h"
+#include "OTCADEntities/MicrostripRegion.h"
 #include "SubprocessManager.h"
 #include <QTemporaryDir>
 #include <iomanip>
@@ -90,6 +93,219 @@ namespace
 	}
 }
 
+TEST(PortModeFields, MagneticWallsInLocalSectionCoordinates)
+{
+	for (int normal : { 0, 1, 2 })
+	{
+		auto section = guide(normal, true);
+		EXPECT_EQ(GeneralPort::makeFit(section, .001).conductorLoops().rows(), 1u);
+		section.pmc = GeneralPort::magneticWalls(section.mask, section.u.size() - 1, section.v.size() - 1,
+			[normal](int axis, const std::string&) { return axis == (normal + 1) % 3 ? "PMC" : "PEC"; });
+		const auto fit = GeneralPort::makeFit(section, .001);
+		EXPECT_EQ(fit.conductorLoops().rows(), 2u);
+		EXPECT_GE(fit.indices().ev.front(), 0);
+		EXPECT_EQ(fit.indices().eu.front(), -1);
+	}
+}
+
+TEST(PortModeFields, MicrostripOrientationAndDimensions)
+{
+	using namespace MicrostripRegion;
+	EntityGeneralWaveguidePort port;
+	auto& props = port.getProperties();
+	auto* autoSize = EntityPropertiesBoolean::createProperty("Port Geometry", automatic, true, "Microstrip", props);
+	for (int i = 0; i < 3; ++i)
+		EntityPropertiesDouble::createProperty("Port Geometry", extensions[i], i + 1., "Microstrip", props);
+	for (int w = 0; w < 3; ++w)
+		for (int a : { (w + 1) % 3, (w + 2) % 3 })
+			for (bool up : { false, true })
+				for (bool positive : { false, true })
+				{
+					const int b = 3 - w - a;
+					Face signal{ {}, {}, w, positive };
+					signal.low[b] = -1.;
+					signal.high[b] = 1.;
+					signal.high[a] = 0.035;
+					Face ground{ { -20., -20., -20. }, { 20., 20., 20. }, a, up };
+					ground.low[a] = ground.high[a] = up ? -1. : 1.035;
+					autoSize->setValue(true);
+					const auto region = rectangle(signal, ground, props);
+					EXPECT_NEAR(region.high[b] - region.low[b], 22., 1.e-10);
+					EXPECT_NEAR(region.high[a] - region.low[a], 11.035, 1.e-10);
+					EXPECT_DOUBLE_EQ(up ? region.low[a] : region.high[a], ground.low[a]);
+					EntityFacetData data;
+					facets(region, data);
+					const auto plane = GeneralPort::determinePlane({ { &data, { 1 } } }, 0.01, false);
+					EXPECT_EQ(plane.normal, w);
+					EXPECT_EQ(plane.positive, !positive);
+					autoSize->setValue(false);
+					const auto manual = rectangle(signal, ground, props);
+					EXPECT_NEAR(manual.high[b] - manual.low[b], 5., 1.e-10);
+					EXPECT_NEAR(manual.high[a] - manual.low[a], 4.035, 1.e-10);
+					EXPECT_THROW(height(signal, signal), std::invalid_argument);
+					ground.low[a] = ground.high[a] = 0.;
+					EXPECT_THROW(height(signal, ground), std::invalid_argument);
+				}
+}
+
+TEST(PortModeFields, MicrostripFaceSelectionToQuasiTEM)
+{
+	using namespace MicrostripRegion;
+	EntityGeneralWaveguidePort port;
+	EntityFacetData signal, ground;
+	facets({ { -1., 1., 0. }, { 1., 1.1, 0. }, 2, false }, signal);
+	facets({ { -12., 0., 0. }, { 12., 0., 20. }, 1, false }, ground);
+	const auto strip = readFace(signal, "Microstrip");
+	const auto bottom = readFace(ground, "Microstrip");
+	const auto region = rectangle(strip, bottom, port.getProperties());
+	EntityMeshCartesianData mesh;
+	auto& x = mesh.getMeshLinesX();
+	auto& y = mesh.getMeshLinesY();
+	for (int i = -48; i <= 48; ++i) x.push_back(i * 0.25);
+	y = { -0.1, 0., 0.25, 0.5, 0.75, 1., 1.1 };
+	for (int i = 1; i <= 22; ++i) y.push_back(1.1 + i * 0.5);
+	mesh.getMeshLinesZ() = { 0., 1., 2. };
+	CartesianPortMask mask(mesh, region.low, region.high, 2, 0, true);
+	ASSERT_EQ(mask.getUBegin(), 4u);
+	ASSERT_EQ(mask.getUEnd(), 92u);
+	ASSERT_EQ(mask.getVBegin(), 1u);
+	ASSERT_EQ(mask.getVEnd(), 26u);
+	const auto cropped = GeneralPort::magneticWalls(mask, x.size() - 1, y.size() - 1,
+		[](int, const std::string&) { return "PMC"; });
+	EXPECT_FALSE(cropped.uMin || cropped.uMax || cropped.vMin || cropped.vMax);
+	std::vector<double> u(x.begin() + 4, x.begin() + 93), v(y.begin() + 1, y.begin() + 27);
+	GeneralPort::Cells cells;
+	for (size_t j = 0; j + 1 < v.size(); ++j)
+		for (size_t i = 0; i + 1 < u.size(); ++i)
+			cells.push_back(v[j] < 1. ? 2 : (v[j] == 1. && u[i] >= -1. && u[i] < 1. ? 0 : 1));
+	GeneralPort::Section section{ { 2, 0., true }, std::move(mask), u, v, cells, { { true }, {}, { false, 4.4 } } };
+	const auto fit = GeneralPort::makeFit(section, 0.001);
+	const auto mode = PortModeSolver::solve(fit, 1.e9, 1).front();
+	const auto profiles = GeneralPort::adaptiveProfiles(fit, mode, 1.e9, 0., 18.e9);
+	ASSERT_GT(profiles.points.size(), 2u);
+	EXPECT_DOUBLE_EQ(profiles.points.front().frequency, 180.e6);
+	EXPECT_DOUBLE_EQ(profiles.points.back().frequency, 18.e9);
+	EXPECT_FALSE(profiles.limited);
+	EXPECT_LE(profiles.error, 0.001);
+	ASSERT_TRUE(mode.lineImpedance);
+	EXPECT_NEAR(*mode.lineImpedance, 47., 5.);
+}
+
+TEST(PortModeFields, MicrostripCrossProjectionAgainstRawEdges)
+{
+	QTemporaryDir directory;
+	ASSERT_TRUE(directory.isValid());
+	const auto path = directory.path().toStdString();
+	EntityMeshCartesianData mesh;
+	auto& x = mesh.getMeshLinesX();
+	auto& y = mesh.getMeshLinesY();
+	for (int i = -10; i <= 10; ++i) x.push_back(i * 0.25);
+	y = { 0., 0.25, 0.5, 0.75, 1., 1.1, 1.25, 1.5, 2., 2.5, 3. };
+	mesh.getMeshLinesZ() = { 0., 3., 10. };
+	CartesianPortMask mask(mesh, { -2.5, 0., 3. }, { 2.5, 3., 3. }, 2, 1, true);
+	GeneralPort::Cells cells;
+	for (size_t j = 0; j + 1 < y.size(); ++j)
+		for (size_t i = 0; i + 1 < x.size(); ++i)
+			cells.push_back(y[j] < 1. ? 2 : (y[j] == 1. && x[i] >= -1. && x[i] < 1. ? 0 : 1));
+	GeneralPort::Section section{ { 2, 3., true }, std::move(mask), x, y, cells, { { true }, {}, { false, 4.4 } } };
+	section.pmc = { true, true, false, true };
+	section.measurementPosition = 4.;
+	const auto fit = GeneralPort::makeFit(section, .001);
+	const auto mode = PortModeSolver::solve(fit, 1.e9, 1).front();
+	std::ostringstream command;
+	command << std::setprecision(12) << R"PY(
+from pathlib import Path
+import numpy as np
+from openEMS import openEMS
+from CSXCAD import ContinuousStructure
+Sim_Path = str(Path.cwd())
+FDTD = openEMS(NrTS=1800, EndCriteria=0., OverSampling=4)
+FDTD.SetGaussExcite(9e9,9e9)
+FDTD.SetBoundaryCond(['PMC','PMC','PEC','PMC','PML_8','PML_8'])
+CSX = ContinuousStructure()
+FDTD.SetCSX(CSX)
+grid = CSX.GetGrid()
+grid.SetDeltaUnit(.001)
+grid.AddLine('x', np.arange(-10,11)*.25)
+grid.AddLine('y', np.array([0.,.25,.5,.75,1.,1.1,1.25,1.5,2.,2.5,3.]))
+grid.AddLine('z', np.arange(41)*.25)
+CSX.AddMaterial('substrate',epsilon=4.4).AddBox([-2.5,0,0],[2.5,1,10],priority=1)
+CSX.AddMetal('strip').AddBox([-1,1,0],[1,1.1,10],priority=2)
+ports = {}
+)PY";
+	GeneralPort::writePowerWaves(command);
+	std::ostringstream manual;
+	GeneralPort::writePort(section, fit, mode, 1.e9, 1, path, manual, 1.e8, 18.e9);
+	EXPECT_EQ(manual.str().find("quasi-TEM excitation profile"), std::string::npos);
+	GeneralPort::writePort(section, fit, mode, 1.e9, 1, path, command, 1.e8, 18.e9, true);
+	ASSERT_NE(command.str().find("quasi-TEM excitation profile at 1800000000 Hz"), std::string::npos);
+	command << R"PY(
+for k,name in enumerate(('E','H')):
+    dump = CSX.AddDump(name, dump_type=k, dump_mode=0, file_type=1)
+    dump.AddBox([-2.5,0,3.749],[2.5,3,4.251])
+folder = Path(Sim_Path) / 'run'
+FDTD.Run(str(folder), cleanup=True, numThreads=2, exclude_pml_energy=True,
+         energy_margin_zmin='16', energy_margin_zmax='10')
+p = ports[1]
+# Umin, Umax and Vmax are PMC. Vmin is the ground plane.
+assert p.f0 == 1.e9
+with h5py.File(Path(Sim_Path)/'port_1_mode_1_source_E.h5') as source, h5py.File(p.E_file) as selected:
+    assert not np.any(source['Vx'][1,::2])
+    assert not np.any(source['Vx'][-2,::2])
+    assert not np.any(source['Vy'][::2,-2])
+    assert np.any(source['Vy'][::2,1])
+    assert np.any(selected['Vy'][::2,-2])
+    with h5py.File(p.profiles[0][-1]+'_E.h5') as measured:
+        assert np.any(measured['Vy'][::2,-2])
+assert len(p.profiles) >= 2
+p.CalcPort(str(folder), np.array([.1e9,1.e9,9.e9,18.e9]))
+assert np.isfinite(p.uf_inc).all()
+from openEMS.ports import UI_data
+for j in range(len(p.knots)-1):
+    f = np.sqrt(np.mean(p.knots[j:j+2]**2))
+    p.CalcPort(str(folder), [f])
+    u = [UI_data(files, str(folder), np.array([f]), 'pulse').ui_f_val[0][0]
+         for files in p.sample_files[j:j+2]]
+    norm = np.sqrt((1+p.profiles[j+1][4])/2)
+    power = (sum(p.powers[j:j+2])+p.cross[j])/4
+    np.testing.assert_allclose(p.a+p.b, np.mean(u)*norm/power, rtol=1e-8)
+# Independently integrate the raw Yee samples from the HDF5 field dumps.
+for electric,name,profile,signal in [(True,'E',p.profiles[0][-1]+'_H.h5','port_ut_1'),
+                                     (False,'H',p.profiles[0][-1]+'_E.h5','port_it_1')]:
+    with h5py.File(profile) as m, h5py.File(folder/(name+'.h5')) as dump:
+        dx,dy = [np.diff(m[key][::2])*.001 for key in ('x','y')]
+        wx = np.outer(dx,(dy[1:]+dy[:-1])*.5)
+        wy = np.outer((dx[1:]+dx[:-1])*.5,dy)
+        z = dump['Mesh/z'][:]
+        planes = np.argsort(abs(z-.004))[:1 if electric else 2]
+        raw = np.stack([a[:2].astype(float)[:,:,:,planes].mean(axis=-1)
+                        for a in dump['FieldData/TD'].values()])
+        x,y = raw[:,0],raw[:,1]
+        if electric:
+            u = x[:,:-1,1:-1]*m['Vy'][1::2,2:-2:2]
+            v = y[:,1:-1,:-1]*m['Vx'][2:-2:2,1::2]
+        else:
+            u = y[:,:-1,1:-1]*m['Vx'][1::2,2:-2:2]
+            v = x[:,1:-1,:-1]*m['Vy'][2:-2:2,1::2]
+        expected = .5*((u*wx).sum(axis=(1,2))-(v*wy).sum(axis=(1,2)))
+        actual = np.loadtxt(folder/signal,comments='%')[:,1]
+        peak = np.max(abs(expected))
+        assert peak > 0 and len(actual) > 10
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=peak*2e-6)
+)PY";
+	std::string output;
+	SubprocessManager process([](int) {}, [&](const std::string& text) { output += text; });
+	try
+	{
+		process.execute(qEnvironmentVariable("OPENTWIN_DEV_ROOT").toStdString() + "/Deployment/openEMSSolver",
+			path, command.str(), 1.e-6);
+	}
+	catch (const std::exception& error)
+	{
+		FAIL() << error.what() << "\n" << output;
+	}
+}
+
 TEST(PortModeFields, ResultPathsGroupFieldsByPortAndMode)
 {
 	const std::string parent = "Solvers/OpenEMS1/Results/Port Modes";
@@ -137,7 +353,7 @@ TEST(PortModeFields, NumericalTE10AgainstRectangularPort)
 		const auto belowCutoff = PortModeSolver::solve(fit, 5.e9, 1);
 		EXPECT_THROW(GeneralPort::writePort(section, fit, belowCutoff.front(), 5.e9, number, path, command), std::runtime_error);
 		const auto modes = PortModeSolver::solve(fit, 10.e9, 2);
-		GeneralPort::writePort(section, fit, modes.front(), 10.e9, number, path, command);
+		GeneralPort::writePort(section, fit, modes.front(), 10.e9, number, path, command, 8.e9, 12.e9);
 		const auto fields = GeneralPort::resultFields("Port Modes", std::to_string(number), 10., "GHz", section, fit, modes);
 		ASSERT_EQ(fields.size(), 4u);
 		EXPECT_EQ(fields[0].path, "Port Modes/Port " + std::to_string(number) + "/Mode 1/E-Field (10 GHz)");
@@ -192,6 +408,12 @@ for i,z,t in [(1,12,17.5),(2,88,82.5)]:
     ports[i] = FDTD.AddRectWaveGuidePort(i,np.array([0,0,z],dtype=float),np.array([22.86,10.16,t],dtype=float),'z',.02286,.01016,'TE10',1)
 )PY" + run + "np.save(Path(Sim_Path) / 'reference.npy', s)\n", 1.e-6);
 		process.execute(solver, path, setup + command.str() + R"PY(
+# Retain the stock mode match side by side for the common-cutoff check.
+legacy = {}
+for i,port in ports.items():
+    legacy[i] = WaveguidePort(CSX, i+2, port.start, port.stop, 'z', None, None, np.pi/.02286,
+                              E_WG_file=port.E_file, H_WG_file=port.H_file)
+    assert [prop.GetProbeType() for prop in port.port_props[-2:]] == [12,13]
 for field,key,sign in [('E','Vy',-1),('H','Vx',1)]:
     with h5py.File('port_1_mode_1_' + field + '.h5') as f:
         values = f[key][::2,1::2]
@@ -206,15 +428,15 @@ np.testing.assert_allclose(s, reference, atol=.01, rtol=0)
 # Compare the numerical mode with the old openEMS projection on the same files.
 for port in ports.values():
     assert port.kind == 'TE'
-    # TE10 E_v is constant in v. The two boundary nodes are excluded,
-    # leaving 7 of 8 cell widths in the 1 W electric projection.
-    np.testing.assert_allclose(port.e1**2, 2*port.z0*7/8, rtol=1e-6)
+    # All TE10 primal v intervals contribute to the cross power.
+    np.testing.assert_allclose(port.projection_power, 1., atol=1e-10)
+    np.testing.assert_allclose(port.i_time-port.u_time, port.dt/2, atol=1e-18)
     np.testing.assert_allclose(port.P_inc, abs(port.uf_inc)**2/(2*port.Z_ref))
     omega = 2*np.sin(np.pi*freq*port.dt)/port.dt
     np.testing.assert_allclose(port.Z_ref, omega*1.256637061e-6/port.beta_tilde, rtol=1e-6)
-    port.kc = np.pi / .02286
-    WaveguidePort.CalcPort(port, folder, freq, ref_plane_shift=-12.)
-common_kc = np.array([ports[i].uf_ref / ports[1].uf_inc for i in (1,2)])
+for port in legacy.values():
+    port.CalcPort(folder, freq, ref_plane_shift=-12.)
+common_kc = np.array([legacy[i].uf_ref / legacy[1].uf_inc for i in (1,2)])
 print(f'Complex S error: {np.max(abs(s-reference),axis=1)}, common kc: {np.max(abs(common_kc-reference),axis=1)}',flush=True)
 np.testing.assert_allclose(common_kc, reference, atol=1e-5, rtol=0)
 )PY", 1.e-6);

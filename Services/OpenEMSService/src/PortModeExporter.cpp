@@ -18,6 +18,7 @@
 // @otlicense-end
 
 #include "PortModeFields.h"
+#include "AdaptivePortProfiles.h"
 
 #include <algorithm>
 #include <array>
@@ -41,29 +42,13 @@ namespace
 	}
 }
 
-void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, const PortModeSolver::Mode& mode, double frequencyHz,
-	int number, const std::string& directory, std::ostream& command)
+static double writeProfile(const CartesianFIT2D& fit, const PortModeSolver::Mode& mode, double sign,
+	const std::vector<double>& x, const std::vector<double>& y, const std::string& directory,
+	const std::string& name, std::ostream& command, const CartesianFIT2D::MagneticWalls* source = nullptr)
 {
-	const std::string name = "port_" + std::to_string(number) + "_mode_1";
-	if (!(frequencyHz > 0.) || !std::isfinite(frequencyHz))
-		throw std::runtime_error(name + ": invalid mode frequency.");
-	if (!(mode.betaSquared > 0.))
-		throw std::runtime_error(name + ": first mode is below cutoff at the selected mode frequency.");
-
-	const auto x = staggered(section.u), y = staggered(section.v);
-	const size_t nu = section.u.size() - 1, nv = section.v.size() - 1;
+	const size_t nu = x.size() / 2, nv = y.size() / 2;
 	const auto& id = fit.indices();
-	// Match the analytical TE10 convention (negative E_v). WaveguidePort already
-	// applies the propagation sign to the H probe, so always export for +w.
-	// A symmetric coax has several equally strong edges of opposite sign.
-	// Resolve ties in fixed grid order, independently of eigensolver roundoff.
-	double peak = 0.;
-	for (double e : mode.e) peak = std::max(peak, std::abs(e));
-	const auto anchor = std::find_if(mode.e.begin(), mode.e.end(),
-		[peak](double e) { return std::abs(e) >= peak * (1. - 1.e-6); });
-	const bool alongV = std::find(id.ev.begin(), id.ev.end(), anchor - mode.e.begin()) != id.ev.end();
-	const double sign = std::copysign(1., *anchor) * (alongV ? -1. : 1.);
-
+	using GeneralPort::edgeField;
 	std::ofstream out(std::filesystem::path(directory) / (name + ".bin"), std::ios::binary);
 	out.exceptions(std::ios::badbit | std::ios::failbit);
 	auto write = [&](const std::vector<double>& values) {
@@ -75,6 +60,7 @@ void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, c
 	// exactly and interpolate only the missing locations on the combined grid.
 	for (bool electric : { true, false })
 	{
+		if (!electric && source) break;
 		for (bool first : { true, false })
 		{
 			const bool alongU = electric == first;
@@ -115,19 +101,22 @@ void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, c
 					for (size_t k = 2*i; k <= 2*i+2; ++k)
 						value(k, 2*j+1) = 0.5 * (value(k, 2*j) + value(k, 2*j+2));
 				}
+			// Normal voltages on the first/last PMC edges have no magnetic
+			// update. A soft source would integrate its pulse there forever.
+			// Mask only native samples in the separate excitation file.
+			if (source)
+			{
+				for (size_t j = 0; j <= m; ++j)
+				{
+					if (alongU ? source->uMin : source->vMin) value(1, 2*j) = 0.;
+					if (alongU ? source->uMax : source->vMax) value(2*n-1, 2*j) = 0.;
+				}
+			}
 			write(values);
 		}
 	}
 	out.close();
 
-	const int w = section.plane.normal, u = (w + 1) % 3, v = (w + 2) % 3;
-	std::array<double, 3> start{}, stop{};
-	start[w] = section.excitationPosition.value_or(section.mask.getPlanePosition());
-	stop[w] = section.measurementPosition;
-	start[u] = x.front();
-	stop[u] = x.back();
-	start[v] = y.front();
-	stop[v] = y.back();
 	// Field impedance, not the terminal voltage/current ratio of a TEM line.
 	const auto& metric = fit.diagonals();
 	double e2 = 0., h2 = 0.;
@@ -138,6 +127,52 @@ void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, c
 		h2 += std::norm(mode.q[i]) / ratio;
 	}
 	const double impedance = std::sqrt(e2 / h2);
+	command << "\nimport h5py\n"
+		<< "profile = Path(Sim_Path) / '" << name << "'\n"
+		<< "nx, ny = " << x.size() << ", " << y.size() << "\n"
+		<< R"PY(with profile.with_suffix('.bin').open('rb') as raw:
+    x_mode = np.fromfile(raw, dtype=np.float64, count=nx)
+    y_mode = np.fromfile(raw, dtype=np.float64, count=ny)
+    for field in )PY" << (source ? "('E',)" : "('E', 'H')") << R"PY(:
+        with h5py.File(str(profile) + '_' + field + '.h5', 'w') as f:
+            f.attrs['Version'] = np.float64(1.)
+            f['x'], f['y'] = x_mode, y_mode
+            for component in ('Vx', 'Vy'):
+                f[component] = np.fromfile(raw, dtype=np.float64, count=nx*ny).reshape(nx, ny)
+)PY";
+	return impedance;
+}
+
+void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, const PortModeSolver::Mode& mode, double frequencyHz,
+	int number, const std::string& directory, std::ostream& command, double lowHz, double highHz, bool automaticExcitation)
+{
+	const std::string name = "port_" + std::to_string(number) + "_mode_1";
+	if (!(frequencyHz > 0.) || !std::isfinite(frequencyHz))
+		throw std::runtime_error(name + ": invalid mode frequency.");
+	if (!(mode.betaSquared > 0.))
+		throw std::runtime_error(name + ": first mode is below cutoff at the selected mode frequency.");
+
+	const auto x = staggered(section.u), y = staggered(section.v);
+	const auto& id = fit.indices();
+	// Match the analytical TE10 convention (negative E_v). WaveguidePort already
+	// applies the propagation sign to the H probe, so always export for +w.
+	// A symmetric coax has several equally strong edges of opposite sign.
+	// Resolve ties in fixed grid order, independently of eigensolver roundoff.
+	double peak = 0.;
+	for (double e : mode.e) peak = std::max(peak, std::abs(e));
+	const auto anchor = std::find_if(mode.e.begin(), mode.e.end(),
+		[peak](double e) { return std::abs(e) >= peak * (1. - 1.e-6); });
+	const bool alongV = std::find(id.ev.begin(), id.ev.end(), anchor - mode.e.begin()) != id.ev.end();
+	const double sign = std::copysign(1., *anchor) * (alongV ? -1. : 1.);
+
+	const int w = section.plane.normal, u = (w + 1) % 3, v = (w + 2) % 3;
+	std::array<double, 3> start{}, stop{};
+	start[w] = section.excitationPosition.value_or(section.mask.getPlanePosition());
+	stop[w] = section.measurementPosition;
+	start[u] = x.front();
+	stop[u] = x.back();
+	start[v] = y.front();
+	stop[v] = y.back();
 	const auto firstCell = std::find(id.hw.begin(), id.hw.end(), 0) - id.hw.begin();
 	const auto& material = section.materials.at(section.cells.at(firstCell));
 	bool homogeneous = true;
@@ -153,20 +188,9 @@ void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, c
 	const bool tem = std::abs(kc2) < 1.e-8 * k * k;
 	const double kc = homogeneous && !tem ? std::sqrt(std::max(0., kc2)) : 0.;
 	const double eta = std::sqrt(CartesianFIT2D::mu0 * material.mu / (CartesianFIT2D::epsilon0 * material.epsilon));
+	const double impedance = writeProfile(fit, mode, sign, x, y, directory, name, command);
 	const char* kind = !homogeneous ? "fixed" : tem ? "TEM" : impedance > eta ? "TE" : "TM";
-	command << "\nimport h5py\n"
-		<< "profile = Path(Sim_Path) / '" << name << "'\n"
-		<< "nx, ny = " << x.size() << ", " << y.size() << "\n"
-		<< R"PY(with profile.with_suffix('.bin').open('rb') as raw:
-    x_mode = np.fromfile(raw, dtype=np.float64, count=nx)
-    y_mode = np.fromfile(raw, dtype=np.float64, count=ny)
-    for field in ('E', 'H'):
-        with h5py.File(str(profile) + '_' + field + '.h5', 'w') as f:
-            f.attrs['Version'] = np.float64(1.)
-            f['x'], f['y'] = x_mode, y_mode
-            for component in ('Vx', 'Vy'):
-                f[component] = np.fromfile(raw, dtype=np.float64, count=nx*ny).reshape(nx, ny)
-)PY"
+	command
 		// WaveguidePort copies stop[w] into an array inferred from start. Integer
 		// literals would truncate fractional measurement planes to whole units.
 		<< "ports[" << number << "] = GeneralWaveguidePort(CSX, " << number << ", np.array(["
@@ -177,4 +201,77 @@ void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, c
 		<< impedance << ", '" << kind << "'";
 	if (mode.lineImpedance) command << ", line_impedance=" << *mode.lineImpedance;
 	command << ")\n";
+
+	// Leave the selected mode and all measurement files intact. Only the
+	// spatial source of an automatic, inhomogeneous two-conductor mode
+	// uses a lower frequency. The time-domain excitation is unchanged.
+	const auto& walls = section.pmc;
+	const bool mask = walls.uMin || walls.uMax || walls.vMin || walls.vMax;
+	const double sourceHz = 0.1 * highHz;
+	std::optional<PortModeSolver::Mode> source;
+	double sourceSign = sign;
+	if (automaticExcitation && !homogeneous && mode.lineImpedance && sourceHz > 0. && sourceHz != frequencyHz)
+	{
+		try
+		{
+			auto modes = PortModeSolver::solve(fit, sourceHz, 1);
+			if (!modes.empty() && modes.front().lineImpedance)
+			{
+				const auto& candidate = modes.front();
+				double overlap = 0.;
+				for (size_t i = 0; i < mode.e.size(); ++i)
+					overlap += 0.25 * (mode.e[i] * candidate.q[i].real() + candidate.e[i] * mode.q[i].real());
+				if (std::isfinite(overlap) && std::abs(overlap) >= 0.5)
+				{
+					sourceSign *= std::copysign(1., overlap);
+					source = std::move(modes.front());
+				}
+			}
+		}
+		catch (const std::runtime_error&)
+		{
+			// Retain the already validated fundamental mode if the low-frequency solve fails.
+		}
+		if (source)
+			command << "print('Port " << number << ": quasi-TEM excitation profile at " << sourceHz << " Hz')\n";
+		else
+			command << "print('WARNING: Port " << number << ": using the selected mode for excitation. "
+				"No matching low-frequency quasi-TEM mode found.')\n";
+	}
+	if (source || mask)
+	{
+		writeProfile(fit, source ? *source : mode, sourceSign, x, y, directory, name + "_source", command, &walls);
+		command << "excitation, = CSX.GetPropertiesByName('port_excite_" << number << "')\n"
+			<< "excitation.SetWeightFile(str(profile)+'_E.h5')\n";
+	}
+
+	if (homogeneous || highHz == 0.) return;
+
+	AdaptiveProfiles profiles;
+	try
+	{
+		profiles = adaptiveProfiles(fit, mode, frequencyHz, lowHz, highHz);
+	}
+	catch (const std::runtime_error&)
+	{
+		// An inhomogeneous waveguide may not propagate across the whole band.
+		command << "print('WARNING: Port " << number
+			<< ": adaptive projection unavailable. Using the fixed excitation profile.')\n";
+		return;
+	}
+	if (profiles.limited)
+		command << "print('WARNING: Port " << number
+			<< ": " << profiles.points.size() << " profiles reached. Maximum midpoint error " << profiles.error * 100. << "% exceeds 0.1%.')\n";
+	command << "profiles = []\n";
+	for (size_t i = 0; i < profiles.points.size(); ++i)
+	{
+		const auto& point = profiles.points[i];
+		const double z = writeProfile(fit, point.mode, sign * point.sign, x, y, directory,
+			name + "_sample_" + std::to_string(i), command);
+		command << "profiles.append((" << point.frequency << ", " << point.mode.beta.real() << ", " << z << ", ";
+		if (point.mode.lineImpedance) command << *point.mode.lineImpedance;
+		else command << "None";
+		command << ", " << point.previousOverlap << ", str(profile)))\n";
+	}
+	command << "ports[" << number << "].configure_profiles(profiles)\n";
 }

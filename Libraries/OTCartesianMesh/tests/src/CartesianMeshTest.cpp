@@ -45,6 +45,20 @@ protected:
 	}
 };
 
+TEST_F(CartesianMeshTest, RectangleClipsAtMeshAndExcludesEdgeContact)
+{
+	const std::array<double, 3> low{ 0., -5., 2. }, high{ 2., 1.2, 2. };
+	CartesianPortMask mask(mesh, low, high, 2, 2, false);
+	EXPECT_EQ(mask.getPlaneIndex(), 1u);
+	EXPECT_EQ(mask.getUBegin(), 1u);
+	EXPECT_EQ(mask.getUEnd(), 3u);
+	EXPECT_EQ(mask.getVBegin(), 0u);
+	EXPECT_EQ(mask.getVEnd(), 2u);
+	EXPECT_EQ(mask.getMask(), std::vector<char>(4, 1));
+	EXPECT_THROW(CartesianPortMask(mesh, low, high, 2, 2, true), std::out_of_range);
+	EXPECT_THROW(CartesianPortMask(mesh, low, low, 2, 0, true), std::invalid_argument);
+}
+
 TEST_F(CartesianMeshTest, MaskUsesTriangleOverlapAndSnapsToRequestedLayer)
 {
 	CartesianPortMask mask(mesh, { { &facets, { 7 } } }, 2, 1, true);

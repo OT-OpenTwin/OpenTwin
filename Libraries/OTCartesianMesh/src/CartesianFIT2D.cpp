@@ -48,6 +48,13 @@ namespace
 CartesianFIT2D::CartesianFIT2D(const std::vector<double>& u, const std::vector<double>& v,
 	const std::vector<char>& mask, const std::vector<CartesianMeshFill::ItemIndex>& fill,
 	const std::vector<Material>& materials, double metresPerUnit)
+	: CartesianFIT2D(u, v, mask, fill, materials, metresPerUnit, {})
+{
+}
+
+CartesianFIT2D::CartesianFIT2D(const std::vector<double>& u, const std::vector<double>& v,
+	const std::vector<char>& mask, const std::vector<CartesianMeshFill::ItemIndex>& fill,
+	const std::vector<Material>& materials, double metresPerUnit, MagneticWalls pmc)
 {
 	if (u.size() < 2 || v.size() < 2 || !(metresPerUnit > 0.))
 		throw std::invalid_argument("Invalid FIT section dimensions or length scale");
@@ -82,32 +89,40 @@ CartesianFIT2D::CartesianFIT2D(const std::vector<double>& u, const std::vector<d
 		}
 	}
 
-	// E_w is tangential to every PEC wall. Only complete dual cells survive.
-	for (size_t j = 1; j < nv; ++j)
+	// At a PMC wall the dual cell ends on the wall (half area, or
+	// quarter area at two PMC walls). Any incident PEC still fixes E_w.
+	const size_t uBegin = pmc.uMin ? 0 : 1, uEnd = pmc.uMax ? nu + 1 : nu;
+	const size_t vBegin = pmc.vMin ? 0 : 1, vEnd = pmc.vMax ? nv + 1 : nv;
+	for (size_t j = vBegin; j < vEnd; ++j)
 	{
-		for (size_t i = 1; i < nu; ++i)
+		for (size_t i = uBegin; i < uEnd; ++i)
 		{
-			const size_t k = i + nu * j;
-			const size_t cells[] = { k - nu - 1, k - nu, k - 1, k };
-			if (index.hw[cells[0]] < 0 || index.hw[cells[1]] < 0 ||
-				index.hw[cells[2]] < 0 || index.hw[cells[3]] < 0) continue;
-			index.ew[i + (nu + 1) * j] = static_cast<int>(d.dualArea.size());
 			double area = 0., epsilon = 0., sigma = 0.;
-			for (size_t cell : cells)
+			bool pec = false;
+			for (size_t y = j ? j - 1 : 0; y <= j && y < nv; ++y)
+			for (size_t x = i ? i - 1 : 0; x <= i && x < nu; ++x)
 			{
+				const size_t cell = x + nu * y;
+				if (index.hw[cell] < 0)
+				{
+					pec = true;
+					continue;
+				}
 				const auto& m = materials[fill[cell]];
 				const double quarter = 0.25 * d.area[index.hw[cell]];
 				area += quarter;
 				epsilon += quarter * m.epsilonR;
 				sigma += quarter * m.sigma;
 			}
+			if (pec) continue;
+			index.ew[i + (nu + 1) * j] = static_cast<int>(d.dualArea.size());
 			d.dualArea.push_back(area);
 			d.epsilonW.push_back(epsilon0 * epsilon);
 			d.sigmaW.push_back(sigma);
 		}
 	}
 
-	// A free tangential edge separates two active cells. Q crosses that edge,
+	// At PMC the missing cell contributes zero width to the dual edge,
 	// hence its permeability is harmonic along the dual edge.
 	m_gradient.columns = d.dualArea.size();
 	auto edge = [&](int& id, size_t start, size_t end, size_t left, size_t right,
@@ -126,20 +141,22 @@ CartesianFIT2D::CartesianFIT2D(const std::vector<double>& u, const std::vector<d
 		add(m_gradient, index.ew[end], 1);
 		m_gradient.offsets.push_back(m_gradient.column.size());
 	};
-	for (size_t j = 1; j < nv; ++j)
+	for (size_t j = vBegin; j < vEnd; ++j)
 	{
 		for (size_t i = 0; i < nu; ++i)
 		{
 			const size_t k = i + j * nu, p = k + j;
-			edge(index.eu[k], p, p + 1, k - nu, k, du[i], dv[j - 1], dv[j]);
+			edge(index.eu[k], p, p + 1, j ? k - nu : k, j < nv ? k : k - nu,
+				du[i], j ? dv[j - 1] : 0., j < nv ? dv[j] : 0.);
 		}
 	}
 	for (size_t j = 0; j < nv; ++j)
 	{
-		for (size_t i = 1; i < nu; ++i)
+		for (size_t i = uBegin; i < uEnd; ++i)
 		{
 			const size_t k = i + j * nu, p = k + j;
-			edge(index.ev[p], p, p + nu + 1, k - 1, k, dv[j], du[i - 1], du[i]);
+			edge(index.ev[p], p, p + nu + 1, i ? k - 1 : k, i < nu ? k : k - 1,
+				dv[j], i ? du[i - 1] : 0., i < nu ? du[i] : 0.);
 		}
 	}
 

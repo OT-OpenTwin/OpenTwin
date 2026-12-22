@@ -21,6 +21,7 @@
 #pragma warning(disable : 4251)
 
 #include "OTModelEntities/Geometry.h"
+#include <array>
 #include <set>
 
 class EntityFacetData;
@@ -40,6 +41,9 @@ public:
 	//! For outward propagation reflect only the inward offset about the selected plane.
 	CartesianPortMask(EntityMeshCartesianData& mesh, const Selection& faces,
 		int normal, size_t gridLine, bool positive, bool invert);
+	//! Axis-aligned aperture. Include intersected cells, excluding mere edge contact.
+	CartesianPortMask(EntityMeshCartesianData& mesh, const std::array<double, 3>& low,
+		const std::array<double, 3>& high, int normal, size_t gridLine, bool positive);
 
 	int getNormalDirection() const { return m_normal; }
 	size_t getPlaneIndex() const { return m_plane; }

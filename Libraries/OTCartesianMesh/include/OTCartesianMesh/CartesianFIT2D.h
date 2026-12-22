@@ -22,12 +22,17 @@
 
 #include "OTCartesianMesh/CartesianMeshFill.h"
 
-//! Non-conformal, locally uniform extrusion along W. The mask boundary is PEC.
+//! Non-conformal, locally uniform extrusion along W. Mask edges are PEC unless marked PMC on the grid perimeter.
 //! E uses primal voltages, Q = (H_v, -H_u) uses the corresponding dual voltages.
 //! Longitudinal fields are per unit length. All diagonal matrices use SI units.
 class __declspec(dllexport) CartesianFIT2D
 {
 public:
+	struct MagneticWalls
+	{
+		bool uMin = false, uMax = false, vMin = false, vMax = false;
+	};
+
 	struct Material
 	{
 		bool pec = false;
@@ -69,6 +74,9 @@ public:
 	CartesianFIT2D(const std::vector<double>& u, const std::vector<double>& v,
 		const std::vector<char>& mask, const std::vector<CartesianMeshFill::ItemIndex>& fill,
 		const std::vector<Material>& materials, double metresPerUnit);
+	CartesianFIT2D(const std::vector<double>& u, const std::vector<double>& v,
+		const std::vector<char>& mask, const std::vector<CartesianMeshFill::ItemIndex>& fill,
+		const std::vector<Material>& materials, double metresPerUnit, MagneticWalls pmc);
 
 	const Indices& indices() const { return m_indices; }
 	const Diagonals& diagonals() const { return m_diagonals; }

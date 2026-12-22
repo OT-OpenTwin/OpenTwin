@@ -30,7 +30,7 @@ CartesianFIT2D GeneralPort::makeFit(const Section& section, double metresPerUnit
 	std::vector<CartesianFIT2D::Material> materials;
 	for (const auto& m : section.materials)
 		materials.push_back({ m.pec, m.epsilon, m.mu, m.conductivity });
-	return CartesianFIT2D(section.u, section.v, section.mask.getMask(), section.cells, materials, metresPerUnit);
+	return CartesianFIT2D(section.u, section.v, section.mask.getMask(), section.cells, materials, metresPerUnit, section.pmc);
 }
 
 std::complex<double> GeneralPort::edgeField(const CartesianFIT2D& fit, const PortModeSolver::Mode& mode, int edge, bool electric)

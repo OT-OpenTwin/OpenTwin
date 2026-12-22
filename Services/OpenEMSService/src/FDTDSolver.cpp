@@ -55,6 +55,7 @@
 
 #include "OTCADEntities/EntityGeometry.h"
 #include "OTCADEntities/EntityWaveguidePort.h"
+#include "OTCADEntities/MicrostripRegion.h"
 #include "OTCADEntities/EntityLumpedFDTDPort.h"
 #include "OTCADEntities/EntityMicrostripPort.h"
 #include "OTCADEntities/EntityFieldDump.h"
@@ -680,7 +681,14 @@ void FDTDSolver::addWaveguidePorts(std::stringstream& runCommand)
 			const double frequencyHz = f * entityUnits->getScaleToSIFrequency();
 			const auto modes = GeneralPort::solveModes(*port, fit, frequencyHz);
 			// Only the fundamental mode participates in the FDTD port and S-parameters.
-			GeneralPort::writePort(section, fit, modes.front(), frequencyHz, portNumber, tempDirPath, runCommand);
+			auto frequencyLimit = [&](const char* key) {
+				auto* property = dynamic_cast<EntityPropertiesDouble*>(solverEntity->getProperties().getProperty(key));
+				if (!property) throw std::runtime_error("Missing solver frequency range");
+				return property->getValue() * entityUnits->getScaleToSIFrequency();
+			};
+			auto* selectedFrequency = dynamic_cast<EntityPropertiesDouble*>(port->getProperties().getProperty("Mode frequency"));
+			GeneralPort::writePort(section, fit, modes.front(), frequencyHz, portNumber, tempDirPath, runCommand,
+				frequencyLimit("Fmin"), frequencyLimit("Fmax"), !selectedFrequency || selectedFrequency->getValue() == 0.);
 			portModeFields.emplace(portNumber, GeneralPort::resultFields(solverEntity->getName() + "/Results/Port Modes",
 				port->getNameOnly(), f, entityUnits->getFrequencyUnit(), section, fit, modes));
 			continue;
@@ -1571,6 +1579,9 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 	// Use the full bodies from the mesh snapshot. The port annotation alone has no side faces.
 	std::map<std::string, std::unique_ptr<EntityBase>> facetData;
 	CartesianPortMask::Selection selection;
+	const bool microstrip = props.getProperty(MicrostripRegion::automatic) != nullptr;
+	if (microstrip && count->getValue() != 2) throw std::runtime_error("Expected a signal end and a ground plane.");
+	MicrostripRegion::Face signal, ground, region;
 	for (int i = 1; i <= count->getValue(); ++i)
 	{
 		const auto suffix = " (" + std::to_string(i) + ")";
@@ -1588,6 +1599,11 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 		}
 		auto facets = dynamic_cast<EntityFacetData*>(stored.get());
 		if (!facets) throw std::runtime_error("Missing facets for " + reference->getValue());
+		if (microstrip)
+		{
+			(i == 1 ? signal : ground) = MicrostripRegion::readFace(*facets, name->getValue());
+			continue;
+		}
 		bool found = false;
 		for (const auto& face : facets->getFaceNameMap())
 		{
@@ -1598,24 +1614,44 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 		if (!found) throw std::runtime_error("Could not resolve CAD face " + name->getValue() + " in " + path);
 	}
 
-	const auto plane = GeneralPort::determinePlane(selection, grid->getSmallestStepWidth(), reverse->getValue());
 	const std::vector<double>* lines[] = { &grid->getMeshLinesX(), &grid->getMeshLinesY(), &grid->getMeshLinesZ() };
+	if (microstrip)
+	{
+		region = MicrostripRegion::rectangle(signal, ground, props);
+		bool clipped = false;
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			if (axis == signal.axis) continue;
+			const auto& coords = *lines[axis];
+			if (coords.size() < 2) throw std::runtime_error("Empty microstrip grid.");
+			const double tolerance = 1.e-4 * grid->getSmallestStepWidth();
+			if (region.low[axis] < coords.front() - tolerance || region.high[axis] > coords.back() + tolerance)
+				clipped = true;
+		}
+		if (clipped) Application::instance()->getUiComponent()->displayMessage(port.getName() +
+			": microstrip port is clipped to the mesh boundaries. Check the lateral and top clearances.\n");
+	}
+	const auto plane = microstrip ?
+		GeneralPort::Plane{ signal.axis, signal.low[signal.axis], signal.positive == reverse->getValue() } :
+		GeneralPort::determinePlane(selection, grid->getSmallestStepWidth(), reverse->getValue());
 	const auto& w = *lines[plane.normal];
-	auto boundary = [&](const std::string& end) {
-		const auto key = std::string(1, "XYZ"[plane.normal]) + end;
+	auto boundary = [&](int axis, const std::string& end) {
+		const auto key = std::string(1, "XYZ"[axis]) + end;
 		auto property = dynamic_cast<EntityPropertiesSelection*>(solver.getProperties().getProperty(key));
 		return property ? property->getValue() : std::string("PEC");
 	};
 	double from = 0., to = 0.;
-	if (forFDTD) GeneralPort::validateBoundary(port.getName(), plane, w, boundary(plane.positive ? "min" : "max"), grid->getSmallestStepWidth());
+	if (forFDTD) GeneralPort::validateBoundary(port.getName(), plane, w, boundary(plane.normal, plane.positive ? "min" : "max"), grid->getSmallestStepWidth());
 	auto openEMS = dynamic_cast<EntitySolverOpenEMS*>(&solver);
 	const double outer = plane.positive ? w.front() : w.back();
 	const bool useBoundary = openEMS && openEMS->useCartesianMeshFill() &&
 		std::abs(plane.position - outer) <= 1.e-4 * grid->getSmallestStepWidth();
 	if (useBoundary) from = outer;
-	else findPortRange(plane.position, w, boundary("min"), boundary("max"), plane.positive ? 1. : -1., from, to);
+	else findPortRange(plane.position, w, boundary(plane.normal, "min"), boundary(plane.normal, "max"), plane.positive ? 1. : -1., from, to);
 	const size_t line = std::lower_bound(w.begin(), w.end(), from) - w.begin();
-	CartesianPortMask mask(*grid, selection, plane.normal, line, plane.positive, reverse->getValue());
+	CartesianPortMask mask = microstrip ?
+		CartesianPortMask(*grid, region.low, region.high, plane.normal, line, plane.positive) :
+		CartesianPortMask(*grid, selection, plane.normal, line, plane.positive, reverse->getValue());
 	std::vector<std::unique_ptr<EntityBase>> entities;
 	std::vector<EntityMeshCartesianItem*> items;
 	std::vector<OpenEMSMeshFill::Material> materials;
@@ -1626,6 +1662,46 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 		fill.createPlaneFill(index, mask.getUBegin(), mask.getUEnd(), mask.getVBegin(), mask.getVEnd(), result);
 	};
 	readLayer(mask.getPlaneIndex(), cells);
+	if (microstrip)
+	{
+		// Check the actual layer used by FIT. A substrate face alone does
+		// not guarantee a conducting return path at the selected height.
+		const int a = ground.axis, b = 3 - plane.normal - a;
+		const bool up = ground.low[a] < signal.low[a];
+		const auto& heights = *lines[a];
+		const auto& widths = *lines[b];
+		const size_t across = std::upper_bound(widths.begin(), widths.end(),
+			0.5 * (signal.low[b] + signal.high[b])) - widths.begin();
+		const size_t strip = std::upper_bound(heights.begin(), heights.end(),
+			0.5 * (signal.low[a] + signal.high[a])) - heights.begin();
+		if (!across || across >= widths.size() || !strip || strip >= heights.size())
+			throw std::runtime_error(port.getName() + ": signal conductor is outside the port mesh.");
+		auto isMetal = [&](size_t row) {
+			GeneralPort::Cells sample;
+			const bool verticalU = a == (plane.normal + 1) % 3;
+			const size_t i = verticalU ? row : across - 1, j = verticalU ? across - 1 : row;
+			fill.createPlaneFill(mask.getPlaneIndex(), i, i + 1, j, j + 1, sample);
+			return materials.at(sample.at(0)).pec;
+		};
+		if (!isMetal(strip - 1))
+			throw std::runtime_error(port.getName() + ": signal conductor is not PEC in the mesh.");
+		const double edge = up ? heights.front() : heights.back();
+		const double tolerance = 1.e-4 * grid->getSmallestStepWidth();
+		bool grounded = false;
+		if (std::abs(ground.low[a] - edge) <= tolerance)
+		{
+			const auto key = std::string(1, "XYZ"[a]) + (up ? "min" : "max");
+			auto* wall = dynamic_cast<EntityPropertiesSelection*>(solver.getProperties().getProperty(key));
+			grounded = wall && wall->getValue() == "PEC";
+		}
+		else
+		{
+			const auto position = ground.low[a] + (up ? -tolerance : tolerance);
+			const auto it = std::upper_bound(heights.begin(), heights.end(), position);
+			grounded = it != heights.begin() && it != heights.end() && isMetal(it - heights.begin() - 1);
+		}
+		if (!grounded) throw std::runtime_error(port.getName() + ": expected PEC under the strip at the ground plane.");
+	}
 	if (forFDTD && !useBoundary)
 	{
 		const size_t measurement = std::lower_bound(w.begin(), w.end(), to) - w.begin();
@@ -1633,10 +1709,11 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 	}
 	const auto& u = *lines[(plane.normal + 1) % 3];
 	const auto& v = *lines[(plane.normal + 2) % 3];
+	const auto pmc = GeneralPort::magneticWalls(mask, u.size() - 1, v.size() - 1, boundary);
 	std::vector<double> localU(u.begin() + mask.getUBegin(), u.begin() + mask.getUEnd() + 1);
 	std::vector<double> localV(v.begin() + mask.getVBegin(), v.begin() + mask.getVEnd() + 1);
 	return { plane, std::move(mask), std::move(localU), std::move(localV), std::move(cells), std::move(materials), to,
-		useBoundary ? std::optional<double>(outer) : std::nullopt };
+		useBoundary ? std::optional<double>(outer) : std::nullopt, pmc };
 }
 
 void FDTDSolver::addGeometry(std::stringstream& runCommand)
@@ -2181,9 +2258,14 @@ void FDTDSolver::addSolverRun(std::stringstream& runCommand)
 		"    print('-' * 81, flush=True)\n"
 		"\n";
 
-	runCommand <<
-		"    run_excitation(FDTD, run_path, run_index, pulse_duration, max_steps, verbose=0)\n"
-		"\n";
+	runCommand << "    run_excitation(FDTD, run_path, run_index, pulse_duration, max_steps, verbose=0";
+	constexpr const char* faces[] = { "xmin", "xmax", "ymin", "ymax", "zmin", "zmax" };
+	for (size_t face = 0; face < portExtension.cells.size(); ++face)
+	{
+		if (portExtension.cells[face])
+			runCommand << ", energy_margin_" << faces[face] << "='" << portExtension.cells[face] << "'";
+	}
+	runCommand << ")\n\n";
 
 	runCommand << 
 		"    write_field_dump_norm_files(\n"

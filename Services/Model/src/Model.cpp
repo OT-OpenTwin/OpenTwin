@@ -75,6 +75,7 @@
 #include "OTCADEntities/EntityGeometry.h"
 #include "OTCADEntities/GeometryOperations.h"
 #include "OTCADEntities/EntityFaceAnnotation.h"
+#include "MicrostripSelection.h"
 #include "OTCADEntities/EntityLumpedFDTDPort.h"
 #include "OTCADEntities/EntityMicrostripPort.h"
 
@@ -3539,13 +3540,47 @@ void Model::entitiesSelected(const std::string &selectionAction, const std::stri
 			}
 		}
 
+		double substrateHeight = 0.;
+		if (options.count("MicrostripStep"))
+		{
+			if (modelID.Empty()) return;
+			auto request = [&]() {
+				const bool ground = options["MicrostripStep"] == "Ground";
+				Application::instance()->getNotifier()->enterEntitySelectionMode(m_visualizationModelID,
+					"FACE", false, "", "PORT", ground ?
+					"define the ground plane (metal surface or corresponding substrate face)" :
+					"define the end of the signal conductor", options);
+			};
+			auto read = [&](EntityFaceAnnotationData& pick) {
+				auto* geometry = dynamic_cast<EntityGeometry*>(getEntityByID(pick.getModelID()));
+				if (!geometry) throw std::invalid_argument("Select a geometry face.");
+				auto name = pick.getFaceName();
+				pick.setData(geometry->getName(), geometry->getEntityID(), name);
+				return MicrostripRegion::readFace(*geometry->getFacets(), name);
+			};
+			try
+			{
+				substrateHeight = MicrostripSelection::accept(options, annotations, read);
+				if (substrateHeight == 0.)
+				{
+					request();
+					return;
+				}
+			}
+			catch (const std::exception& error)
+			{
+				displayMessage(std::string("Microstrip port: ") + error.what() + "\n");
+				request();
+				return;
+			}
+		}
 		if (!annotations.empty())
 		{
 			int valueR = std::stoi(options["colorR"].c_str());
 			int valueG = std::stoi(options["colorG"].c_str());
 			int valueB = std::stoi(options["colorB"].c_str());
 
-			createFaceAnnotation(annotations, valueR / 255.0, valueG / 255.0, valueB / 255.0, options["BaseName"], options["EntityType"]);
+			createFaceAnnotation(annotations, valueR / 255.0, valueG / 255.0, valueB / 255.0, options["BaseName"], options["EntityType"], substrateHeight);
 			modelChangeOperationCompleted(options["ModelStateName"]);
 		}
 	}
@@ -3555,7 +3590,7 @@ void Model::entitiesSelected(const std::string &selectionAction, const std::stri
 	}
 }
 
-void Model::createFaceAnnotation(const std::list<EntityFaceAnnotationData> &annotations, double r, double g, double b, const std::string &baseName, std::string entityType)
+void Model::createFaceAnnotation(const std::list<EntityFaceAnnotationData> &annotations, double r, double g, double b, const std::string &baseName, std::string entityType, double substrateHeight)
 {		
 	std::string annotationName;
 	std::map<std::string, ot::UID> entityNameToIDMap = getEntityNameToIDMap();
@@ -3581,6 +3616,15 @@ void Model::createFaceAnnotation(const std::list<EntityFaceAnnotationData> &anno
 	annotationEntity->setName(annotationName);
 	annotationEntity->setColor(r, g, b);
 	annotationEntity->setTreeItemEditable(true);
+	if (substrateHeight > 0.)
+	{
+		auto& props = annotationEntity->getProperties();
+		EntityPropertiesBoolean::createProperty("Port Geometry", MicrostripRegion::automatic, true, "Microstrip", props)
+			->setToolTip("Use ten substrate heights to either side and above the strip. Location 1 is the signal end, location 2 the ground plane.");
+		for (auto name : MicrostripRegion::extensions)
+			EntityPropertiesDouble::createProperty("Port Geometry", name, 10. * substrateHeight, "Microstrip", props)
+				->setToolTip("Clearance in project length units when automatic sizing is off.");
+	}
 
 	for (auto annotation : annotations)
 	{
@@ -3598,6 +3642,34 @@ void Model::createFaceAnnotation(const std::list<EntityFaceAnnotationData> &anno
 void Model::updateAnnotationGeometry(EntityFaceAnnotation *annotationEntity)
 {
 	annotationEntity->renewFacets();
+	auto& props = annotationEntity->getProperties();
+	if (props.getProperty(MicrostripRegion::automatic))
+	{
+		try
+		{
+			auto read = [&](const std::string& suffix) {
+				auto* body = dynamic_cast<EntityPropertiesString*>(props.getProperty("Reference entity " + suffix));
+				auto* name = dynamic_cast<EntityPropertiesString*>(props.getProperty("Face name " + suffix));
+				if (!body || !name) throw std::invalid_argument("Missing face reference.");
+				auto* geometry = dynamic_cast<EntityGeometry*>(getEntityByID(getEntityNameToIDMap().at(body->getValue())));
+				if (!geometry) throw std::invalid_argument("Missing geometry.");
+				return MicrostripRegion::readFace(*geometry->getFacets(), name->getValue());
+			};
+			const auto rectangle = MicrostripRegion::rectangle(read("(1)"), read("(2)"), props);
+			MicrostripRegion::facets(rectangle, *annotationEntity->getFacets());
+			const auto& lo = rectangle.low;
+			const auto& hi = rectangle.high;
+			annotationEntity->getBoundingBox().extend(lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]);
+		}
+		catch (const std::exception& error)
+		{
+			displayMessage(annotationEntity->getName() + ": " + error.what() + "\n");
+		}
+		if (annotationEntity->getFacets()->getNodeVector().empty()) annotationEntity->clearText();
+		else annotationEntity->postGeometryUpdates();
+		annotationEntity->storeUpdatedFacets();
+		return;
+	}
 
 	EntityPropertiesInteger *faceCount = dynamic_cast<EntityPropertiesInteger*>(annotationEntity->getProperties().getProperty("Number of faces"));
 	assert(faceCount != nullptr);

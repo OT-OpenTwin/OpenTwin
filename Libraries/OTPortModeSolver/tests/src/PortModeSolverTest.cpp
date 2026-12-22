@@ -24,6 +24,7 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 
 namespace
 {
@@ -46,6 +47,22 @@ namespace
 	}
 
 	double squared(double x) { return x * x; }
+}
+
+TEST(PortModeSolver, ParallelPlatesWithMagneticSideWalls)
+{
+	const double width = .008, height = .002, f = 2.e9;
+	for (bool rotate : { false, true })
+	{
+		const FIT fit(lines(12, rotate ? height : width), lines(10, rotate ? width : height),
+			std::vector<char>(120, 1), Fill(120, 1), { {}, { false, 4. } }, 1.,
+			{ !rotate, !rotate, rotate, rotate });
+		ASSERT_EQ(fit.conductorLoops().rows(), 2u);
+		const auto mode = PortModeSolver::solve(fit, f, 1).front();
+		EXPECT_NEAR(mode.beta.real(), 4. * pi * f / c0, 1.e-6);
+		ASSERT_TRUE(mode.lineImpedance);
+		EXPECT_NEAR(*mode.lineImpedance, std::sqrt(FIT::mu0 / (4. * FIT::epsilon0)) * height / width, 1.e-6);
+	}
 }
 
 TEST(PortModeSolver, WR90AboveAndBelowCutoff)
@@ -105,9 +122,9 @@ TEST(PortModeSolver, SquareGuideRetainsBothPolarizations)
 	EXPECT_NEAR(overlap, 0., 1.e-7);
 }
 
-static double coaxImpedanceError(int n, double outer = 0.003, double er = 2.25)
+static double coaxImpedanceError(int n, double outer = 0.003, double er = 2.25, double f = 2.e9)
 {
-	const double inner = 0.001, f = 2.e9;
+	const double inner = 0.001;
 	const auto grid = lines(n, 2. * outer, -outer);
 	std::vector<char> mask(n * n, 1);
 	Fill cells(n * n, 1);
@@ -122,6 +139,16 @@ static double coaxImpedanceError(int n, double outer = 0.003, double er = 2.25)
 	const auto mode = PortModeSolver::solve(fit, f, 1).front();
 	const double beta = 2. * pi * f * std::sqrt(er) / c0;
 	EXPECT_NEAR(mode.beta.real(), beta, 1.e-8 * beta);
+	// A homogeneous TEM line satisfies beta Q = omega M_e E on every edge.
+	double error = 0., norm = 0.;
+	for (size_t i = 0; i < mode.e.size(); ++i)
+	{
+		const double exact = 2. * pi * f * fit.diagonals().epsilonT[i] * mode.e[i] / beta;
+		error += std::norm(mode.q[i] - exact);
+		norm += squared(exact);
+	}
+	std::cout << "Coax f=" << f << " relative Q error=" << std::sqrt(error / norm) << std::endl;
+	EXPECT_LT(std::sqrt(error / norm), 1.e-3);
 	EXPECT_NEAR(mode.power().real(), 1., 1.e-10);
 	double voltage = 0.;
 	for (int i = n / 2; i < n; ++i)
@@ -145,6 +172,22 @@ static double coaxImpedanceError(int n, double outer = 0.003, double er = 2.25)
 	EXPECT_LT(maxE, 1.e-4);
 	EXPECT_LT(maxH, 1.e-6);
 	return std::abs(impedance / analytical - 1.);
+}
+
+TEST(PortModeSolver, LowFrequencyCoax)
+{
+	for (double f : { 1.e9, 1.e8, 1.e7, 1.e6 })
+		coaxImpedanceError(144, 0.003, 2.25, f);
+	// At 100 kHz beta alone can appear exact even when Q is inaccurate.
+	try
+	{
+		coaxImpedanceError(144, 0.003, 2.25, 1.e5);
+		FAIL() << "Expected rejection of an inaccurate TEM field";
+	}
+	catch (const std::runtime_error& error)
+	{
+		EXPECT_NE(std::string(error.what()).find("field accuracy"), std::string::npos) << error.what();
+	}
 }
 
 TEST(PortModeSolver, DielectricCoaxTEM)
@@ -190,12 +233,25 @@ static double microstrip(double width, double er, int refinement, double clearan
 		}
 	const FIT fit(x, y, std::vector<char>(cells.size(), 1), cells, { {}, {}, { false, er }, { true } }, 0.001);
 	const auto mode = PortModeSolver::solve(fit, frequency, 1).front();
+	if (frequency >= 1.e9) EXPECT_LT(mode.residual, 1.e-9);
+	else EXPECT_LT(mode.residual, 1.e-3);
 	EXPECT_EQ(mode.conductorCurrents.size(), 2u);
 	EXPECT_TRUE(mode.lineImpedance.has_value());
 	const double z = mode.lineImpedance.value_or(0.);
 	std::cout << "Microstrip f=" << frequency << " w=" << width << " er=" << er << " clearance=" << clearance
-		<< " grid=" << nx << "x" << ny << " Zpi=" << z << std::endl;
+		<< " grid=" << nx << "x" << ny << " Zpi=" << z << " residual=" << mode.residual << std::endl;
 	return z;
+}
+
+TEST(PortModeSolver, LowFrequencyMicrostrip)
+{
+	for (int refinement : { 1, 2, 3 })
+	{
+		const double reference = microstrip(0.5, 4.4, refinement, 20., 1.e9);
+		EXPECT_NEAR(reference, 92.6248, 0.02 * 92.6248);
+		for (double f : { 3.e8, 1.e8, 1.e7, 1.e6 })
+			EXPECT_NEAR(microstrip(0.5, 4.4, refinement, 20., f), reference, 0.05);
+	}
 }
 
 TEST(PortModeSolver, MicrostripQuasiTEM)
@@ -207,6 +263,8 @@ TEST(PortModeSolver, MicrostripQuasiTEM)
 		{ 4., 4.4, 30.3530 }, { 3., 2.2, 50.3456 }, { 1., 9.8, 48.4564 } })
 	{
 		EXPECT_NEAR(microstrip(c.width, c.er, 1, 20., 1.e9), c.reference, 0.02 * c.reference);
+		EXPECT_NEAR(microstrip(c.width, c.er, 2, 20., 1.e7), c.reference, 0.02 * c.reference);
+		EXPECT_NEAR(microstrip(c.width, c.er, 2, 20., 1.e9), c.reference, 0.02 * c.reference);
 		EXPECT_NEAR(microstrip(c.width, c.er, 2, 20.), c.reference, 0.02 * c.reference);
 	}
 	const double fine = microstrip(2., 4.4, 3, 20.);

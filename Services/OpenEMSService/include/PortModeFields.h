@@ -37,7 +37,8 @@ namespace GeneralPort
 	void writePowerWaves(std::ostream& command);
 	std::vector<PortModeSolver::Mode> solveModes(EntityBase& port, const CartesianFIT2D& fit, double frequencyHz);
 	void writePort(const Section& section, const CartesianFIT2D& fit, const PortModeSolver::Mode& mode, double frequencyHz,
-		int number, const std::string& directory, std::ostream& command);
+		int number, const std::string& directory, std::ostream& command, double lowHz = 0., double highHz = 0.,
+		bool automaticExcitation = false);
 
 	struct FieldData
 	{

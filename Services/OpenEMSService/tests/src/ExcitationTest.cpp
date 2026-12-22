@@ -170,7 +170,7 @@ assert abs(duration*(6.6e9-fc)-4.5)<1e-9
 path = Path.cwd()/'run_1'
 path.mkdir()
 (path/'ABORT').touch()
-run_excitation(fdtd,str(path),1,duration,limit,numThreads=1)
+run_excitation(fdtd,str(path),1,duration,limit,numThreads=1,energy_margin_zmin='16',energy_margin_zmax='16')
 assert not (path/'ABORT').exists()
 stats = np.loadtxt(path/'openEMS_stats.txt',comments='%')
 assert stats[3] > duration

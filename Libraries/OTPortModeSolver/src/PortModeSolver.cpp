@@ -24,6 +24,7 @@
 #include <Eigen/SparseLU>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <stdexcept>
@@ -105,9 +106,35 @@ namespace
 		return true;
 	}
 
+	constexpr double strictTolerance = 1.e-9;
+	constexpr double fieldTolerance = 1.e-3;
+
+	// Evaluate (K/k0^2 - lambda I)e without subtracting large assembled
+	// stencil entries. Preserve the discrete curl and divergence separately.
+	struct FitResidual
+	{
+		const Sparse& c;
+		const Sparse& g;
+		const Vector& mass;
+		const Vector& et;
+		const Vector& ew;
+		const Vector& mt;
+		const Vector& mw;
+		double k02;
+
+		Vector operator()(const Vector& e, double value) const
+		{
+			const Vector curl = c * e, div = g.transpose() * et.cwiseProduct(e);
+			Vector r = (mass.array() - value * k02).matrix().cwiseProduct(e);
+			r -= mt.cwiseProduct(c.transpose() * curl.cwiseQuotient(mw));
+			if (ew.size()) r -= g * div.cwiseQuotient(ew);
+			return r / k02;
+		}
+	};
+
 	// Restarted block Arnoldi on (shift I - K/k0^2)^-1. Only the small
 	// projected operator is dense. K need not be symmetric at material interfaces.
-	std::vector<Pair> eigenpairs(const Sparse& k, double shift, int count)
+	std::vector<Pair> eigenpairs(const Sparse& k, double shift, int count, const FitResidual& evaluate)
 	{
 		const int n = static_cast<int>(k.rows());
 		const int block = std::max(2, count);
@@ -127,6 +154,7 @@ namespace
 			if (!append(basis, used, Vector::NullaryExpr(n, [&]() { return random(rng); })))
 				throw std::runtime_error("Unable to extend the port mode basis");
 		};
+		int stalled = 0;
 		for (int restart = 0; restart < 40; ++restart)
 		{
 			while (used < std::min(block, size)) seed();
@@ -148,6 +176,7 @@ namespace
 			const auto vectors = projected.eigenvectors();
 			std::vector<Pair> result;
 			bool converged = true;
+			bool stationary = true;
 			for (int i = 0; i < count; ++i)
 			{
 				const int j = order[i];
@@ -156,7 +185,7 @@ namespace
 					converged = false;
 					continue;
 				}
-				const double value = shift - 1. / values[j].real();
+				double value = shift - 1. / values[j].real();
 				Vector e = basis * vectors.col(j).real();
 				// For a repeated real root, choose an independent basis in the eigenspace.
 				for (const auto& other : result)
@@ -168,8 +197,47 @@ namespace
 					continue;
 				}
 				e.normalize();
-				const double residual = (k * e - value * e).norm() / std::max(1., std::abs(value));
-				if (!(residual < 1.e-9)) converged = false;
+				Vector r = evaluate(e, value);
+				double residual = r.norm() / std::max(1., std::abs(value));
+				bool stable = false, vectorStalled = false;
+				for (int step = 0; step < 3 && residual >= strictTolerance; ++step)
+				{
+					// Shift-invert correction: the parallel part updates lambda,
+					// the orthogonal part updates the unit eigenvector.
+					Vector delta = lu.solve(r);
+					if (!delta.allFinite()) throw std::runtime_error("Non-finite port mode correction");
+					const double parallel = e.dot(delta);
+					delta -= parallel * e;
+					const double change = parallel * (shift - value);
+					const double correction = delta.norm();
+					// Leave large updates to Arnoldi, especially for clustered roots.
+					if (correction > 0.01 || std::abs(change) > 0.01 * std::abs(value))
+					{
+						stable = vectorStalled = false;
+						break;
+					}
+					vectorStalled = correction < 1.e-10;
+					stable = vectorStalled && std::abs(change) < 1.e-10 * std::abs(value);
+					value += change;
+					e = (e + delta).normalized();
+					r = evaluate(e, value);
+					residual = r.norm() / std::max(1., std::abs(value));
+				}
+				if (!(residual < strictTolerance))
+				{
+					// Permit only roundoff-sized backward errors for stationary
+					// propagating modes. Recheck both Maxwell equations below.
+					const double scale = (k.cwiseAbs() * e.cwiseAbs()).norm() + std::abs(value);
+					const double backward = r.norm() / scale;
+					const bool roundoff = backward < 32. * std::numeric_limits<double>::epsilon();
+					if (!(stable && value > 0. && roundoff && r.norm() < fieldTolerance * value))
+					{
+						converged = false;
+						// A stationary vector with a drifting eigenvalue is a
+						// reason to stop retrying, never a reason to accept it.
+						stationary = stationary && vectorStalled;
+					}
+				}
 				result.push_back({ value, residual, std::move(e) });
 			}
 			if (converged)
@@ -177,6 +245,9 @@ namespace
 				std::sort(result.begin(), result.end(), [](const Pair& a, const Pair& b) { return a.value > b.value; });
 				return result;
 			}
+			stalled = stationary && result.size() == static_cast<size_t>(count) ? stalled + 1 : 0;
+			if (stalled >= 3)
+				throw std::runtime_error("Port mode refinement stagnated above field accuracy limits");
 			used = 0;
 			for (const auto& pair : result) append(basis, used, pair.e);
 		}
@@ -214,7 +285,8 @@ std::vector<PortModeSolver::Mode> PortModeSolver::solve(const FIT& fit, double f
 	const double shift = 1.05 * mass.maxCoeff() / k02;
 
 	std::vector<Mode> modes;
-	for (const auto& pair : eigenpairs(k, shift, static_cast<int>(count)))
+	const FitResidual evaluate{ c, g, mass, et, ew, mt, mw, k02 };
+	for (const auto& pair : eigenpairs(k, shift, static_cast<int>(count), evaluate))
 	{
 		if (std::abs(pair.value) < 1.e-10) throw std::domain_error("Cannot power-normalize a mode at cutoff");
 		Mode mode;
@@ -240,6 +312,15 @@ std::vector<PortModeSolver::Mode> PortModeSolver::solve(const FIT& fit, double f
 		}
 		// G^T C^T = 0. Avoid differentiating the numerical curl a second time.
 		const Vector divergence = g.transpose() * displacement;
+		if (mode.residual >= strictTolerance)
+		{
+			const double beta = mode.beta.real();
+			const Vector betaE = beta * e, betaQ = beta * q.real();
+			const Vector errE = betaE + g * divergence.cwiseQuotient(ew) / beta - omega * mt.cwiseProduct(q.real());
+			const Vector errQ = betaQ + c.transpose() * ce.cwiseQuotient(mw) / omega - omega * displacement;
+			if (!(errE.norm() < fieldTolerance * betaE.norm() && errQ.norm() < fieldTolerance * betaQ.norm()))
+				throw std::runtime_error("Port mode failed transverse Maxwell consistency check");
+		}
 		const Complex factor(0., scale / omega);
 		for (int i = 0; i < ew.size(); ++i)
 			mode.ew.push_back(Complex(0., scale * divergence[i]) / (mode.beta * ew[i]));

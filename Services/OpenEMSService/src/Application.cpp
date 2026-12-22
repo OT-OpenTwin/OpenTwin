@@ -77,7 +77,11 @@ Application::Application()
 	m_addLumpedPortButton.setButtonLockFlags(ot::LockType::ModelWrite);
 	connectToolBarButton(m_addLumpedPortButton, this, &Application::handleAddLumpedPort);
 
-	m_addMicrostripPortButton = ot::ToolBarButtonCfg("OpenEMS", "Ports", "Add Microstrip Port", "Default/FaceSelect");
+	m_addModalMicrostripPortButton = ot::ToolBarButtonCfg("OpenEMS", "Ports", "Add Microstrip Port", "Default/FaceSelect");
+	m_addModalMicrostripPortButton.setButtonLockFlags(ot::LockType::ModelWrite);
+	connectToolBarButton(m_addModalMicrostripPortButton, this, &Application::handleAddModalMicrostripPort);
+
+	m_addMicrostripPortButton = ot::ToolBarButtonCfg("OpenEMS", "Ports", "Add Legacy Microstrip Port", "Default/FaceSelect");
 	m_addMicrostripPortButton.setButtonLockFlags(ot::LockType::ModelWrite);
 	connectToolBarButton(m_addMicrostripPortButton, this, &Application::handleAddMicrostripPort);
 
@@ -129,6 +133,7 @@ void Application::uiConnected(ot::components::UiComponent * _ui) {
 	_ui->addMenuButton(m_addSolverButton);
 	_ui->addMenuButton(m_runSolverButton);
 	_ui->addMenuButton(m_addLumpedPortButton);
+	_ui->addMenuButton(m_addModalMicrostripPortButton);
 	_ui->addMenuButton(m_addMicrostripPortButton);
 	_ui->addMenuButton(m_addWaveguidePortButton);
 	_ui->addMenuButton(m_addModalPortButton);
@@ -438,7 +443,12 @@ void Application::handleAddModalPort()
 	startWaveguidePortSelection(true);
 }
 
-void Application::startWaveguidePortSelection(bool general)
+void Application::handleAddModalMicrostripPort()
+{
+	startWaveguidePortSelection(true, true);
+}
+
+void Application::startWaveguidePortSelection(bool general, bool microstrip)
 {
 	std::list<std::string> selectedSolvers = getSelectedOpenEMSSolvers();
 	if (selectedSolvers.size() != 1)
@@ -457,13 +467,19 @@ void Application::startWaveguidePortSelection(bool general)
 	options.insert_or_assign("BaseName", currentSolver + "/Ports/");
 	options.insert_or_assign("ModelStateName", general ? "create modal port" : "create waveguide port");
 	options.insert_or_assign("EntityType", general ? EntityGeneralWaveguidePort::className() : EntityWaveguidePort::className());
+	if (microstrip)
+	{
+		options["MicrostripStep"] = "Signal";
+		options["ModelStateName"] = "create modal microstrip port";
+	}
 
 	ot::ServiceBase* receiver = getConnectedServiceByName("Model");
 
 	if (receiver != nullptr)
 	{
 		this->getUiComponent()->selectEntity(ot::ModelServiceAPI::getCurrentVisualizationModelID(), "Geometry");
-		this->getUiComponent()->enterEntitySelectionMode(ot::ModelServiceAPI::getCurrentVisualizationModelID(), ot::components::UiComponent::FACE, true, "", ot::components::UiComponent::PORT,
+		this->getUiComponent()->enterEntitySelectionMode(ot::ModelServiceAPI::getCurrentVisualizationModelID(), ot::components::UiComponent::FACE, !microstrip, "", ot::components::UiComponent::PORT,
+			microstrip ? "define the end of the signal conductor" :
 			general ? "select coplanar faces perpendicular to X, Y or Z for the modal port" : "create a new waveguide port", options, receiver->getServiceID());
 	}
 }

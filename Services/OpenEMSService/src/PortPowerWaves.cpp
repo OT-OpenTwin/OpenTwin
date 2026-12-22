@@ -41,8 +41,15 @@ class GeneralWaveguidePort(WaveguidePort):
         self.f0, self.beta0, self.z0, self.kind = f0, beta0, impedance, kind
         grid = self.CSX.GetGrid()
         self.unit_length = grid.GetDeltaUnit()
-        self.e1 = self._projection(self.E_file, False)
-        self.h1 = self._projection(self.H_file, True)
+        # Select the complementary field for each OpenTwin FIT probe.
+        # Keep the electric excitation and signed current weight intact.
+        for name, code, profile in ((self.U_filenames[0], 12, self.H_file),
+                                    (self.I_filenames[0], 13, self.E_file)):
+            probe, = self.CSX.GetPropertiesByName(name)
+            probe.SetProbeType(code)
+            probe.SetModeFile(profile)
+        self.profiles = None
+        self.projection_power = self._projection_power(self.E_file, self.H_file)
         axis = np.asarray(grid.GetLines(self.exc_ny))
         k = np.argmin(abs(axis - self.stop[self.exc_ny]))
         if not 0 < k < len(axis)-1:
@@ -50,55 +57,101 @@ class GeneralWaveguidePort(WaveguidePort):
         self.axis = axis*self.unit_length
         self.measurement = self.axis[k]
         self.dz = np.diff(self.axis[k-1:k+2])
-        if kind == 'fixed':
-            print(f'Port {self.number}: using the fixed mode profile and phase velocity at {f0:g} Hz')
 
-    def _projection(self, filename, magnetic):
-        # Reproduce ProcessModeMatch: template on primary/dual nodes, fields
-        # interpolated to primary nodes, area-weighted unit L2 template.
-        with h5py.File(filename, 'r') as f:
-            field = np.stack((f['Vx'][:], f['Vy'][:]))
-            lines = (f['x'][::2], f['y'][::2])
-        weights = []
-        region = []
-        for axis, local in zip((self.ny_P, self.ny_PP), lines):
-            grid = np.asarray(self.CSX.GetGrid().GetLines(axis))
-            first = np.argmin(abs(grid - local[0]))
-            last = first + len(local) - 1
-            if last >= len(grid) or not np.allclose(grid[first:last+1], local, rtol=1e-8, atol=1e-12):
-                raise ValueError(f'Port {self.number}: mode grid differs from FDTD grid')
-            lo = int(first == 0)
-            hi = len(local) - int(magnetic or last == len(grid)-1)
-            region.append(slice(lo, hi))
-            indices = np.arange(first+lo, first+hi)
-            width = (grid[indices+1]-grid[indices] if magnetic else
-                     (grid[indices+1]-grid[indices-1])*0.5)
-            weights.append(width*self.unit_length)
-        area = np.outer(*weights)
-        offset = int(magnetic)
-        template = field[:,offset::2,offset::2]
-        samples = []
-        for component in (0, 1):
-            # E averages its two neighbouring primal edges along the component.
-            # H averages across the component and along propagation (below).
-            dim = 1-component if magnetic else component
-            edges = field[component].swapaxes(0,dim)[1::2,::2]
-            padded = np.pad(edges, ((1,1),(0,0)))
-            if magnetic:
-                nodes = (padded[:-1]+padded[1:])*0.5
+    def configure_profiles(self, profiles):
+        # Reuse the port's two probes for the lowest knot. Its single
+        # excitation still uses the user-selected profile and frequency.
+        self.profiles = profiles
+        self.knots = np.array([p[0] for p in profiles], dtype=float)
+        self.powers, self.cross = [], []
+        self.sample_files = []
+        start = self.start.copy()
+        start[self.exc_ny] = self.stop[self.exc_ny]
+        for j, (_, _, _, _, _, root) in enumerate(profiles):
+            e, h = root+'_E.h5', root+'_H.h5'
+            self.powers.append(self._projection_power(e, h))
+            if j:
+                prev = profiles[j-1][-1]
+                self.cross.append(self._projection_power(prev+'_E.h5', h)
+                                  + self._projection_power(e, prev+'_H.h5'))
+            files = []
+            for base, code, profile, weight in ((self.U_filenames[0], 12, h, 1),
+                                                 (self.I_filenames[0], 13, e, self.direction)):
+                name = base if not j else f'{base}_fit_{j}'
+                if j:
+                    probe = self._AddProbe(self.CSX, name, p_type=code, weight=weight)
+                    probe.AddBox(start, self.stop)
+                    self.port_props.append(probe)
+                else:
+                    probe, = self.CSX.GetPropertiesByName(name)
+                probe.SetModeFile(profile)
+                files.append(name)
+            self.sample_files.append(files)
+        print(f'Port {self.number}: {len(profiles)} adaptive FIT profiles (0.1% tolerance)')
+
+    def _adaptive_waves(self, path, freq, signal_type):
+        from openEMS.ports import UI_data
+        # Interpolate complex overlaps, not absolute values or S-parameters.
+        squared = self.knots**2
+        x = np.clip(freq**2, squared[0], squared[-1])
+        hi = np.searchsorted(squared, x).clip(1, len(squared)-1)
+        lo = hi-1
+        t = (x-squared[lo])/(squared[hi]-squared[lo])
+        def blend(values):
+            a = np.asarray(values)
+            return (1-t)*a[lo]+t*a[hi]
+
+        e = np.zeros_like(freq, dtype=complex)
+        h = np.zeros_like(e)
+        for j, files in enumerate(self.sample_files):
+            indices = np.flatnonzero((lo == j) | (hi == j))
+            if not len(indices):
+                continue
+            weight = np.where(lo[indices] == j, 1-t[indices], t[indices])
+            if j:
+                u, i = UI_data(files, path, freq[indices], signal_type).ui_f_val
             else:
-                widths = np.pad(np.diff(lines[dim]), (1,1), mode='edge')[:,None]
-                nodes = (padded[:-1]*widths[1:]+padded[1:]*widths[:-1])/(widths[:-1]+widths[1:])
-            samples.append(nodes.swapaxes(0,dim))
-        selection = (slice(None), *region)
-        t = template[selection]
-        norm = np.sqrt(np.sum(area*t*t))
-        if not norm > 0:
-            raise ValueError(f'Port {self.number}: empty mode matching template')
-        response = np.sum(area*t*np.stack(samples)[selection])/norm
-        if not np.isfinite(response) or response <= 0:
-            raise ValueError(f'Port {self.number}: invalid 1 W probe response')
-        return response
+                u, i = self.uf_tot[indices], self.if_tot[indices]
+            e[indices] += weight*u
+            h[indices] += weight*i
+
+        # Interpolation changes both the 1 W profile norm and the part
+        # observable on complete dual edges. Retain the mixed E/H terms.
+        full = 1 + 2*t*(1-t)*(np.asarray([p[4] for p in self.profiles])[hi]-1)
+        powers = np.asarray(self.powers)
+        measured = ((1-t)**2*powers[lo] + t*t*powers[hi]
+                    + t*(1-t)*np.asarray(self.cross)[lo])
+        if np.any(full <= 0) or np.any(measured <= 0):
+            raise ValueError(f'Port {self.number}: invalid interpolated modal power')
+        factor = np.sqrt(full)/measured
+        self.beta_tilde = freq*np.sinc(freq*self.dt)*blend([p[1]/p[0] for p in self.profiles])
+        self.wave_impedance = blend([p[2] for p in self.profiles])
+        line = [p[3] for p in self.profiles]
+        self.Z_ref = self.ZL = (blend(line) if None not in line else self.wave_impedance)
+        return factor*e, factor*h
+
+    def _projection_power(self, e_file, h_file):
+        # The solver normalizes to 1 W. Only complete dual edges have
+        # FDTD samples, so omit half edges on magnetic side walls.
+        with h5py.File(e_file, 'r') as e, h5py.File(h_file, 'r') as h:
+            widths = []
+            for axis, key in ((self.ny_P, 'x'), (self.ny_PP, 'y')):
+                grid = np.asarray(self.CSX.GetGrid().GetLines(axis))
+                local = e[key][::2]
+                first = np.argmin(abs(grid - local[0]))
+                actual = grid[first:first+len(local)]
+                if (len(actual) != len(local) or not np.array_equal(e[key][:], h[key][:])
+                        or not np.allclose(actual, local, rtol=1e-8, atol=1e-12)):
+                    raise ValueError(f'Port {self.number}: mode grid differs from FDTD grid')
+                widths.append(np.diff(actual)*self.unit_length)
+            du, dv = widths
+            area_u = np.outer(du, (dv[:-1]+dv[1:])*0.5)
+            area_v = np.outer((du[:-1]+du[1:])*0.5, dv)
+            power = 0.5*(np.sum(e['Vx'][1::2,2:-2:2]*h['Vy'][1::2,2:-2:2]*area_u)
+                         - np.sum(e['Vy'][2:-2:2,1::2]*h['Vx'][2:-2:2,1::2]*area_v))
+        if not np.isfinite(power) or power <= 0:
+            raise ValueError(f'Port {self.number}: invalid FIT cross power')
+        return power
 
     def _half_phase(self, width):
         arg = self.beta_tilde*width*0.5
@@ -128,24 +181,35 @@ class GeneralWaveguidePort(WaveguidePort):
         self.dt = 2*(self.i_time[0]-self.u_time[0])
         if not np.isfinite(self.dt) or self.dt <= 0 or np.any(freq*self.dt >= 0.5):
             raise ValueError(f'Port {self.number}: invalid FDTD time step or frequency')
-        ratio = freq*np.sinc(freq*self.dt)/self.f0
-        # Homogeneous TE/TM profiles retain their shape. Their electric and
-        # magnetic amplitudes scale reciprocally to preserve 1 W.
-        beta2 = (self.beta0**2+self.kc**2)*ratio**2-self.kc**2
-        if np.any(~np.isfinite(beta2) | (beta2 <= 0)) or np.any(freq <= 0):
-            raise ValueError(f'Port {self.number}: power waves require frequencies above cutoff')
-        self.beta_tilde = np.sqrt(beta2)
-        scale = self.beta0*ratio/self.beta_tilde
-        if self.kind == 'TM':
-            scale = 1/scale
-        self.wave_impedance = self.z0*scale
-        # Use the same fixed mode profile as the excitation for quasi-TEM lines.
-        self.Z_ref = self.ZL = (self.wave_impedance if self.line_impedance is None
-                                else np.full_like(freq, self.line_impedance))
-        e = self.uf_tot/(self.e1*np.sqrt(scale))
-        h = self.if_tot*np.sqrt(scale)/self.h1
-        # ReadUIData uses the individual E/H time stamps. NODE_INTERPOLATE
-        # also averages the two staggered H planes on either side of the probe.
+        if np.any(~np.isfinite(freq)) or np.any(freq <= 0):
+            raise ValueError(f'Port {self.number}: invalid frequency')
+        if self.profiles:
+            e, h = self._adaptive_waves(sim_path, freq, signal_type)
+            # Time plots show one physical projection at the first knot.
+            z = self.profiles[0][3] or self.profiles[0][2]
+            power = self.powers[0]
+        else:
+            ratio = freq*np.sinc(freq*self.dt)/self.f0
+            # Homogeneous TE/TM profiles retain their shape. Their electric and
+            # magnetic amplitudes scale reciprocally to preserve 1 W.
+            beta2 = (self.beta0**2+self.kc**2)*ratio**2-self.kc**2
+            if np.any(~np.isfinite(beta2) | (beta2 <= 0)) or np.any(freq <= 0):
+                raise ValueError(f'Port {self.number}: power waves require frequencies above cutoff')
+            self.beta_tilde = np.sqrt(beta2)
+            scale = self.beta0*ratio/self.beta_tilde
+            if self.kind == 'TM':
+                scale = 1/scale
+            self.wave_impedance = self.z0*scale
+            # Use the same fixed mode profile as the excitation for quasi-TEM lines.
+            self.Z_ref = self.ZL = (self.wave_impedance if self.line_impedance is None
+                                    else np.full_like(freq, self.line_impedance))
+            e = self.uf_tot/(self.projection_power*np.sqrt(scale))
+            h = self.if_tot*np.sqrt(scale)/self.projection_power
+            z = self.z0 if self.line_impedance is None else self.line_impedance
+            power = self.projection_power
+        self.ut_tot = self.ut_tot*np.sqrt(2*z)/power
+        self.it_tot = self.it_tot*np.sqrt(2/z)/power
+        # Probe 13 averages the two staggered H planes along propagation.
         left, right = (self._half_phase(d) for d in self.dz)
         # Local phase constant for the port API. De-embedding uses all cells.
         self.beta = 2*(left+right)/sum(self.dz)

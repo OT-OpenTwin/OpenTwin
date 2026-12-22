@@ -24,6 +24,20 @@
 #include <sstream>
 #include <stdexcept>
 
+CartesianFIT2D::MagneticWalls GeneralPort::magneticWalls(const CartesianPortMask& mask, size_t uCells, size_t vCells,
+	const std::function<std::string(int, const std::string&)>& boundary)
+{
+	// Only inherit PMC where the cropped mask reaches a physical mesh wall.
+	// Internal cuts and conductors keep the default PEC constraint.
+	const int u = (mask.getNormalDirection() + 1) % 3, v = (mask.getNormalDirection() + 2) % 3;
+	return {
+		mask.getUBegin() == 0 && boundary(u, "min") == "PMC",
+		mask.getUEnd() == uCells && boundary(u, "max") == "PMC",
+		mask.getVBegin() == 0 && boundary(v, "min") == "PMC",
+		mask.getVEnd() == vCells && boundary(v, "max") == "PMC"
+	};
+}
+
 double GeneralPort::modeFrequency(EntityBase& port, EntityBase& solver)
 {
 	auto frequency = dynamic_cast<EntityPropertiesDouble*>(port.getProperties().getProperty("Mode frequency"));
