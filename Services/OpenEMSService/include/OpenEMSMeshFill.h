@@ -33,6 +33,16 @@ namespace OpenEMSMeshFill
 	{
 		// Xmin, Xmax, Ymin, Ymax, Zmin, Zmax.
 		std::array<size_t, 6> cells{};
+		// Shared by all ports on one face, in model units.
+		struct Grading
+		{
+			double length = 0., maxStep = 0.;
+			size_t pml = 0;
+			std::vector<double> offsets;
+		};
+		std::array<Grading, 6> grading;
+		void requestMicrostrip(int axis, bool positive, double height, double betaPerUnit, size_t pml);
+		void prepare(int axis, const std::vector<double>& original);
 		void request(int axis, bool positive, size_t count);
 		std::vector<double> lines(int axis, const std::vector<double>& original) const;
 		void report(const std::array<const std::vector<double>*, 3>& original, const std::string& unit, std::ostream& command) const;

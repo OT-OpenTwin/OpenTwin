@@ -41,6 +41,7 @@ namespace GeneralPort
 	};
 
 	Plane determinePlane(const CartesianPortMask::Selection& selection, double step, bool invert);
+	size_t pmlLayers(const std::string& boundary);
 	void validateBoundary(const std::string& port, const Plane& plane, const std::vector<double>& lines,
 		const std::string& boundary, double minimumStep);
 
@@ -56,6 +57,12 @@ namespace GeneralPort
 		const std::vector<OpenEMSMeshFill::Material>& materials, const std::function<void(size_t, Cells&)>& readLayer);
 
 	// Local grid lines and cell data in the same U-fast order as the port mask.
+	struct Microstrip
+	{
+		int heightAxis;
+		double ground, strip, low, high;
+	};
+
 	struct Section
 	{
 		Plane plane;
@@ -66,8 +73,9 @@ namespace GeneralPort
 		double measurementPosition = 0.;
 		std::optional<double> excitationPosition;
 		CartesianFIT2D::MagneticWalls pmc;
+		std::optional<Microstrip> microstrip;
 	};
 	CartesianFIT2D::MagneticWalls magneticWalls(const CartesianPortMask& mask, size_t uCells, size_t vCells,
 		const std::function<std::string(int, const std::string&)>& boundary);
-	void positionPort(Section& section, const std::vector<double>& extendedLines);
+	void positionPort(Section& section, const std::vector<double>& extendedLines, size_t depth = extensionCells, size_t offset = excitationOffset);
 }

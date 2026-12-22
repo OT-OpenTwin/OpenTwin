@@ -1284,6 +1284,36 @@ void FDTDSolver::addMesh(std::stringstream& runCommand)
 	runCommand << "mesh = CSX.GetGrid()\n";
 	runCommand << "mesh.SetDeltaUnit(gunit)\n";
 	const std::array<const std::vector<double>*, 3> original{ &xLines, &yLines, &zLines };
+	std::string* boundaries[] = { &xminBoundary, &xmaxBoundary, &yminBoundary, &ymaxBoundary, &zminBoundary, &zmaxBoundary };
+	for (const auto& [number, section] : portSections)
+	{
+		if (!section.microstrip) continue;
+		auto* limit = dynamic_cast<EntityPropertiesDouble*>(solverEntity->getProperties().getProperty("Fmax"));
+		if (!limit) throw std::runtime_error("Missing solver frequency range.");
+		const double scale = entityUnits->getScaleToSIDimension();
+		const auto fit = GeneralPort::makeFit(section, scale);
+		const auto modes = PortModeSolver::solve(fit, limit->getValue() * entityUnits->getScaleToSIFrequency(), 1);
+		if (modes.empty() || !(modes.front().betaSquared > 0.))
+			throw std::runtime_error("No propagating microstrip mode at Fmax for port " + std::to_string(number));
+		const auto& feed = *section.microstrip;
+		const auto& plane = section.plane;
+		const auto face = 2 * plane.normal + (plane.positive ? 0 : 1);
+		portExtension.requestMicrostrip(plane.normal, plane.positive, std::abs(feed.strip - feed.ground),
+			modes.front().beta.real() * scale, GeneralPort::pmlLayers(*boundaries[face]));
+	}
+	for (int axis = 0; axis < 3; ++axis) portExtension.prepare(axis, *original[axis]);
+	for (size_t face = 0; face < portExtension.grading.size(); ++face)
+	{
+		const auto pml = portExtension.grading[face].pml;
+		if (pml) *boundaries[face] = "PML_" + std::to_string(pml);
+	}
+	runCommand << "FDTD.SetBoundaryCond(['" << xminBoundary << "', '"
+		<< xmaxBoundary << "', '"
+		<< yminBoundary << "', '"
+		<< ymaxBoundary << "', '"
+		<< zminBoundary << "', '"
+		<< zmaxBoundary << "'])\n";
+
 	portExtension.report(original, entityUnits->getDimensionUnit(), runCommand);
 	runCommand << "reference_bounds = []\n";
 	for (int axis = 0; axis < 3; ++axis)
@@ -1293,8 +1323,12 @@ void FDTDSolver::addMesh(std::stringstream& runCommand)
 		const auto extended = portExtension.lines(axis, lines);
 		writeLinesArray(std::string(1, "xyz"[axis]), extended, runCommand);
 		for (auto& [number, section] : portSections)
-			if (section.plane.normal == axis && section.excitationPosition)
-				GeneralPort::positionPort(section, extended);
+		{
+			if (section.plane.normal != axis || !section.excitationPosition) continue;
+			const auto face = 2 * axis + (section.plane.positive ? 0 : 1);
+			const auto pml = portExtension.grading[face].pml;
+			GeneralPort::positionPort(section, extended, portExtension.cells[face], pml ? pml + 2 : GeneralPort::excitationOffset);
+		}
 	}
 }
 
@@ -1712,8 +1746,16 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 	const auto pmc = GeneralPort::magneticWalls(mask, u.size() - 1, v.size() - 1, boundary);
 	std::vector<double> localU(u.begin() + mask.getUBegin(), u.begin() + mask.getUEnd() + 1);
 	std::vector<double> localV(v.begin() + mask.getVBegin(), v.begin() + mask.getVEnd() + 1);
-	return { plane, std::move(mask), std::move(localU), std::move(localV), std::move(cells), std::move(materials), to,
+	GeneralPort::Section section{ plane, std::move(mask), std::move(localU), std::move(localV), std::move(cells), std::move(materials), to,
 		useBoundary ? std::optional<double>(outer) : std::nullopt, pmc };
+	if (microstrip && forFDTD && useBoundary)
+	{
+		const int a = ground.axis, b = 3 - plane.normal - a;
+		const double base = ground.low[a];
+		section.microstrip = GeneralPort::Microstrip{ a, base, signal.low[a] > base ? signal.low[a] : signal.high[a],
+			signal.low[b], signal.high[b] };
+	}
+	return section;
 }
 
 void FDTDSolver::addGeometry(std::stringstream& runCommand)
@@ -2141,13 +2183,6 @@ void FDTDSolver::addSolverSetup(std::stringstream& runCommand)
 	ymaxBoundary = (ymaxBoundaryProperty != nullptr) ? ymaxBoundaryProperty->getValue() : "PEC";
 	zminBoundary = (zminBoundaryProperty != nullptr) ? zminBoundaryProperty->getValue() : "PEC";
 	zmaxBoundary = (zmaxBoundaryProperty != nullptr) ? zmaxBoundaryProperty->getValue() : "PEC";
-
-	runCommand << "FDTD.SetBoundaryCond(['" << xminBoundary << "', '"
-		<< xmaxBoundary << "', '"
-		<< yminBoundary << "', '"
-		<< ymaxBoundary << "', '"
-		<< zminBoundary << "', '"
-		<< zmaxBoundary << "'])\n";
 
 	runCommand << "f_start = " << fMin * entityUnits->getScaleToSIFrequency() << "\n";
 	runCommand << "f_stop  = " << fMax * entityUnits->getScaleToSIFrequency() << "\n";

@@ -211,15 +211,60 @@ void OpenEMSMeshFill::Extension::request(int axis, bool positive, size_t count)
 	side = std::max(side, count);
 }
 
+void OpenEMSMeshFill::Extension::requestMicrostrip(int axis, bool positive, double height, double betaPerUnit, size_t pml)
+{
+	if (!(height > 0.) || !std::isfinite(height) || !(betaPerUnit > 0.) || !std::isfinite(betaPerUnit))
+		throw std::invalid_argument("Invalid microstrip height or propagation constant.");
+	auto& side = grading.at(2 * axis + (positive ? 0 : 1));
+	side.length = std::max(side.length, 6. * height);
+	const double limit = 2. * std::acos(-1.) / (40. * betaPerUnit);
+	side.maxStep = side.maxStep ? std::min(side.maxStep, limit) : limit;
+	side.pml = std::max({ side.pml, pml, size_t(12) });
+}
+
+void OpenEMSMeshFill::Extension::prepare(int axis, const std::vector<double>& original)
+{
+	if (original.size() < 2) throw std::invalid_argument("Missing Cartesian grid interval");
+	for (int end = 0; end < 2; ++end)
+	{
+		const auto face = 2 * axis + end;
+		auto& side = grading.at(face);
+		if (!side.pml) continue;
+		auto& offsets = side.offsets;
+		offsets.clear();
+		const auto i = end ? original.size() - 2 : 0;
+		double step = original[i+1] - original[i];
+		if (!(step > 0.) || !std::isfinite(step) || !(side.maxStep > 0.))
+			throw std::invalid_argument("Invalid microstrip grid interval.");
+		// Preserve the H-probe spacing at the original boundary. Grow only
+		// between measurement and source, then continue uniformly into PML.
+		double distance = 0.;
+		do
+		{
+			if (!offsets.empty()) step = std::min(1.3 * step, side.maxStep);
+			if (!(distance + step > distance)) throw std::runtime_error("Invalid microstrip extension.");
+			distance += step;
+			offsets.push_back(distance);
+		} while (distance < side.length * (1. - 1.e-12));
+		for (size_t j = 1; j <= side.pml + 2; ++j) offsets.push_back(distance + j * step);
+		cells[face] = offsets.size();
+	}
+}
+
 std::vector<double> OpenEMSMeshFill::Extension::lines(int axis, const std::vector<double>& original) const
 {
 	if (original.size() < 2) throw std::invalid_argument("Missing Cartesian grid interval");
 	const size_t low = cells.at(2 * axis), high = cells.at(2 * axis + 1);
 	std::vector<double> result;
 	result.reserve(original.size() + low + high);
-	for (size_t i = low; i > 0; --i) result.push_back(original.front() - i * (original[1] - original.front()));
+	auto offset = [&](int end, size_t i) {
+		const auto& offsets = grading[2 * axis + end].offsets;
+		const size_t k = end ? original.size() - 2 : 0;
+		return offsets.empty() ? i * (original[k+1] - original[k]) : offsets.at(i-1);
+	};
+	for (size_t i = low; i > 0; --i) result.push_back(original.front() - offset(0, i));
 	result.insert(result.end(), original.begin(), original.end());
-	for (size_t i = 1; i <= high; ++i) result.push_back(original.back() + i * (original.back() - original[original.size() - 2]));
+	for (size_t i = 1; i <= high; ++i) result.push_back(original.back() + offset(1, i));
 	return result;
 }
 
@@ -238,7 +283,8 @@ void OpenEMSMeshFill::Extension::report(const Grid& original, const std::string&
 			const size_t count = cells[2 * axis + end];
 			if (!count) continue;
 			const size_t i = end ? grid.size() - 2 : 0;
-			const double length = count * (grid[i+1] - grid[i]);
+			const auto& side = grading[2 * axis + end];
+			const double length = side.offsets.empty() ? count * (grid[i+1] - grid[i]) : side.offsets.back();
 			std::ostringstream distance;
 			distance << (length < 0.01 ? std::scientific : std::fixed) << std::setprecision(2) << length;
 			command << "print('  " << "XYZ"[axis] << (end ? "max" : "min") << ": " << count

@@ -92,6 +92,14 @@ GeneralPort::Plane GeneralPort::determinePlane(const CartesianPortMask::Selectio
 	return plane;
 }
 
+size_t GeneralPort::pmlLayers(const std::string& boundary)
+{
+	if (boundary == "PML") return 8;
+	if (boundary.rfind("PML_", 0) != 0 || boundary.size() <= 4 || boundary.find_first_not_of("0123456789", 4) != std::string::npos)
+		return 0;
+	return std::stoul(boundary.substr(4));
+}
+
 void GeneralPort::validateBoundary(const std::string& port, const Plane& plane, const std::vector<double>& lines,
 	const std::string& boundary, double minimumStep)
 {
@@ -105,7 +113,7 @@ void GeneralPort::validateBoundary(const std::string& port, const Plane& plane, 
 			<< " (" << expected << ") and point into the mesh. Check port direction and mesh boundaries.";
 		throw std::runtime_error(message.str());
 	}
-	if (boundary != "PML_8" && boundary != "PML")
+	if (!pmlLayers(boundary))
 		throw std::runtime_error(port + ": " + side + " requires a PML boundary condition (currently " + boundary + ").");
 }
 
@@ -134,14 +142,14 @@ namespace
 	}
 }
 
-void GeneralPort::positionPort(Section& section, const std::vector<double>& extendedLines)
+void GeneralPort::positionPort(Section& section, const std::vector<double>& extendedLines, size_t depth, size_t offset)
 {
-	if (extendedLines.size() <= extensionCells + 1) throw std::runtime_error("Insufficient grid depth for waveguide port.");
-	auto position = [&](size_t offset) {
-		return extendedLines[section.plane.positive ? offset : extendedLines.size() - 1 - offset];
+	if (depth <= offset || extendedLines.size() <= depth + 1) throw std::runtime_error("Insufficient grid depth for waveguide port.");
+	auto position = [&](size_t index) {
+		return extendedLines[section.plane.positive ? index : extendedLines.size() - 1 - index];
 	};
-	section.excitationPosition = position(excitationOffset);
-	section.measurementPosition = position(extensionCells);
+	section.excitationPosition = position(offset);
+	section.measurementPosition = position(depth);
 }
 
 void GeneralPort::validateHomogeneity(const std::string& port, const Plane& plane, const std::vector<double>& lines,

@@ -191,7 +191,43 @@ TEST(PortModeFields, MicrostripFaceSelectionToQuasiTEM)
 	EXPECT_NEAR(*mode.lineImpedance, 47., 5.);
 }
 
-TEST(PortModeFields, MicrostripCrossProjectionAgainstRawEdges)
+TEST(PortModeFields, GradedMicrostripExtensionKeepsBothReferencePlanes)
+{
+	const std::vector<double> grid{ -2., -1.9625, 1.9625, 2. };
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		OpenEMSMeshFill::Extension extension;
+		for (bool positive : { true, false })
+		{
+			extension.requestMicrostrip(axis, positive, .2, 1., 8);
+			extension.requestMicrostrip(axis, positive, .1, 1.09733, positive ? 8 : 16);
+		}
+		extension.prepare(axis, grid);
+		const auto lines = extension.lines(axis, grid);
+		ASSERT_EQ(lines.size(), grid.size() + 26 + 30);
+		for (bool positive : { true, false })
+		{
+			const auto face = 2 * axis + (positive ? 0 : 1);
+			const auto& side = extension.grading[face];
+			EXPECT_EQ(side.pml, positive ? 12u : 16u);
+			auto section = guide(axis, positive);
+			GeneralPort::positionPort(section, lines, extension.cells[face], side.pml + 2);
+			EXPECT_DOUBLE_EQ(section.measurementPosition, positive ? -2. : 2.);
+			EXPECT_NEAR(std::abs(*section.excitationPosition), 3.33723, 1.e-5);
+			EXPECT_NEAR(side.offsets[0], .0375, 1.e-12);
+			EXPECT_NEAR(side.offsets[1] - side.offsets[0], .0375 * 1.3, 1.e-12);
+			EXPECT_LT(side.offsets[10], 1.2);
+			EXPECT_GE(side.offsets[11], 1.2);
+			for (size_t i = 12; i < side.offsets.size(); ++i)
+				EXPECT_NEAR(side.offsets[i] - side.offsets[i-1], 2. * std::acos(-1.) / (40. * 1.09733), 1.e-12);
+		}
+	}
+	EXPECT_EQ(GeneralPort::pmlLayers("PML_16"), 16u);
+	EXPECT_EQ(GeneralPort::pmlLayers("PMC"), 0u);
+	EXPECT_EQ(GeneralPort::pmlLayers("PML_12x"), 0u);
+}
+
+static void checkMicrostripProjection(bool localFeed)
 {
 	QTemporaryDir directory;
 	ASSERT_TRUE(directory.isValid());
@@ -237,8 +273,21 @@ ports = {}
 	std::ostringstream manual;
 	GeneralPort::writePort(section, fit, mode, 1.e9, 1, path, manual, 1.e8, 18.e9);
 	EXPECT_EQ(manual.str().find("quasi-TEM excitation profile"), std::string::npos);
+	if (localFeed) section.microstrip = GeneralPort::Microstrip{ 1, 0., 1., -1., 1. };
 	GeneralPort::writePort(section, fit, mode, 1.e9, 1, path, command, 1.e8, 18.e9, true);
-	ASSERT_NE(command.str().find("quasi-TEM excitation profile at 1800000000 Hz"), std::string::npos);
+	if (localFeed)
+	{
+		ASSERT_EQ(command.str().find("quasi-TEM excitation profile"), std::string::npos);
+		command << R"PY(
+feed, = CSX.GetPropertiesByName('port_excite_1')
+np.testing.assert_equal(feed.GetExcitation(), [0.,-1.,0.])
+assert not (Path(Sim_Path)/'port_1_mode_1_source_E.h5').exists()
+)PY";
+	}
+	else
+	{
+		ASSERT_NE(command.str().find("quasi-TEM excitation profile at 1800000000 Hz"), std::string::npos);
+	}
 	command << R"PY(
 for k,name in enumerate(('E','H')):
     dump = CSX.AddDump(name, dump_type=k, dump_mode=0, file_type=1)
@@ -249,6 +298,8 @@ FDTD.Run(str(folder), cleanup=True, numThreads=2, exclude_pml_energy=True,
 p = ports[1]
 # Umin, Umax and Vmax are PMC. Vmin is the ground plane.
 assert p.f0 == 1.e9
+)PY";
+	if (!localFeed) command << R"PY(
 with h5py.File(Path(Sim_Path)/'port_1_mode_1_source_E.h5') as source, h5py.File(p.E_file) as selected:
     assert not np.any(source['Vx'][1,::2])
     assert not np.any(source['Vx'][-2,::2])
@@ -257,6 +308,8 @@ with h5py.File(Path(Sim_Path)/'port_1_mode_1_source_E.h5') as source, h5py.File(
     assert np.any(selected['Vy'][::2,-2])
     with h5py.File(p.profiles[0][-1]+'_E.h5') as measured:
         assert np.any(measured['Vy'][::2,-2])
+)PY";
+	command << R"PY(
 assert len(p.profiles) >= 2
 p.CalcPort(str(folder), np.array([.1e9,1.e9,9.e9,18.e9]))
 assert np.isfinite(p.uf_inc).all()
@@ -304,6 +357,16 @@ for electric,name,profile,signal in [(True,'E',p.profiles[0][-1]+'_H.h5','port_u
 	{
 		FAIL() << error.what() << "\n" << output;
 	}
+}
+
+TEST(PortModeFields, MicrostripCrossProjectionAgainstRawEdges)
+{
+	checkMicrostripProjection(false);
+}
+
+TEST(PortModeFields, LocalMicrostripFeedPreservesRawEdgeProjections)
+{
+	checkMicrostripProjection(true);
 }
 
 TEST(PortModeFields, ResultPathsGroupFieldsByPortAndMode)

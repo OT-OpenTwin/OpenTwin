@@ -33,7 +33,7 @@ static void addModeProperties(EntityProperties& properties)
 {
 	if (!properties.getProperty("Mode frequency"))
 		EntityPropertiesDouble::createProperty("Port", "Mode frequency", 0., "GeneralWaveguidePort", properties)
-			->setToolTip("Frequency in project units. Zero calculates modes at the band midpoint and automatically selects the excitation profile (10% of the upper frequency for quasi-TEM lines).");
+			->setToolTip("Mode frequency in project units. Zero uses the band midpoint. Microstrip ports with Cartesian MeshFill use a local source independent of this setting. Other quasi-TEM ports use 10% of the upper frequency for automatic excitation.");
 	if (!properties.getProperty("Number of modes"))
 		EntityPropertiesInteger::createProperty("Port", "Number of modes", 1, "GeneralWaveguidePort", properties)
 			->setToolTip("Number of modes in descending order of propagation constant squared.");

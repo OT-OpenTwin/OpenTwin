@@ -196,12 +196,31 @@ void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, c
 		<< "ports[" << number << "] = GeneralWaveguidePort(CSX, " << number << ", np.array(["
 		<< start[0] << ", " << start[1] << ", " << start[2] << "], dtype=float), np.array(["
 		<< stop[0] << ", " << stop[1] << ", " << stop[2] << "], dtype=float), '" << "xyz"[w]
-		<< "', None, None, " << kc << ", excite=1, E_WG_file=str(profile)+'_E.h5', H_WG_file=str(profile)+'_H.h5')\n"
+		<< "', None, None, " << kc << ", excite=" << (section.microstrip ? 0 : 1) << ", E_WG_file=str(profile)+'_E.h5', H_WG_file=str(profile)+'_H.h5')\n"
 		<< "ports[" << number << "].calibrate(" << frequencyHz << ", " << mode.beta.real() << ", "
 		<< impedance << ", '" << kind << "'";
 	if (mode.lineImpedance) command << ", line_impedance=" << *mode.lineImpedance;
 	command << ")\n";
 
+	if (section.microstrip)
+	{
+		// The modal probes still cover the entire cross section. Only the
+		// soft source spans the gap between the ground and the strip.
+		const auto& feed = *section.microstrip;
+		const int a = feed.heightAxis, b = 3 - w - a;
+		std::array<double, 3> low{}, high{};
+		std::array<int, 3> field{};
+		low[w] = high[w] = start[w];
+		low[a] = std::min(feed.ground, feed.strip);
+		high[a] = std::max(feed.ground, feed.strip);
+		low[b] = feed.low;
+		high[b] = feed.high;
+		field[a] = feed.ground < feed.strip ? -1 : 1;
+		command << "feed = CSX.AddExcitation('port_excite_" << number << "', exc_type=0, exc_val=["
+			<< field[0] << "., " << field[1] << "., " << field[2] << ".])\n"
+			<< "feed.AddBox([" << low[0] << ", " << low[1] << ", " << low[2] << "], ["
+			<< high[0] << ", " << high[1] << ", " << high[2] << "], priority=5)\n";
+	}
 	// Leave the selected mode and all measurement files intact. Only the
 	// spatial source of an automatic, inhomogeneous two-conductor mode
 	// uses a lower frequency. The time-domain excitation is unchanged.
@@ -210,7 +229,7 @@ void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, c
 	const double sourceHz = 0.1 * highHz;
 	std::optional<PortModeSolver::Mode> source;
 	double sourceSign = sign;
-	if (automaticExcitation && !homogeneous && mode.lineImpedance && sourceHz > 0. && sourceHz != frequencyHz)
+	if (!section.microstrip && automaticExcitation && !homogeneous && mode.lineImpedance && sourceHz > 0. && sourceHz != frequencyHz)
 	{
 		try
 		{
@@ -238,7 +257,7 @@ void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, c
 			command << "print('WARNING: Port " << number << ": using the selected mode for excitation. "
 				"No matching low-frequency quasi-TEM mode found.')\n";
 	}
-	if (source || mask)
+	if (!section.microstrip && (source || mask))
 	{
 		writeProfile(fit, source ? *source : mode, sourceSign, x, y, directory, name + "_source", command, &walls);
 		command << "excitation, = CSX.GetPropertiesByName('port_excite_" << number << "')\n"
@@ -256,7 +275,7 @@ void GeneralPort::writePort(const Section& section, const CartesianFIT2D& fit, c
 	{
 		// An inhomogeneous waveguide may not propagate across the whole band.
 		command << "print('WARNING: Port " << number
-			<< ": adaptive projection unavailable. Using the fixed excitation profile.')\n";
+			<< ": adaptive projection unavailable. Using the fixed measurement profile.')\n";
 		return;
 	}
 	if (profiles.limited)
