@@ -31,6 +31,7 @@ class ViewerToolBar {
 public:
 	enum ButtonType : ot::UID {
 		Reset3DViewButton,
+		Fit3DViewButton,
 		ShowGeometryButton,
 		ShowMeshButton,
 		ShowSelectedButton,
@@ -96,6 +97,7 @@ private:
 	ot::UID m_visiblityGroupID;
 	ot::UID m_styleGroupID;
 	ot::UID m_resetView3DButtonID;
+	ot::UID m_fitView3DButtonID;
 	ot::UID m_showGeometryButtonID;
 	ot::UID m_showMeshButtonID;
 	ot::UID m_showSelectedButtonID;

@@ -394,32 +394,74 @@ void Viewer::reset()
 
 		osgCameraManipulator->setRotation(osgCameraManipulator->getRotation() * rotX * rotZ);
 
-		// Fit only the visible model, excluding the working plane and viewer overlays.
-		osg::ComputeBoundsVisitor boundsVisitor(osg::NodeVisitor::TRAVERSE_ACTIVE_CHILDREN);
-		model->getOSGRootNode()->accept(boundsVisitor);
-		const osg::BoundingBox& bounds = boundsVisitor.getBoundingBox();
-		if (!bounds.valid() || bounds.radius() <= 0.0) return;
+		fitView();
+	}
+}
 
-		const osg::Vec3d center = bounds.center();
-		const osg::Quat worldToView = osgCameraManipulator->getRotation().inverse();
-		const osg::Matrixd& projection = osgCamera->getProjectionMatrix();
-		constexpr double viewFraction = 0.85;
-		double distance = 0.0;
-		for (unsigned int i = 0; i < 8; ++i)
+void Viewer::fitView()
+{
+	if (!osgViewer || width() <= 0 || height() <= 0) return;
+
+	// Fit only the visible model, excluding the working plane and viewer overlays.
+	osg::ComputeBoundsVisitor boundsVisitor(osg::NodeVisitor::TRAVERSE_ACTIVE_CHILDREN);
+	model->getOSGRootNode()->accept(boundsVisitor);
+	const osg::BoundingBox& bounds = boundsVisitor.getBoundingBox();
+	if (!bounds.valid() || bounds.radius() <= 0.0) return;
+
+	const osg::Vec3d center = bounds.center();
+	const osg::Quat rotation = osgCameraManipulator->getRotation();
+	const osg::Quat worldToView = rotation.inverse();
+	const osg::Matrixd& projection = osgCamera->getProjectionMatrix();
+	constexpr double viewFraction = 0.85;
+	osg::Vec3d corners[8];
+	double nearestZ = 0.0;
+	for (unsigned int i = 0; i < 8; ++i)
+	{
+		corners[i] = worldToView * (osg::Vec3d(bounds.corner(i)) - center);
+		nearestZ = std::max(nearestZ, corners[i].z());
+	}
+
+	// Keep the nearest corner in front of the camera even for an end-on line.
+	double distance = 1.01 * nearestZ;
+
+	// At depth d - z each corner allows a lateral camera shift of (d - z) * slope.
+	// The smallest distance that fits all corners is where these intervals first overlap.
+	for (int axis = 0; axis < 2; ++axis)
+	{
+		const double slope = viewFraction / projection(axis, axis);
+		double left = 0.0;
+		double right = 0.0;
+		for (const auto& corner : corners)
 		{
-			// Each corner must fit at its own perspective depth (distance - offset.z()).
-			const osg::Vec3d offset = worldToView * (osg::Vec3d(bounds.corner(i)) - center);
-			const double x = std::abs(offset.x() * projection(0, 0));
-			const double y = std::abs(offset.y() * projection(1, 1));
-			distance = std::max(distance, offset.z() + std::max(x, y) / viewFraction);
+			left = std::min(left, corner[axis] - corner.z() * slope);
+			right = std::max(right, corner[axis] + corner.z() * slope);
 		}
+		distance = std::max(distance, (right - left) / (2.0 * slope));
+	}
 
-		if (distance > 0.0 && std::isfinite(distance))
+	if (!std::isfinite(distance) || distance <= 0.0) return;
+
+	// Center opposite projected edges, accounting for their different depths.
+	osg::Vec3d shift(0.0, 0.0, 0.0);
+	for (int axis = 0; axis < 2; ++axis)
+	{
+		double maxSlope = 0.0;
+		for (const auto& a : corners)
 		{
-			osgCameraManipulator->setCenter(center);
-			osgCameraManipulator->setDistance(distance);
+			for (const auto& b : corners)
+			{
+				const double slope = (a[axis] - b[axis]) / (2.0 * distance - a.z() - b.z());
+				if (slope > maxSlope)
+				{
+					maxSlope = slope;
+					shift[axis] = a[axis] - slope * (distance - a.z());
+				}
+			}
 		}
 	}
+
+	osgCameraManipulator->setCenter(center + rotation * shift);
+	osgCameraManipulator->setDistance(distance);
 }
 
 void Viewer::refresh(bool _ignoreUpdateSettingsRequest)

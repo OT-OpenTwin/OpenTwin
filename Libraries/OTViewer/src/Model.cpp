@@ -2815,6 +2815,13 @@ void Model::executeAction(ot::UID _buttonID) {
 	ViewerToolBar::ButtonType button = ViewerToolBar::instance().getButtonTypeFromUID(_buttonID);
 	switch (button) {
 	case ViewerToolBar::Reset3DViewButton: resetAllViews3D(); break;
+	case ViewerToolBar::Fit3DViewButton:
+		for (auto viewer : m_viewerList)
+		{
+			viewer->fitView();
+			viewer->refresh();
+		}
+		break;
 	case ViewerToolBar::ShowGeometryButton: showGeometrySceneNodesAction(); break;
 	case ViewerToolBar::ShowMeshButton: showMeshSceneNodesAction(); break;
 

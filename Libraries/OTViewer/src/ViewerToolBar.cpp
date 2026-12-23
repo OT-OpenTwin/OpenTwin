@@ -34,6 +34,7 @@ ViewerToolBar& ViewerToolBar::instance() {
 
 ViewerToolBar::ButtonType ViewerToolBar::getButtonTypeFromUID(ot::UID _uid) const {
 	if (_uid == m_resetView3DButtonID) return ButtonType::Reset3DViewButton;
+	else if (_uid == m_fitView3DButtonID) return ButtonType::Fit3DViewButton;
 	else if (_uid == m_showGeometryButtonID) return ButtonType::ShowGeometryButton;
 	else if (_uid == m_showMeshButtonID) return ButtonType::ShowMeshButton;
 	else if (_uid == m_showSelectedButtonID) return ButtonType::ShowSelectedButton;
@@ -105,6 +106,7 @@ void ViewerToolBar::setupUIControls3D(Model *model) {
 	m_removeItemIDList.push_front(m_styleGroupID = FrontendAPI::instance()->addMenuGroup(m_viewPageID, "Display Style"));
 
 	m_removeItemIDList.push_front(m_resetView3DButtonID = FrontendAPI::instance()->addMenuPushButton(m_operationsGroupID, "Reset View", "ResetView", "Space"));
+	m_removeItemIDList.push_front(m_fitView3DButtonID = FrontendAPI::instance()->addMenuPushButton(m_operationsGroupID, "Fit View", "FitView", "F"));
 
 	m_removeItemIDList.push_front(m_showSelectedButtonID = FrontendAPI::instance()->addMenuPushButton(m_visiblityGroupID, "Show Selected", "ShowSelected", "Ctrl+S"));
 	m_removeItemIDList.push_front(m_hideSelectedButtonID = FrontendAPI::instance()->addMenuPushButton(m_visiblityGroupID, "Hide Selected", "HideSelected", "Ctrl+H"));
@@ -317,6 +319,7 @@ void ViewerToolBar::resetControlsData() {
 	m_visiblityGroupID = 0;
 	m_styleGroupID = 0;
 	m_resetView3DButtonID = 0;
+	m_fitView3DButtonID = 0;
 	m_showGeometryButtonID = 0;
 	m_showMeshButtonID = 0;
 	m_showSelectedButtonID = 0;
