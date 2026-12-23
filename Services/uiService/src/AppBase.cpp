@@ -4661,6 +4661,16 @@ void AppBase::slotPlotCurveDoubleClicked(ot::PlotDataset* _dataset, bool _hasCon
 
 void AppBase::servicesUiSetupCompleted()
 {
+	// Fit the model after restoring the dock layout has set the 3D viewport size.
+	if (m_viewerComponent && getVisible3D())
+	{
+		const ViewerUIDtype modelID = m_viewerComponent->getActiveViewerModel();
+		if (modelID != 0)
+		{
+			m_viewerComponent->resetAllViews3D(modelID);
+		}
+	}
+
 	Q_EMIT servicesUiSetupComplete();
 }
 

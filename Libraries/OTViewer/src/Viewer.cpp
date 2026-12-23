@@ -64,6 +64,7 @@
 // OSG header
 #include <osg/Depth>
 #include <osg/Camera>
+#include <osg/ComputeBoundsVisitor>
 #include <osg/Material>
 #include <osgText/Text>
 #include <osg/BlendFunc>
@@ -392,6 +393,32 @@ void Viewer::reset()
 		rotZ.makeRotate(0.25 * M_PI, osg::Vec3d(0.0, 0.0, 1.0));
 
 		osgCameraManipulator->setRotation(osgCameraManipulator->getRotation() * rotX * rotZ);
+
+		// Fit only the visible model, excluding the working plane and viewer overlays.
+		osg::ComputeBoundsVisitor boundsVisitor(osg::NodeVisitor::TRAVERSE_ACTIVE_CHILDREN);
+		model->getOSGRootNode()->accept(boundsVisitor);
+		const osg::BoundingBox& bounds = boundsVisitor.getBoundingBox();
+		if (!bounds.valid() || bounds.radius() <= 0.0) return;
+
+		const osg::Vec3d center = bounds.center();
+		const osg::Quat worldToView = osgCameraManipulator->getRotation().inverse();
+		const osg::Matrixd& projection = osgCamera->getProjectionMatrix();
+		constexpr double viewFraction = 0.85;
+		double distance = 0.0;
+		for (unsigned int i = 0; i < 8; ++i)
+		{
+			// Each corner must fit at its own perspective depth (distance - offset.z()).
+			const osg::Vec3d offset = worldToView * (osg::Vec3d(bounds.corner(i)) - center);
+			const double x = std::abs(offset.x() * projection(0, 0));
+			const double y = std::abs(offset.y() * projection(1, 1));
+			distance = std::max(distance, offset.z() + std::max(x, y) / viewFraction);
+		}
+
+		if (distance > 0.0 && std::isfinite(distance))
+		{
+			osgCameraManipulator->setCenter(center);
+			osgCameraManipulator->setDistance(distance);
+		}
 	}
 }
 
