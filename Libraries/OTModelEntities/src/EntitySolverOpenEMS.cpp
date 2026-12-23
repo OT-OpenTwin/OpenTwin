@@ -43,7 +43,7 @@ void EntitySolverOpenEMS::createProperties(std::string& _meshFolderName, ot::UID
 	// Excitation types lists
 	std::list<std::string> excitationTypes{ "Gaussian", "Band Limited", "Automatic" };
 	
-	EntityPropertiesSelection::createProperty("Excitation", "Type", excitationTypes, "Gaussian", "OpenEMSSolver", getProperties());
+	EntityPropertiesSelection::createProperty("Excitation", "Type", excitationTypes, "Automatic", "OpenEMSSolver", getProperties());
 	EntityPropertiesDouble::createProperty("Excitation", "Fmin", 0, "OpenEMSSolver", getProperties())->setToolTip("Minimum excitation frequency");
 	EntityPropertiesDouble::createProperty("Excitation", "Fmax", 0, "OpenEMSSolver", getProperties())->setToolTip("Maximum excitation frequency");
 	EntityPropertiesInteger::createProperty("Excitation", "Fsamples", 201, "OpenEMSSolver", getProperties())->setToolTip("Number of frequency samples");

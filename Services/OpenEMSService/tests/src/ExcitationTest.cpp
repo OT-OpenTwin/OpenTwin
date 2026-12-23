@@ -19,12 +19,24 @@
 
 #include "BandLimitedExcitation.h"
 #include "ExcitationMonitor.h"
+#include "OTModelEntities/EntitySolverOpenEMS.h"
 #include "FieldDumpArguments.h"
 #include "SubprocessManager.h"
 
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
 #include <iostream>
+
+TEST(Excitation, NewSolverDefaultsToAutomatic)
+{
+	EntitySolverOpenEMS solver;
+	std::string folder = "Meshes", name = "Meshes/Test";
+	ot::UID folderId = 1, meshId = 2;
+	solver.createProperties(folder, folderId, name, meshId);
+	auto type = dynamic_cast<EntityPropertiesSelection*>(solver.getProperties().getProperty("Type", "Excitation"));
+	ASSERT_NE(type, nullptr);
+	EXPECT_EQ(type->getValue(), "Automatic");
+}
 
 TEST(Excitation, KaiserReportExcludesZeroTail)
 {
