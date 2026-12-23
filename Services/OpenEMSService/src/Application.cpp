@@ -25,6 +25,7 @@
 #include "FDTDSolver.h"
 
 // Open twin header
+#include "OTCommunication/ActionTypes.h"
 #include "OTCore/Variable/Variable.h"
 #include "OTCore/TypeNames.h"
 #include "OTServiceFoundation/UiComponent.h"
@@ -71,6 +72,7 @@ Application::Application()
 	m_runSolverButton = ot::ToolBarButtonCfg("OpenEMS", "Solver", "Run Solver", "Default/RunSolver");
 	m_runSolverButton.setButtonLockFlags(ot::LockType::ModelWrite);
 	connectToolBarButton(m_runSolverButton, this, &Application::handleRunSolver);
+	connectAction(OT_ACTION_CMD_AbortOperation, this, &Application::handleAbortOperation);
 
 	m_addLumpedPortButton = ot::ToolBarButtonCfg("OpenEMS", "Ports", "Add Lumped Port", "Default/FaceSelect");
 	m_addLumpedPortButton.setButtonLockFlags(ot::LockType::ModelWrite);
@@ -513,6 +515,12 @@ void Application::handleAddFarfieldDump(void)
 	this->getUiComponent()->selectEntity(ot::ModelServiceAPI::getCurrentVisualizationModelID(), farfieldDumpName);
 }
 
+void Application::handleAbortOperation(ot::JsonDocument&)
+{
+	SolverState expected = SolverState::Running;
+	m_solverState.compare_exchange_strong(expected, SolverState::AbortRequested);
+}
+
 void Application::solverThread(std::list<ot::EntityInformation> solverInfo, std::list<ot::EntityInformation> meshInfo, std::map<std::string, EntityBase*> solverMap) {
 	ot::LockTypes lock(ot::LockType::ModelWrite | ot::LockType::NavigationWrite | ot::LockType::ViewWrite | ot::LockType::Properties);
 
@@ -521,6 +529,11 @@ void Application::solverThread(std::list<ot::EntityInformation> solverInfo, std:
 	for (auto solver : solverInfo)
 	{
 		runSingleSolver(solver, meshInfo, solverMap[solver.getEntityName()]);
+		if (m_solverState == SolverState::AbortRequested)
+		{
+			m_solverState = SolverState::Idle;
+			break;
+		}
 	}
 
 	for (auto solver : solverMap)
@@ -594,14 +607,15 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::list<ot::E
 
 	std::string errorMessage;
 	bool success = false;
-	this->getUiComponent()->setProgressInformation("Running FDTD Solver", false);
+	m_solverState = SolverState::Running;
+	this->getUiComponent()->setProgressInformation("Running FDTD Solver", false, true);
 
 	try
 	{
 		const std::string script = fdtdSolver.generateRunCommand();
 		deleteSingleSolverResults(solverEntity);
-		process.execute(getOpenEMSDir(), tempDirPath, script, fdtdSolver.getEnergyStopLevel());
-		success = true;
+		success = process.execute(getOpenEMSDir(), tempDirPath, script, fdtdSolver.getEnergyStopLevel(),
+			[this]() { return m_solverState == SolverState::AbortRequested; });
 	}
 	catch (const std::string& error)
 	{
@@ -616,18 +630,39 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::list<ot::E
 		errorMessage = "Unknown error";
 	}
 
-	this->getUiComponent()->setProgress(100);
+	// Stop accepting aborts before committing any results.
+	SolverState expected = SolverState::Running;
+	const bool aborted = !m_solverState.compare_exchange_strong(expected, SolverState::Idle);
+	if (!aborted) this->getUiComponent()->setProgress(100);
 	this->getUiComponent()->closeProgressInformation();
 
-	const std::string message = success ? "\nOpenEMS solver successfully completed.\n" :
+	const std::string message = aborted ? "\nOpenEMS solver aborted by user.\n" :
+		success ? "\nOpenEMS solver successfully completed.\n" :
 		"\nERROR: OpenEMS solver failed (" + errorMessage + ")\n";
 	this->getUiComponent()->displayMessage(message);
 	std::string logFileText = process.getLogText() + message;
 
-	// Convert and store the results
+	// A controlled user stop still produces usable partial results.
 	if (success)
 	{
-		fdtdSolver.convertAndStoreResults(logFileText);
+		try
+		{
+			fdtdSolver.convertAndStoreResults(logFileText);
+		}
+		catch (const std::string& error)
+		{
+			errorMessage = error;
+		}
+		catch (const std::exception& error)
+		{
+			errorMessage = error.what();
+		}
+	}
+	if (!errorMessage.empty() && (success || aborted))
+	{
+		const std::string warning = "ERROR: " + errorMessage + "\n";
+		this->getUiComponent()->displayMessage(warning);
+		logFileText += warning;
 	}
 
 	// Remove the temp dir if requested

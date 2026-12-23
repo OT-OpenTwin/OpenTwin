@@ -311,6 +311,9 @@ namespace ot {
 			//! @param continuous Indicate whether the progress bar should show a continous animation (no percentages)
 			void setProgressInformation(std::string message, bool continuous);
 
+			//! @brief If abortable, the UI can send AbortOperation to this service after confirmation.
+			void setProgressInformation(std::string message, bool continuous, bool abortable);
+
 			//! @brief Will set the percentage of the progress bar
 			//! @param percentage The percentage for the progress bar
 			void setProgress(int percentage);

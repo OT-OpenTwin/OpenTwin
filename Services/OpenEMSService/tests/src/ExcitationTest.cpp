@@ -19,6 +19,8 @@
 
 #include "BandLimitedExcitation.h"
 #include "ExcitationMonitor.h"
+#include "FDTDSolver.h"
+#include <sstream>
 #include "OTModelEntities/EntitySolverOpenEMS.h"
 #include "FieldDumpArguments.h"
 #include "SubprocessManager.h"
@@ -26,6 +28,7 @@
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
 #include <iostream>
+#include <chrono>
 
 TEST(Excitation, NewSolverDefaultsToAutomatic)
 {
@@ -80,6 +83,150 @@ TEST(Excitation, GuardAndStepBudget)
 	send("FDTD timestep is: 1e-12 s;\n");
 	EXPECT_TRUE(root.exists("run_2/ABORT"));
 	EXPECT_FALSE(monitor.error().empty());
+}
+
+TEST(Excitation, TimestepWarningIsOnlyHiddenOnUserAbort)
+{
+	QTemporaryDir directory;
+	ASSERT_TRUE(directory.isValid());
+	QDir root(directory.path());
+	ASSERT_TRUE(root.mkdir("run_1"));
+	ExcitationMonitor monitor(root, 1.e-5);
+	auto send = [&](std::string line) { monitor.processLine(line); return line; };
+	send("OT_GAUSS 1\n");
+	const std::string warning = "RunFDTD: Warning: Max. number of timesteps was reached before the end-criteria of -50dB was reached... \r\n";
+	const std::string advice = "\tYou may want to choose a higher number of max. timesteps... \r\n";
+	EXPECT_EQ(send(warning), warning);
+	EXPECT_EQ(send(advice), advice);
+	monitor.requestUserStop();
+	EXPECT_TRUE(send("openEMS::CheckAbortCond(): Found file \"ABORT\", aborting simulation gracefully...\r\n").empty());
+	EXPECT_TRUE(send(warning).empty());
+	EXPECT_TRUE(send(advice).empty());
+	EXPECT_EQ(send("RunFDTD: Warning: other warning\n"), "RunFDTD: Warning: other warning\n");
+}
+
+static void checkUserAbortOutput(const std::string& log)
+{
+	EXPECT_EQ(log.find("openEMS::CheckAbortCond()"), std::string::npos) << log;
+	EXPECT_EQ(log.find("Max. number of timesteps was reached"), std::string::npos) << log;
+	EXPECT_EQ(log.find("higher number of max. timesteps"), std::string::npos) << log;
+	EXPECT_NE(log.find(" iterations:"), std::string::npos) << log;
+	EXPECT_EQ(log.find("Time for 1000000 iterations"), std::string::npos) << log;
+}
+
+// Allow the native engine to collect samples before requesting a stop.
+static auto abortDuringFirstRun(const SubprocessManager& process)
+{
+	using Clock = std::chrono::steady_clock;
+	return [&process, started = Clock::time_point{}]() mutable {
+		if (process.getLogText().find("Running FDTD engine") == std::string::npos) return false;
+		const auto now = Clock::now();
+		if (started == Clock::time_point{}) started = now;
+		return now - started >= std::chrono::milliseconds(250);
+	};
+}
+
+TEST(Excitation, UserAbortKeepsPartialResults)
+{
+	for (const double duration : { 0., 1.e-6 })
+	{
+		QTemporaryDir directory;
+		ASSERT_TRUE(directory.isValid());
+		SubprocessManager process([](int) {}, [](const std::string&) {});
+		const std::string script = std::string(bandLimitedExcitation) + R"PY(
+from pathlib import Path
+import numpy as np
+from openEMS import openEMS
+from CSXCAD import ContinuousStructure
+fdtd = openEMS(NrTS=1000000, EndCriteria=1e-12)
+fdtd.SetGaussExcite(1e9, 5e8)
+fdtd.SetBoundaryCond(['PEC'] * 6)
+csx = ContinuousStructure()
+fdtd.SetCSX(csx)
+grid = csx.GetGrid()
+grid.SetDeltaUnit(.001)
+for axis in 'xyz':
+    grid.AddLine(axis, np.arange(-10, 11, dtype=float))
+port = fdtd.AddLumpedPort(1, 50, [0,0,-1], [0,0,1], 'z', 1)
+path = Path.cwd()/'run_1'
+path.mkdir()
+run_excitation(fdtd, str(path), 1, )PY" + (duration ? "1e-6" : "0") + R"PY(, 1000000, numThreads=1)
+assert (path.parent/'ABORT').exists()
+assert not (path/'ABORT').exists()
+port.CalcPort(str(path), np.array([1e9]))
+assert len(port.ut_tot) > 1 and np.isfinite(port.ut_tot).all()
+assert np.isfinite(port.uf_inc).all()
+print('postprocessing complete')
+)PY";
+		try
+		{
+			ASSERT_TRUE(process.execute(qEnvironmentVariable("OPENTWIN_DEV_ROOT").toStdString() + "/Deployment/openEMSSolver",
+				directory.path().toStdString(), script, 1.e-12, abortDuringFirstRun(process)));
+		}
+		catch (const std::exception& error)
+		{
+			FAIL() << error.what() << "\n" << process.getLogText();
+		}
+		const auto& log = process.getLogText();
+		checkUserAbortOutput(log);
+		EXPECT_NE(log.find("postprocessing complete"), std::string::npos);
+		EXPECT_EQ(log.find("Energy stop criterion reached"), std::string::npos);
+	}
+}
+
+TEST(Excitation, AbortFirstOfTwoPorts)
+{
+	QTemporaryDir directory;
+	ASSERT_TRUE(directory.isValid());
+	const auto solverDir = qEnvironmentVariable("OPENTWIN_DEV_ROOT").toStdString() + "/Deployment/openEMSSolver";
+	const auto workDir = directory.path().toStdString();
+	std::stringstream script;
+	FDTDSolver::addPreparationData(script, solverDir, workDir);
+	GeneralPort::writePowerWaves(script);
+	script << bandLimitedExcitation << R"PY(
+max_steps = 1000000
+f_start, f_stop, f_samples = 5e8, 1.5e9, 11
+excitation_type = 'Gaussian'
+FDTD = openEMS(NrTS=max_steps, EndCriteria=1e-12)
+FDTD.SetBoundaryCond(['PEC'] * 6)
+CSX = ContinuousStructure()
+FDTD.SetCSX(CSX)
+grid = CSX.GetGrid()
+grid.SetDeltaUnit(.001)
+for axis in 'xyz':
+    grid.AddLine(axis, np.arange(-10, 11, dtype=float))
+ports = {i: FDTD.AddLumpedPort(i, 50, [x,0,-1], [x,0,1], 'z', 1)
+         for i, x in [(1,-4), (2,4)]}
+)PY";
+	FDTDSolver::addSolverRun(script, { {{1, 1.}}, {{2, 1.}} }, {}, false);
+	FDTDSolver::addSparameterPostprocessing(script);
+	script << R"PY(
+assert excitation_list == [{1: 1.}]
+for name in ['s1,1', 's2,1']:
+    data = np.loadtxt(Path(Sim_Path) / name)
+    assert data.shape == (f_samples, 3) and np.isfinite(data).all(), name
+    assert np.any(data[:,1:] != 0), name
+)PY";
+
+	SubprocessManager process([](int) {}, [](const std::string&) {});
+	try
+	{
+		ASSERT_TRUE(process.execute(solverDir, workDir, script.str(), 1.e-12, abortDuringFirstRun(process)));
+	}
+	catch (const std::exception& error)
+	{
+		FAIL() << error.what() << "\n" << process.getLogText();
+	}
+	const auto& log = process.getLogText();
+	EXPECT_NE(log.find("Starting solver run 1 of 2: excitation port 1"), std::string::npos) << log;
+	checkUserAbortOutput(log);
+	EXPECT_EQ(log.find("Starting solver run 2"), std::string::npos);
+	QDir root(directory.path());
+	EXPECT_TRUE(root.exists("run_1/port_u_1"));
+	EXPECT_TRUE(root.exists("run_1/port_u_2"));
+	EXPECT_FALSE(root.exists("run_2"));
+	EXPECT_FALSE(root.exists("s1,2"));
+	EXPECT_FALSE(root.exists("s2,2"));
 }
 
 TEST(FieldDump, OriginalCellCentresAtExtendedBoundaries)

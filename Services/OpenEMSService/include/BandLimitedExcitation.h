@@ -87,18 +87,22 @@ def run_excitation(fdtd, path, index, duration, max_steps, **kwargs):
     # OpenTwin's openEMS build excludes the absorbing layers from both the
     # native Gaussian stop criterion and the energy reported to our monitor.
     kwargs['exclude_pml_energy'] = True
-    if not duration:
-        fdtd.Run(path, cleanup=False, **kwargs)
-        return
     folder = Path(path).resolve()
     abort = folder / 'ABORT'
     abort.unlink(missing_ok=True)
     stats = folder / 'openEMS_stats.txt'
     stats.unlink(missing_ok=True)
     # SubprocessManager monitors the native progress lines for this run.
-    print(f'OT_KAISER {index} {duration} {max_steps}', flush=True)
     try:
-        if fdtd.Run(str(folder), cleanup=False, dump_statistics=True, **kwargs):
+        if duration:
+            print(f'OT_KAISER {index} {duration} {max_steps}', flush=True)
+            kwargs['dump_statistics'] = True
+        else:
+            print(f'OT_GAUSS {index}', flush=True)
+        status = fdtd.Run(str(folder), cleanup=False, **kwargs)
+        if not duration or (folder.parent / 'ABORT').exists():
+            return
+        if status:
             raise RuntimeError('openEMS setup failed')
         values = np.loadtxt(stats, comments='%')
         if values[3] <= duration:

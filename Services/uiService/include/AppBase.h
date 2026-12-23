@@ -173,6 +173,7 @@ public:
 	ot::UID getModelUID() const { return m_modelUid; };
 
 	ViewerComponent* getViewerComponent() const { return m_viewerComponent; };
+	StatusBarManager* getStatusBarManager() const { return m_statusBar; };
 	ExternalServicesComponent* getExternalServicesComponent() const { return m_ExternalServicesComponent; };
 	QueueableObjectHandler& getQueueableObjectHandler() { return m_queueableObjectHandler; };
 

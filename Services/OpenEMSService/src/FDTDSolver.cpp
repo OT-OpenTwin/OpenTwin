@@ -120,7 +120,7 @@ std::string FDTDSolver::generateRunCommand()
 
 	checkCartesianMesh(runCommand);
 
-	addPreparationData(runCommand);
+	addPreparationData(runCommand, openEMSPath, tempDirPath);
 	addUnits(runCommand);
 	addSolverSetup(runCommand);
 	auto meshData = readMeshLineInformation();
@@ -138,7 +138,9 @@ std::string FDTDSolver::generateRunCommand()
 	addPorts(runCommand);
 	addFieldDumps(runCommand);
 	addFarfieldDumps(runCommand);
-	addSolverRun(runCommand);
+	auto debug = dynamic_cast<EntityPropertiesBoolean*>(solverEntity->getProperties().getProperty("Debug"));
+	assert(debug != nullptr);
+	addSolverRun(runCommand, excitationList, portExtension, debug && debug->getValue());
 	addPostprocessing(runCommand);
 
 	return runCommand.str();
@@ -1016,7 +1018,7 @@ void FDTDSolver::addMesh(std::stringstream& runCommand)
 	}
 }
 
-void FDTDSolver::addPreparationData(std::stringstream &runCommand)
+void FDTDSolver::addPreparationData(std::stringstream& runCommand, const std::string& openEMSPath, const std::string& tempDirPath)
 {
 	runCommand << "#=================================================================================\n";
 	runCommand << "# Import python packages and set path variable\n";
@@ -1481,14 +1483,9 @@ void FDTDSolver::addSolverSetup(std::stringstream& runCommand)
 	runCommand << "f_samples = " << fSteps << "\n";
 }
 
-void FDTDSolver::addSolverRun(std::stringstream& runCommand)
+void FDTDSolver::addSolverRun(std::stringstream& runCommand, const std::list<std::map<int, double>>& excitationList,
+	const OpenEMSMeshFill::Extension& portExtension, bool debugFlag)
 {
-	EntityPropertiesBoolean* debug = dynamic_cast<EntityPropertiesBoolean*>(solverEntity->getProperties().getProperty("Debug"));
-	assert(debug != nullptr);
-
-	bool debugFlag = false;
-	if (debug != nullptr) debugFlag = debug->getValue();
-
 	runCommand << "#=================================================================================\n";
 	runCommand << "# Run FDTD solver\n";
 	runCommand << "#=================================================================================\n";
@@ -1546,6 +1543,9 @@ void FDTDSolver::addSolverRun(std::stringstream& runCommand)
 		"    excitation_list,\n"
 		"    start=1\n"
 		"):\n"
+		"    if (Path(Sim_Path) / 'ABORT').exists():\n"
+		"        excitation_list = excitation_list[:run_index - 1]\n"
+		"        break\n"
 		"    for port_number, data in port_excitations.items():\n"
 		"        amplitude = excitation_settings.get(\n"
 		"            port_number,\n"
@@ -2034,6 +2034,19 @@ std::string FDTDSolver::getPhiAngles(EntityFarfieldDump* farfieldDump)
 
 void FDTDSolver::convertAndStoreResults(const std::string& logFileText)
 {
+	// A user stop may have skipped some of the requested excitations.
+	const std::filesystem::path workDir(tempDirPath);
+	if (std::filesystem::exists(workDir / "ABORT"))
+	{
+		size_t count = 0;
+		while (count < excitationList.size() && std::filesystem::is_directory(workDir / ("run_" + std::to_string(count + 1))))
+		{
+			++count;
+		}
+		if (!count) return;
+		excitationList.resize(count);
+	}
+
 	timeStepWidth = readTimeStepWidthFromLogText(logFileText);
 	if (timeStepWidth == 0.0) throw(std::string("Unable to determine time step width."));
 

@@ -617,12 +617,21 @@ void ot::components::UiComponent::displayInformationPrompt(const std::string& _m
 
 void ot::components::UiComponent::setProgressInformation(std::string message, bool continuous)
 {
+	setProgressInformation(message, continuous, false);
+}
+
+void ot::components::UiComponent::setProgressInformation(std::string message, bool continuous, bool abortable)
+{
 	JsonDocument cmdDoc;
 	cmdDoc.AddMember(OT_ACTION_MEMBER, JsonString(OT_ACTION_CMD_UI_SetProgressVisibility, cmdDoc.GetAllocator()), cmdDoc.GetAllocator());
 	cmdDoc.AddMember(OT_ACTION_PARAM_SERVICE_ID, m_application->getServiceID(), cmdDoc.GetAllocator());
 	cmdDoc.AddMember(OT_ACTION_PARAM_MESSAGE, JsonString(message, cmdDoc.GetAllocator()), cmdDoc.GetAllocator());
 	cmdDoc.AddMember(OT_ACTION_PARAM_UI_CONTROL_VisibleState, true, cmdDoc.GetAllocator());
 	cmdDoc.AddMember(OT_ACTION_PARAM_UI_CONTROL_ContinuousState, continuous, cmdDoc.GetAllocator());
+	if (abortable)
+	{
+		cmdDoc.AddMember(OT_ACTION_PARAM_UI_CONTROL_Abortable, true, cmdDoc.GetAllocator());
+	}
 
 	std::string response;
 	m_application->sendMessage(true, this->getServiceName(), cmdDoc, response);

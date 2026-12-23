@@ -19,6 +19,7 @@
 
 // Frontend header
 #include "AppBase.h"
+#include "StatusBarManager.h"
 #include "ToolBar.h"
 #include "UserSettings.h"
 #include "ServiceDataUi.h"
@@ -2957,6 +2958,23 @@ void ExternalServicesComponent::handleSetProgressVisibility(ot::JsonDocument& _d
 	if (app != nullptr)
 	{
 		app->slotSetProgressBarVisibility(QString::fromStdString(message), visible, continuous);
+		if (visible && _document.HasMember(OT_ACTION_PARAM_UI_CONTROL_Abortable) && ot::json::getBool(_document, OT_ACTION_PARAM_UI_CONTROL_Abortable))
+		{
+			const ot::serviceID_t senderID = ot::json::getUInt(_document, OT_ACTION_PARAM_SERVICE_ID);
+			app->getStatusBarManager()->setAbortHandler([this, senderID]() {
+				auto receiver = m_serviceIdMap.find(senderID);
+				if (receiver == m_serviceIdMap.end())
+				{
+					return false;
+				}
+
+				ot::JsonDocument doc;
+				doc.AddMember(OT_ACTION_MEMBER, ot::JsonString(OT_ACTION_CMD_AbortOperation, doc.GetAllocator()), doc.GetAllocator());
+				doc.AddMember(OT_ACTION_PARAM_SERVICE_ID, AppBase::instance()->getServiceID(), doc.GetAllocator());
+				std::string response;
+				return sendRelayedRequest(EXECUTE, receiver->second->getServiceURL(), doc, response);
+			});
+		}
 	}
 }
 

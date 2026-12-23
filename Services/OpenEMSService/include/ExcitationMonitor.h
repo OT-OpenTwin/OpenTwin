@@ -36,13 +36,22 @@ public:
 	bool active() const { return !m_abortPath.isEmpty(); }
 	const std::string& error() const { return m_error; }
 
+	// The same native stop file is used for energy and user stops.
+	void requestUserStop()
+	{
+		m_userStop = true;
+		if (active() && !m_requested) requestStop();
+	}
+
 	void processLine(std::string& line)
 	{
-		if (line.starts_with("OT_KAISER "))
+		if (line.starts_with("OT_KAISER ") || line.starts_with("OT_GAUSS "))
 		{
-			std::istringstream input(line.substr(10));
+			const bool kaiser = line.starts_with("OT_KAISER ");
+			std::istringstream input(line.substr(kaiser ? 10 : 9));
 			unsigned int index = 0;
-			if (!(input >> index >> m_duration >> m_limit) || !index || !(m_duration > 0.))
+			m_duration = 0.;
+			if (!(input >> index) || !index || (kaiser && (!(input >> m_duration >> m_limit) || !(m_duration > 0.))))
 			{
 				m_error = "Invalid excitation monitor parameters.";
 				return;
@@ -50,10 +59,11 @@ public:
 			m_abortPath = m_workDir.filePath(QString("run_%1/ABORT").arg(index));
 			m_requested = false;
 			m_steps = 0;
+			if (m_userStop) requestStop();
 			line.clear();
 		}
 		else if (!active()) return;
-		else if (line.starts_with("FDTD timestep is:"))
+		else if (m_duration > 0. && line.starts_with("FDTD timestep is:"))
 		{
 			double dt = 0.;
 			std::istringstream input(line.substr(17));
@@ -97,13 +107,22 @@ public:
 				requestStop();
 		}
 		else if (m_requested && line.starts_with("openEMS::CheckAbortCond(): Found file \"ABORT\""))
-			line = m_error.empty() ? "Energy stop criterion reached after excitation.\n" : "ERROR: " + m_error + "\n";
-		else if (line.starts_with("Time for ")) m_abortPath.clear();
+		{
+			if (m_userStop) line.clear();
+			else line = m_error.empty() ? "Energy stop criterion reached after excitation.\n" : "ERROR: " + m_error + "\n";
+		}
+		// openEMS also reports a timestep limit when stopped by the user.
+		else if (m_userStop && m_requested &&
+			(line.starts_with("RunFDTD: Warning: Max. number of timesteps was reached before the end-criteria") ||
+			 line.starts_with("\tYou may want to choose a higher number of max. timesteps")))
+			line.clear();
+		else if (line.starts_with("Time for ") && line.find(" iterations") != std::string::npos) m_abortPath.clear();
 	}
 
 private:
 	void requestStop()
 	{
+		if (m_requested) return;
 		QFile abortFile(m_abortPath);
 		if (abortFile.open(QIODevice::WriteOnly | QIODevice::NewOnly)) m_requested = true;
 		else m_error = "Cannot request controlled openEMS stop: " + abortFile.errorString().toStdString();
@@ -117,4 +136,5 @@ private:
 	double m_steps = 0.;
 	unsigned int m_limit = 0;
 	bool m_requested = false;
+	bool m_userStop = false;
 };

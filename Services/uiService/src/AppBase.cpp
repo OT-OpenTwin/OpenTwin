@@ -2746,6 +2746,7 @@ void AppBase::slotShowOutputContextMenu(QPoint _pos)
 
 void AppBase::slotSetProgressBarVisibility(QString _progressMessage, bool _progressBaseVisible, bool _continuous)
 {
+	m_statusBar->setAbortHandler({});
 	if (_progressBaseVisible)
 	{
 		m_statusBar->get()->showProgress(_progressMessage, (_continuous ? -1 : 0));

@@ -24,11 +24,12 @@
 #include "OTServiceFoundation/ApplicationBase.h"
 
 // std header
+#include <atomic>
 #include <string>
 
 class EntityMeshCartesian;
 
-class Application : public ot::ApplicationBase, public ot::ButtonHandler {
+class Application : public ot::ApplicationBase, public ot::ActionHandler, public ot::ButtonHandler {
 public:
 	static Application* instance(void);
 	static void deleteInstance(void);
@@ -80,6 +81,10 @@ private:
 	bool checkFileOrDirExists(const std::string& path);
 	std::string getOpenEMSDir();
 	std::list<std::string> getSelectedOpenEMSSolvers();
+
+	enum class SolverState { Idle, Running, AbortRequested };
+	std::atomic<SolverState> m_solverState{ SolverState::Idle };
+	void handleAbortOperation(ot::JsonDocument& _document);
 
 	ot::ToolBarButtonCfg m_addSolverButton;
 	ot::ToolBarButtonCfg m_runSolverButton;

@@ -25,6 +25,10 @@
 // Qt header
 #include <QtWidgets/qmainwindow.h>
 
+#include <functional>
+
+class QToolButton;
+
 class StatusBarManager
 {
 	OT_DECL_NOCOPY(StatusBarManager)
@@ -35,6 +39,7 @@ public:
 	~StatusBarManager();
 
 	void updateLogIntensityInfo();
+	void setAbortHandler(std::function<bool()> _handler);
 
 	ot::DefaultStatusBar* get() { return m_statusBar; };
 
@@ -42,5 +47,8 @@ private:
 	ot::DefaultStatusBar* m_statusBar;
 
 	ot::Label* m_logIntensity;
+	QToolButton* m_abortButton;
+	std::function<bool()> m_abortHandler;
+	size_t m_progressGeneration = 0;
 
 };

@@ -25,10 +25,43 @@
 #include "OTWidgets/Style/IconManager.h"
 #include "OTWidgets/Widgets/Label.h"
 
+#include <QtWidgets/qmessagebox.h>
+#include <QtWidgets/qtoolbutton.h>
+
 StatusBarManager::StatusBarManager(QMainWindow* _window)
 {
 	m_statusBar = new ot::DefaultStatusBar(_window);
 	_window->setStatusBar(m_statusBar);
+
+	m_abortButton = new QToolButton(m_statusBar);
+	m_abortButton->setIcon(ot::IconManager::getIcon("Default/Cancel.png"));
+	m_abortButton->setIconSize(QSize(18, 18));
+	m_abortButton->setAutoRaise(true);
+	m_abortButton->setToolTip("Abort operation");
+	m_abortButton->hide();
+	m_statusBar->addRightCornerWidget(m_abortButton);
+	QObject::connect(m_abortButton, &QToolButton::clicked, m_statusBar, [this]() {
+		// The operation can finish or be replaced while the dialog is open.
+		const size_t generation = m_progressGeneration;
+		if (QMessageBox::question(m_statusBar, "Abort Operation", "Do you really want to abort the current operation?",
+			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes || generation != m_progressGeneration)
+		{
+			return;
+		}
+
+		auto handler = m_abortHandler;
+		if (handler && handler())
+		{
+			if (generation == m_progressGeneration)
+			{
+				setAbortHandler({});
+			}
+		}
+		else
+		{
+			QMessageBox::warning(m_statusBar, "Abort Operation", "Could not send the abort request.");
+		}
+	});
 
 	ot::Label* logIntensityL = new ot::Label("Log Intensity:", m_statusBar);
 	m_logIntensity = new ot::Label(m_statusBar);
@@ -41,6 +74,13 @@ StatusBarManager::StatusBarManager(QMainWindow* _window)
 
 StatusBarManager::~StatusBarManager()
 {
+}
+
+void StatusBarManager::setAbortHandler(std::function<bool()> _handler)
+{
+	++m_progressGeneration;
+	m_abortHandler = std::move(_handler);
+	m_abortButton->setVisible(static_cast<bool>(m_abortHandler));
 }
 
 void StatusBarManager::updateLogIntensityInfo()

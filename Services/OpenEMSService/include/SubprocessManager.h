@@ -29,7 +29,9 @@ public:
 	SubprocessManager(const std::function<void(int)>& _progress, const std::function<void(const std::string&)>& _output)
 		: m_progress(_progress), m_output(_output) {}
 
-	void execute(const std::string& _solverDir, const std::string& _workDir, const std::string& _script, double _energyStopLevel);
+	// Returns false if cancelled before launch. A controlled stop still produces results. Execution errors throw.
+	bool execute(const std::string& _solverDir, const std::string& _workDir, const std::string& _script, double _energyStopLevel,
+		const std::function<bool()>& _abortRequested = {});
 	const std::string& getLogText() const { return m_logText; }
 	static std::error_code removeWorkingDirectory(const std::string& directory);
 

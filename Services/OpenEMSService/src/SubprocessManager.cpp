@@ -54,7 +54,8 @@ std::error_code SubprocessManager::removeWorkingDirectory(const std::string& dir
 	return error;
 }
 
-void SubprocessManager::execute(const std::string& _solverDir, const std::string& _workDir, const std::string& _script, double _energyStopLevel)
+bool SubprocessManager::execute(const std::string& _solverDir, const std::string& _workDir, const std::string& _script, double _energyStopLevel,
+	const std::function<bool()>& _abortRequested)
 {
 	const QString solverDir = QString::fromStdString(_solverDir);
 	const QString workDir = QString::fromStdString(_workDir);
@@ -172,15 +173,33 @@ void SubprocessManager::execute(const std::string& _solverDir, const std::string
 		}
 	};
 	QObject::connect(&process, &QProcess::readyReadStandardOutput, readOutput);
+	if (_abortRequested && _abortRequested()) return false;
 	process.start(python, { "-B", "-u", script.fileName() });
 	if (!process.waitForStarted())
 	{
 		throw std::runtime_error("Cannot start " + python.toStdString() + ": " + process.errorString().toStdString());
 	}
 	process.closeWriteChannel();
-	if (process.state() != QProcess::NotRunning && !process.waitForFinished(-1))
+	// Only the solver thread may access QProcess. Poll even when the solver is silent.
+	bool aborted = false;
+	while (process.state() != QProcess::NotRunning)
 	{
-		throw std::runtime_error(process.errorString().toStdString());
+		if (!aborted && _abortRequested && _abortRequested())
+		{
+			aborted = true;
+			// Stop the active FDTD engine and prevent subsequent excitations.
+			QFile marker(QDir(workDir).filePath("ABORT"));
+			if (!marker.open(QIODevice::WriteOnly))
+			{
+				throw std::runtime_error("Cannot create abort file: " + marker.errorString().toStdString());
+			}
+			marker.close();
+			monitor.requestUserStop();
+		}
+		if (!process.waitForFinished(_abortRequested ? 100 : -1) && process.error() != QProcess::Timedout)
+		{
+			throw std::runtime_error(process.errorString().toStdString());
+		}
 	}
 	readOutput();
 	if (!monitor.error().empty()) throw std::runtime_error(monitor.error());
@@ -188,4 +207,5 @@ void SubprocessManager::execute(const std::string& _solverDir, const std::string
 	{
 		throw std::runtime_error("Python exit code " + std::to_string(process.exitCode()));
 	}
+	return true;
 }

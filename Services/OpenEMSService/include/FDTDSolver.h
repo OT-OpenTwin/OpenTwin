@@ -52,14 +52,17 @@ public:
 	void convertAndStoreResults(const std::string &logFileText);
 	double getEnergyStopLevel() const { return energyStopLevel; };
 
+	// Python script generation independent of the model service.
+	static void addPreparationData(std::stringstream& runCommand, const std::string& openEMSPath, const std::string& tempDirPath);
+	static void addSolverRun(std::stringstream& runCommand, const std::list<std::map<int, double>>& excitationList,
+		const OpenEMSMeshFill::Extension& portExtension, bool debugFlag);
+	static void addSparameterPostprocessing(std::stringstream& runCommand);
+
 private:
 	void checkCartesianMesh(std::stringstream& runCommand);
-	void addPreparationData(std::stringstream& runCommand);
 	void addSolverSetup(std::stringstream& runCommand);
 	void addMesh(std::stringstream& runCommand);
-	void addSolverRun(std::stringstream& runCommand);
 	void addPostprocessing(std::stringstream& runCommand);
-	void addSparameterPostprocessing(std::stringstream& runCommand);
 	void addFarfieldPostprocessing(std::stringstream& runCommand);
 	void addUnits(std::stringstream& runCommand);
 	void addPorts(std::stringstream& runCommand);
@@ -67,7 +70,7 @@ private:
 	void addLumpedPorts(std::stringstream& runCommand);
 	void addFieldDumps(std::stringstream& runCommand);
 	void addFarfieldDumps(std::stringstream& runCommand);
-	std::string escapeBackslashes(const std::string& input);
+	static std::string escapeBackslashes(const std::string& input);
 	void convertAndStoreFrequencyDomainDump(const std::string& resultFolder, const std::string& resultName, const std::string& fieldType, const std::string& postfix, const std::string& unit, EntityFieldDump* fieldDump);
 	void convertAndStoreTimeDomainDump(const std::string& resultFolder, const std::string& resultName, const std::string& fieldType, const std::string& postfix, const std::string& unit, EntityFieldDump* fieldDump);
 	void convertAndStoreScalarFrequencyDomainDump(const std::string& fileName, const std::string& resultName, const std::string& fieldType, const std::string& unit, double frequency);
