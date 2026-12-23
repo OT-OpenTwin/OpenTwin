@@ -76,7 +76,6 @@ exceptions:
 #include <qwt_scale_map.h>
 #include <qwt_curve_fitter.h>
 #include <qwt_clipper.h>
-#include <qwt_painter.h>
 
 namespace ot {
     namespace intern {
@@ -241,5 +240,6 @@ void ot::PolarPlotCurve::drawLines(QPainter* _painter, const QwtScaleMap& _azimu
         QwtClipper::clipPolygonF(clipRect, polyline);
     }
 
-    QwtPainter::drawPolyline(_painter, polyline);
+    // Draw in one pass to avoid seams between Qwt's raster line segments.
+    _painter->drawPolyline(polyline);
 }

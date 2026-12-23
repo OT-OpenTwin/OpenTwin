@@ -71,6 +71,9 @@ exceptions:
 #include "OTWidgets/Plot/Cartesian/CartesianPlotCurve.h"
 
 // Qwt header
+#include <qwt_clipper.h>
+#include <qwt_painter.h>
+#include <qwt_point_mapper.h>
 #include <qwt_symbol.h>
 
 // Qt header
@@ -114,7 +117,6 @@ ot::CartesianPlotCurve::CartesianPlotCurve(const QString& _title) :
 {
 	setZ(PlotBase::ItemZOrder::visibleCurves());
 	setRenderHint(QwtPlotItem::RenderHint::RenderAntialiased, true);
-	setPaintAttribute(QwtPlotCurve::PaintAttribute::FilterPointsAggressive, true);
 }
 
 // ###########################################################################################################################################################################################################################################################################################################################
@@ -158,6 +160,28 @@ void ot::CartesianPlotCurve::drawSeries(QPainter* _painter, const QwtScaleMap& _
 			_painter->restore();
 		}
 	}
+}
+
+void ot::CartesianPlotCurve::drawLines(QPainter* _painter, const QwtScaleMap& _xMap, const QwtScaleMap& _yMap, const QRectF& _canvasRect, int _from, int _to) const
+{
+	if (testCurveAttribute(Fitted) || brush().style() != Qt::NoBrush)
+	{
+		QwtPlotCurve::drawLines(_painter, _xMap, _yMap, _canvasRect, _from, _to);
+		return;
+	}
+
+	// Keep subpixel coordinates instead of rounding samples to the raster before antialiasing.
+	QwtPointMapper mapper;
+	mapper.setFlag(QwtPointMapper::WeedOutPoints, testPaintAttribute(FilterPoints));
+	QPolygonF line = mapper.toPolygonF(_xMap, _yMap, data(), _from, _to);
+	if (testPaintAttribute(ClipPolygons))
+	{
+		const qreal margin = QwtPainter::effectivePenWidth(_painter->pen());
+		const QRectF clipRect = intersectedClipRect(_canvasRect, _painter);
+		QwtClipper::clipPolygonF(clipRect.adjusted(-margin, -margin, margin, margin), line);
+	}
+
+	_painter->drawPolyline(line);
 }
 
 void ot::CartesianPlotCurve::drawSymbols(QPainter* _painter, const QwtSymbol& _symbol, const QwtScaleMap& _xMap, const QwtScaleMap& _yMap, const QRectF& _canvasRect, int _from, int _to) const
