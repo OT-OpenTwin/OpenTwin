@@ -93,7 +93,9 @@ void ot::PolarPlot::updateGrid() {
 	if (cfg.getGridVisible()) {
 		gridPen = QPen(QtFactory::toQBrush(cfg.getGridColor()), cfg.getGridLineWidth(), Qt::SolidLine);
 	}
-	m_grid->setPen(gridPen);
+	// setPen also overwrites the axis pens used for the outer ring and labels.
+	m_grid->setMajorGridPen(gridPen);
+	m_grid->setMinorGridPen(gridPen);
 }
 
 QwtPolarCurve* ot::PolarPlot::findNearestCurve(const QwtPointPolar& _pos, size_t& _pointIx) 
