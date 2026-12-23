@@ -26,6 +26,26 @@
 #include <gtest/gtest.h>
 #include <iostream>
 
+TEST(Excitation, KaiserReportExcludesZeroTail)
+{
+	ExcitationMonitor monitor(QDir(), 1.e-5);
+	auto send = [&](std::string line) { monitor.processLine(line); return line; };
+	const std::string length = "Excitation signal length is: 400000 timesteps (2.63351e-07s)\r\n";
+	const std::string limit = "Max. number of timesteps: 400000 ( --> 1 * Excitation signal length)\r\n";
+	EXPECT_EQ(send(length), length);
+	send("OT_KAISER 1 225e-9 400000\n");
+	EXPECT_EQ(send("FDTD timestep is: 6.58377e-13 s;\n"),
+		"FDTD timestep is: 6.58377e-13 s;\n"
+		"Excitation signal length: 341750 timesteps (225.00 ns)\n"
+		"Max. number of timesteps: 400000 (263.35 ns)\n"
+		"Available decay time: 58250 timesteps (38.35 ns)\n"
+		"WARNING: The remaining timesteps may be insufficient for the fields to decay.\n");
+	EXPECT_TRUE(send(length).empty());
+	EXPECT_TRUE(send(limit).empty());
+	send("Time for 400000 iterations\n");
+	EXPECT_EQ(send(limit), limit);
+}
+
 TEST(Excitation, GuardAndStepBudget)
 {
 	QTemporaryDir directory;

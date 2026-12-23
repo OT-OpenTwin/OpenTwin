@@ -108,7 +108,7 @@ void SubprocessManager::execute(const std::string& _solverDir, const std::string
 				timing.clear();
 			}
 			if (!pending.empty() || (lineStart && (ch == '\t' || ch == 'R' || ch == 'T' || ch == 'O' ||
-				ch == 'o' || ch == 'E' || (monitor.active() && (ch == 'F' || ch == '[')) ||
+				ch == 'o' || ch == 'E' || (monitor.active() && (ch == 'F' || ch == 'M' || ch == '[')) ||
 				!timing.empty() || (!meshFillReported && ch == 'C') || (meshFillReported && ch == 'F'))))
 			{
 				pending += ch;

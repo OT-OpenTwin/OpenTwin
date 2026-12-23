@@ -65,8 +65,12 @@ public:
 			}
 			m_steps = std::ceil(m_duration / dt);
 			std::ostringstream report;
-			report << "Excitation requires approximately " << std::fixed << std::setprecision(0) << m_steps
-				<< " timesteps (" << std::setprecision(1) << 100. * m_steps / m_limit << "% of maximum).\n";
+			const double remaining = m_steps < m_limit ? m_limit - m_steps : 0.;
+			report << std::fixed << "Excitation signal length: " << std::setprecision(0) << m_steps
+				<< " timesteps (" << std::setprecision(2) << m_duration * 1.e9 << " ns)\n"
+				<< "Max. number of timesteps: " << m_limit << " (" << m_limit * dt * 1.e9 << " ns)\n"
+				<< "Available decay time: " << std::setprecision(0) << remaining
+				<< " timesteps (" << std::setprecision(2) << remaining * dt * 1.e9 << " ns)\n";
 			if (m_steps >= m_limit)
 			{
 				m_error = "Excitation requires at least the maximum number of timesteps. Increase Max. timesteps or Fmin.";
@@ -78,6 +82,9 @@ public:
 			// Native diagnostics print dt with only six significant digits.
 			m_steps = std::ceil(m_duration / (dt * (1. - 5.e-6)));
 		}
+		// For custom pulses openEMS reports the full buffer, including the zero tail.
+		else if (m_steps > 0. && (line.starts_with("Excitation signal length is:") || line.starts_with("Max. number of timesteps:")))
+			line.clear();
 		else if (line.starts_with("[@") && !m_requested && m_steps > 0.)
 		{
 			const auto step = line.find("Timestep:");
