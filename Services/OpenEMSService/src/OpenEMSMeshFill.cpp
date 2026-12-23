@@ -150,7 +150,7 @@ namespace
 					int& offset = offsets[node][std::abs(face.normal) - 1];
 					if (offset && offset != sign)
 					{
-						throw std::runtime_error("Self-contact in PEC surface. Refine the mesh or select Geometry (STL).");
+						throw std::runtime_error("Self-contact in PEC surface. Refine the mesh.");
 					}
 					offset = sign;
 				}
@@ -314,7 +314,7 @@ void OpenEMSMeshFill::writeGeometry(EntityMeshCartesianData& mesh, const std::ve
 		{
 			if (!(static_cast<float>((*lines)[i]) > static_cast<float>((*lines)[i - 1])))
 			{
-				throw std::runtime_error("Mesh lines collapse at HDF5 float precision. Select Geometry (STL).");
+				throw std::runtime_error("Mesh lines collapse at HDF5 float precision. Increase the spacing between mesh lines.");
 			}
 		}
 	}

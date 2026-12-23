@@ -33,7 +33,6 @@
 #include "OTServiceFoundation/UiComponent.h"
 
 #include "OTModelEntities/EntitySolver.h"
-#include "OTModelEntities/EntitySolverOpenEMS.h"
 #include "OTModelEntities/EntityMeshCartesianItem.h"
 #include "OTModelEntities/EntityMeshCartesian.h"
 #include "OTModelEntities/EntityMeshCartesianData.h"
@@ -77,7 +76,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <numeric>
 #include <sstream>
 #include <iterator>
 #include <set>
@@ -126,26 +124,17 @@ std::string FDTDSolver::generateRunCommand()
 	addUnits(runCommand);
 	addSolverSetup(runCommand);
 	auto meshData = readMeshLineInformation();
-	auto solver = dynamic_cast<EntitySolverOpenEMS*>(solverEntity);
 	portSections.clear();
 	portModeFields.clear();
 	portExtension = {};
 	for (auto port : waveguidePortList)
 	{
 		auto section = extractPortSection(*solverEntity, *meshEntity, *port, true);
-		if (section.excitationPosition)
-			portExtension.request(section.plane.normal, section.plane.positive, GeneralPort::extensionCells);
+		portExtension.request(section.plane.normal, section.plane.positive, GeneralPort::extensionCells);
 		portSections.emplace(std::stoi(port->getNameOnly()), std::move(section));
 	}
 	addMesh(runCommand);
-	if (solver && solver->useCartesianMeshFill())
-	{
-		addMeshFill(*meshData, runCommand);
-	}
-	else
-	{
-		addGeometry(runCommand);
-	}
+	addMeshFill(*meshData, runCommand);
 	addPorts(runCommand);
 	addFieldDumps(runCommand);
 	addFarfieldDumps(runCommand);
@@ -1019,7 +1008,7 @@ void FDTDSolver::addMesh(std::stringstream& runCommand)
 		writeLinesArray(std::string(1, "xyz"[axis]), extended, runCommand);
 		for (auto& [number, section] : portSections)
 		{
-			if (section.plane.normal != axis || !section.excitationPosition) continue;
+			if (section.plane.normal != axis) continue;
 			const auto face = 2 * axis + (section.plane.positive ? 0 : 1);
 			const auto pml = portExtension.grading[face].pml;
 			GeneralPort::positionPort(section, extended, portExtension.cells[face], pml ? pml + 2 : GeneralPort::excitationOffset);
@@ -1218,7 +1207,7 @@ static void readMeshMaterials(EntityMeshCartesian* meshEntity, EntityMeshCartesi
 	auto conformal = dynamic_cast<EntityPropertiesBoolean*>(meshEntity->getProperties().getProperty("Conformal meshing"));
 	if (conformal && conformal->getValue())
 	{
-		throw std::runtime_error("Cartesian MeshFill requires a non-conformal mesh. Select Geometry (STL) for conformal meshes.");
+		throw std::runtime_error("Cartesian MeshFill requires a non-conformal mesh. Disable 'Conformal meshing' and regenerate the mesh.");
 	}
 
 	const auto ids = ot::ModelServiceAPI::getIDsOfFolderItemsOfType(meshData.getName(), "EntityMeshCartesianItem", true);
@@ -1369,14 +1358,8 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 		auto property = dynamic_cast<EntityPropertiesSelection*>(solver.getProperties().getProperty(key));
 		return property ? property->getValue() : std::string("PEC");
 	};
-	double from = 0., to = 0.;
 	if (forFDTD) GeneralPort::validateBoundary(port.getName(), plane, w, boundary(plane.normal, plane.positive ? "min" : "max"), grid->getSmallestStepWidth());
-	auto openEMS = dynamic_cast<EntitySolverOpenEMS*>(&solver);
-	const double outer = plane.positive ? w.front() : w.back();
-	const bool useBoundary = openEMS && openEMS->useCartesianMeshFill() &&
-		std::abs(plane.position - outer) <= 1.e-4 * grid->getSmallestStepWidth();
-	if (useBoundary) from = outer;
-	else findPortRange(plane.position, w, boundary(plane.normal, "min"), boundary(plane.normal, "max"), plane.positive ? 1. : -1., from, to);
+	const double from = snapToMeshLine(plane.position, w);
 	const size_t line = std::lower_bound(w.begin(), w.end(), from) - w.begin();
 	CartesianPortMask mask = microstrip ?
 		CartesianPortMask(*grid, region.low, region.high, plane.normal, line, plane.positive) :
@@ -1387,10 +1370,7 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 	readMeshMaterials(&mesh, *grid, entities, items, materials);
 	CartesianMeshFill fill(*grid, items, plane.normal);
 	std::vector<CartesianMeshFill::ItemIndex> cells;
-	auto readLayer = [&](size_t index, GeneralPort::Cells& result) {
-		fill.createPlaneFill(index, mask.getUBegin(), mask.getUEnd(), mask.getVBegin(), mask.getVEnd(), result);
-	};
-	readLayer(mask.getPlaneIndex(), cells);
+	fill.createPlaneFill(mask.getPlaneIndex(), mask.getUBegin(), mask.getUEnd(), mask.getVBegin(), mask.getVEnd(), cells);
 	if (microstrip)
 	{
 		// Check the actual layer used by FIT. A substrate face alone does
@@ -1431,19 +1411,14 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 		}
 		if (!grounded) throw std::runtime_error(port.getName() + ": expected PEC under the strip at the ground plane.");
 	}
-	if (forFDTD && !useBoundary)
-	{
-		const size_t measurement = std::lower_bound(w.begin(), w.end(), to) - w.begin();
-		GeneralPort::validateHomogeneity(port.getName(), plane, w, line, measurement, mask.getMask(), cells, materials, readLayer);
-	}
 	const auto& u = *lines[(plane.normal + 1) % 3];
 	const auto& v = *lines[(plane.normal + 2) % 3];
 	const auto pmc = GeneralPort::magneticWalls(mask, u.size() - 1, v.size() - 1, boundary);
 	std::vector<double> localU(u.begin() + mask.getUBegin(), u.begin() + mask.getUEnd() + 1);
 	std::vector<double> localV(v.begin() + mask.getVBegin(), v.begin() + mask.getVEnd() + 1);
-	GeneralPort::Section section{ plane, std::move(mask), std::move(localU), std::move(localV), std::move(cells), std::move(materials), to,
-		useBoundary ? std::optional<double>(outer) : std::nullopt, pmc };
-	if (microstrip && forFDTD && useBoundary)
+	GeneralPort::Section section{ plane, std::move(mask), std::move(localU), std::move(localV), std::move(cells), std::move(materials), from,
+		std::nullopt, pmc };
+	if (microstrip && forFDTD)
 	{
 		const int a = ground.axis, b = 3 - plane.normal - a;
 		const double base = ground.low[a];
@@ -1451,384 +1426,6 @@ GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMe
 			signal.low[b], signal.high[b] };
 	}
 	return section;
-}
-
-void FDTDSolver::addGeometry(std::stringstream& runCommand)
-{
-	// Loop through all entities below the mesh entities geometry folder. If this folder does not exist, raise an exception
-	ot::UIDList geometryEntitiesID = ot::ModelServiceAPI::getIDsOfFolderItemsOfType(meshEntity->getName() + "/Geometry", "EntityGeometry", true);
-	if (geometryEntitiesID.empty()) throw(std::string("Unable to read geometry from mesh"));
-
-	std::list<ot::EntityInformation> geometryEntitiesInfo;
-	ot::ModelServiceAPI::getEntityInformation(geometryEntitiesID, geometryEntitiesInfo);
-
-	// Read all geometry entities
-	DataBase::instance().prefetchDocumentsFromStorage(geometryEntitiesInfo);
-
-	std::list<EntityGeometry*> geometryEntities;
-	for (auto geomEntity : geometryEntitiesInfo)
-	{
-		EntityGeometry *geometry = dynamic_cast<EntityGeometry*>(ot::EntityAPI::readEntityFromEntityIDandVersion(geomEntity.getEntityID(), geomEntity.getEntityVersion()));
-		if (geometry == nullptr)
-		{
-			throw(std::string("Unable to read geometry from mesh"));
-		}
-		if (geometry->getName() != meshEntity->getName() + "/Geometry/Background")  // Ignore the background material, since this will be handled separately later
-		{
-			geometryEntities.push_back(geometry);
-		}
-	}
-
-	// Sort the geometry entities by material
-	ot::UIDList facetIdList;
-	std::set<std::string> materialNamesSet;
-	std::map<std::string, std::list<EntityGeometry*>> materialToGeometryMap;
-
-	for (auto geom : geometryEntities)
-	{
-		facetIdList.push_back(geom->getFacetsPrefetchID());
-
-		EntityPropertiesEntityList* material = dynamic_cast<EntityPropertiesEntityList*>(geom->getProperties().getProperty("Material"));
-		if (material == nullptr)
-		{
-			throw(std::string("No material defined for shape: " + geom->getName()));
-		}
-
-		std::string materialName = material->getValueName();
-		materialNamesSet.emplace(materialName);
-
-		materialToGeometryMap[materialName].push_back(geom);
-	}
-
-	std::list<std::string> materialNames(materialNamesSet.begin(), materialNamesSet.end());
-
-	std::list<ot::EntityInformation> facetEntitiesInfo;
-	ot::ModelServiceAPI::getEntityInformation(facetIdList, facetEntitiesInfo);
-
-	// Build a map for the facet entities id -> version information
-	std::map<ot::UID, ot::UID> facetIDtoVersionMap;
-	for (auto facetInfo : facetEntitiesInfo)
-	{
-		facetIDtoVersionMap[facetInfo.getEntityID()] = facetInfo.getEntityVersion();
-	}
-
-	std::list<ot::EntityInformation> materialEntitiesInfo;
-	ot::ModelServiceAPI::getEntityInformation(materialNames, materialEntitiesInfo);
-
-	// Read all facet entities
-	DataBase::instance().prefetchDocumentsFromStorage(facetEntitiesInfo);
-
-	// Read all relevant material entities
-	DataBase::instance().prefetchDocumentsFromStorage(materialEntitiesInfo);
-
-	// Create the materials one-by-one and add the corresponding objects (write the stl files and add them to the solver script)
-	std::list<EntityMaterial*> materialEntities;
-	std::list<EntityFacetData*> facetEntities;
-	int materialCount = 1;
-
-	// Determine the shape priorities (we store them as doubles combined for material and shape priorities. OpenEMS needs them as an integer)
-	std::map<std::string, double> shapeNameToPriorityMap;
-	for (auto material : materialEntitiesInfo)
-	{
-		EntityMaterial* materialEntity = dynamic_cast<EntityMaterial*>(ot::EntityAPI::readEntityFromEntityIDandVersion(material.getEntityID(), material.getEntityVersion()));
-		if (materialEntity == nullptr)
-		{
-			throw(std::string("Unable to load material: ") + material.getEntityName());
-		}
-
-		materialEntities.push_back(materialEntity);
-
-		EntityPropertiesDouble* meshPriority = dynamic_cast<EntityPropertiesDouble*>(materialEntity->getProperties().getProperty("Mesh priority"));
-		double materialPriority = meshPriority != nullptr ? meshPriority->getValue() : 0.0;
-
-		for (auto geomEntity : materialToGeometryMap[materialEntity->getName()])
-		{
-			EntityPropertiesDouble* shapePriorityProperty = dynamic_cast<EntityPropertiesDouble*>(geomEntity->getProperties().getProperty("Mesh priority"));
-			double shapePriority = shapePriorityProperty != nullptr ? shapePriorityProperty->getValue() : 0.0;
-
-			shapeNameToPriorityMap[geomEntity->getName()] = shapePriority + materialPriority;
-		}
-	}
-
-	std::map<std::string, int> shapeNameToPriorityIntMap = createIntegerPriorities(shapeNameToPriorityMap);
-
-	runCommand << "#=================================================================================\n";
-	runCommand << "# Define material and shapes\n";
-	runCommand << "#=================================================================================\n";
-
-	// Loop for all materials and store all shapes belonging to this material
-	for (auto materialEntity : materialEntities)
-	{
-		EntityPropertiesSelection* materialType = dynamic_cast<EntityPropertiesSelection*>(materialEntity->getProperties().getProperty("Material type"));
-
-		std::string openEMSMaterialName = "material" + std::to_string(materialCount);
-
-		double minPriority = DBL_MAX;
-
-		if (materialType->getValue() == "PEC")
-		{
-			runCommand << openEMSMaterialName << " = CSX.AddMetal(\"" << openEMSMaterialName << "\")\n";
-		}
-		else if (materialType->getValue() == "Volumetric")
-		{
-			EntityPropertiesDouble* permittivity = dynamic_cast<EntityPropertiesDouble*>(materialEntity->getProperties().getProperty("Permittivity (relative)"));
-			EntityPropertiesDouble* permeability = dynamic_cast<EntityPropertiesDouble*>(materialEntity->getProperties().getProperty("Permeability (relative)"));
-			EntityPropertiesDouble* conductivity = dynamic_cast<EntityPropertiesDouble*>(materialEntity->getProperties().getProperty("Conductivity"));
-
-			double epsilon = permittivity != nullptr ? permittivity->getValue() : 1.0;
-			double mue     = permeability != nullptr ? permeability->getValue() : 1.0;
-			double kappa   = conductivity != nullptr ? conductivity->getValue() : 0.0;
-
-			runCommand << openEMSMaterialName << " = CSX.AddMaterial(\"" << openEMSMaterialName << "\", epsilon=" << epsilon << ", mue=" << mue
-			           << ", kappa=" << kappa << ", sigma=0.0, density=" << materialEntity->getMassDensity() << ")\n";
-		}
-		else
-		{
-			assert(0); // Unknown material type
-		}
-
-		// Now add all shapes for this material
-		int shapeCount = 1;
-		for (auto geomEntity : materialToGeometryMap[materialEntity->getName()])
-		{
-			std::string stlFileName = tempDirPath + "\\shape" + std::to_string(materialCount) + "_" + std::to_string(shapeCount) + ".stl";
-
-			// Load the facets
-			EntityFacetData* facetData = dynamic_cast<EntityFacetData*>(ot::EntityAPI::readEntityFromEntityIDandVersion(geomEntity->getFacetsStorageObjectID(), facetIDtoVersionMap[geomEntity->getFacetsStorageObjectID()]));
-			if (facetData == nullptr)
-			{
-				throw(std::string("Unable to load facets for shape: ") + geomEntity->getName());
-			}
-
-			facetEntities.push_back(facetData);
-
-			if (!storeSTLGeometry(facetData, stlFileName))
-			{
-				throw(std::string("Unable to write facets as STL file: ") + stlFileName);
-			}
-
-			runCommand << "stl" << materialCount << "_" << shapeCount << " = " << openEMSMaterialName << ".AddPolyhedronReader(\"" << escapeBackslashes(stlFileName) << "\", priority = " << shapeNameToPriorityIntMap[geomEntity->getName()] << ")\n";
-			runCommand << "stl" << materialCount << "_" << shapeCount << ".ReadFile()\n";
-
-			maximumObjectPriority = std::max(maximumObjectPriority, shapeNameToPriorityIntMap[geomEntity->getName()]);
-
-			shapeCount++;
-		}
-
-		materialCount++;
-	}
-
-	// Clean up facet entities
-	for (auto facets : facetEntities)
-	{
-		delete facets;
-	}
-
-	// Clean up material entities
-	for (auto material : materialEntities)
-	{
-		delete material;
-	}
-
-	// Clean up geometry entities
-	for (auto geom : geometryEntities)
-	{
-		delete geom;
-	}
-
-	// Handle the background material
-	addBackgroundMaterial(runCommand);
-}
-
-void FDTDSolver::addBackgroundMaterial(std::stringstream& runCommand)
-{
-	EntityPropertiesSelection* backgroundMode = dynamic_cast<EntityPropertiesSelection*>(meshEntity->getProperties().getProperty("Background mode"));
-	EntityPropertiesEntityList* backgroundMaterial = dynamic_cast<EntityPropertiesEntityList*>(meshEntity->getProperties().getProperty("Background material"));
-
-	bool isPECBackground = false;
-	double epsilon       = 1.0;
-	double mue           = 1.0;
-	double kappa         = 0.0;
-	double density       = 0.0;
-
-	if (backgroundMode != nullptr)
-	{
-		if (backgroundMode->getValue() == "Field free")
-		{
-			isPECBackground = true;
-		}
-		else
-		{
-			if (backgroundMaterial != nullptr)
-			{
-				ot::EntityInformation backgroundInfo;
-				ot::ModelServiceAPI::getEntityInformation(backgroundMaterial->getValueName(), backgroundInfo);
-
-				EntityMaterial* materialEntity = dynamic_cast<EntityMaterial*>(ot::EntityAPI::readEntityFromEntityIDandVersion(backgroundInfo.getEntityID(), backgroundInfo.getEntityVersion()));
-				if (materialEntity == nullptr)
-				{
-					throw(std::string("Unable to load background material: ") + backgroundMaterial->getValueName());
-				}
-
-				EntityPropertiesSelection* materialType = dynamic_cast<EntityPropertiesSelection*>(materialEntity->getProperties().getProperty("Material type"));
-
-				if (materialType->getValue() == "PEC")
-				{
-					isPECBackground = true;
-				}
-				else if (materialType->getValue() == "Volumetric")
-				{
-					isPECBackground = false;
-
-					EntityPropertiesDouble* permittivity = dynamic_cast<EntityPropertiesDouble*>(materialEntity->getProperties().getProperty("Permittivity (relative)"));
-					EntityPropertiesDouble* permeability = dynamic_cast<EntityPropertiesDouble*>(materialEntity->getProperties().getProperty("Permeability (relative)"));
-					EntityPropertiesDouble* conductivity = dynamic_cast<EntityPropertiesDouble*>(materialEntity->getProperties().getProperty("Conductivity"));
-
-					epsilon = permittivity != nullptr ? permittivity->getValue() : 1.0;
-					mue     = permeability != nullptr ? permeability->getValue() : 1.0;
-					kappa   = conductivity != nullptr ? conductivity->getValue() : 0.0;
-					density = materialEntity->getMassDensity();
-				}
-			}
-			else
-			{
-				isPECBackground = false;
-			}
-		}
-	}
-
-	if (isPECBackground)
-	{
-		runCommand << "background = CSX.AddMetal(\"background\")\n";
-	}
-	else
-	{
-		runCommand << "background = CSX.AddMaterial(\"background\", epsilon=" << epsilon << ", mue=" << mue
-		           << ", kappa=" << kappa << ", sigma=0.0, density=" << density << ")\n";
-	}
-
-	runCommand << "background.AddBox(start = [" << xLines.front() << ", " << yLines.front() << ", " << zLines.front() << "], "
-		                            "stop = [" << xLines.back() << ", " << yLines.back() << ", " << zLines.back() << "], priority = 0)\n";
-}
-
-std::map<std::string, int> FDTDSolver::createIntegerPriorities(const std::map<std::string, double>& shapeNameToPriorityMap, double tolerance)
-{
-	std::vector<std::pair<std::string, double>> sortedPriorities(
-		shapeNameToPriorityMap.begin(),
-		shapeNameToPriorityMap.end()
-	);
-
-	// Sort by double priority in ascending order
-	std::sort(
-		sortedPriorities.begin(),
-		sortedPriorities.end(),
-		[](const auto& a, const auto& b)
-		{
-			return a.second < b.second;
-		}
-	);
-
-	std::map<std::string, int> result;
-
-	if (sortedPriorities.empty()) {
-		return result;
-	}
-
-	int integerPriority = 1;
-	double groupPriority = sortedPriorities.front().second;
-
-	for (const auto& [name, priority] : sortedPriorities) {
-		// Start a new group if the priority differs by more than the tolerance
-		if (std::abs(priority - groupPriority) > tolerance) {
-			++integerPriority;
-			groupPriority = priority;
-		}
-
-		result[name] = integerPriority;
-	}
-
-	return result;
-}
-
-bool FDTDSolver::storeSTLGeometry(EntityFacetData* facetData, const std::string &stlFileName)
-{
-	// We copy the node vector, since we want to make sure that all close points are snapped together
-	auto nodes = facetData->getNodeVector();
-	moveMergedNodesOutward(nodes, 1e-9, 1e-3 * minimumMeshStepWidth);
-
-	auto& triangles = facetData->getTriangleList();
-
-	std::ofstream file(stlFileName);
-	if (!file) {
-		return false;
-	}
-
-	file << std::scientific << std::setprecision(9);
-	file << "solid shape\n";
-
-	for (auto& triangle : triangles) {
-		const std::size_t i0 =
-			static_cast<std::size_t>(triangle.getNode(0));
-		const std::size_t i1 =
-			static_cast<std::size_t>(triangle.getNode(1));
-		const std::size_t i2 =
-			static_cast<std::size_t>(triangle.getNode(2));
-
-		if (i0 >= nodes.size() ||
-			i1 >= nodes.size() ||
-			i2 >= nodes.size()) {
-			return false;
-		}
-
-		auto& p0 = nodes[i0];
-		auto& p1 = nodes[i1];
-		auto& p2 = nodes[i2];
-
-		const double ux = p1.getCoord(0) - p0.getCoord(0);
-		const double uy = p1.getCoord(1) - p0.getCoord(1);
-		const double uz = p1.getCoord(2) - p0.getCoord(2);
-
-		const double vx = p2.getCoord(0) - p0.getCoord(0);
-		const double vy = p2.getCoord(1) - p0.getCoord(1);
-		const double vz = p2.getCoord(2) - p0.getCoord(2);
-
-		double nx = uy * vz - uz * vy;
-		double ny = uz * vx - ux * vz;
-		double nz = ux * vy - uy * vx;
-
-		const double length = std::sqrt(nx * nx + ny * ny + nz * nz);
-
-		if (length > 0.0) {
-			nx /= length;
-			ny /= length;
-			nz /= length;
-		}
-
-		file << "  facet normal " << nx << ' ' << ny << ' ' << nz << '\n';
-		file << "    outer loop\n";
-
-		file << "      vertex "
-			<< p0.getCoord(0) << ' '
-			<< p0.getCoord(1) << ' '
-			<< p0.getCoord(2) << '\n';
-
-		file << "      vertex "
-			<< p1.getCoord(0) << ' '
-			<< p1.getCoord(1) << ' '
-			<< p1.getCoord(2) << '\n';
-
-		file << "      vertex "
-			<< p2.getCoord(0) << ' '
-			<< p2.getCoord(1) << ' '
-			<< p2.getCoord(2) << '\n';
-
-		file << "    endloop\n";
-		file << "  endfacet\n";
-	}
-
-	file << "endsolid mesh\n";
-
-	return file.good();
 }
 
 void FDTDSolver::addSolverSetup(std::stringstream& runCommand)
@@ -3323,333 +2920,6 @@ bool FDTDSolver::parsePortNumber(const std::string& name, int& portNumber)
 	return result.ec == std::errc{} &&
 		result.ptr == end &&
 		portNumber >= 1;
-}
-
-void FDTDSolver::findPortRange(
-	double position,
-	const std::vector<double>& gridLines,
-	const std::string& minBoundary,
-	const std::string& maxBoundary,
-	double nx,
-	double &from,
-	double &to)
-{
-	constexpr std::size_t portIntervals = GeneralPort::probeDistance;
-	constexpr std::size_t pmlOffset = GeneralPort::excitationOffset;
-
-	if (gridLines.size() <= portIntervals)
-		throw std::string("Not enough grid lines for the port.");
-
-	if (!std::isfinite(position))
-		throw std::string("The port position is not finite.");
-
-	if (!std::isfinite(nx) || nx == 0.0)
-		throw std::string("The port normal component must not be zero.");
-
-	// Grid lines must be strictly increasing.
-	for (std::size_t i = 1; i < gridLines.size(); ++i)
-	{
-		if (gridLines[i] <= gridLines[i - 1])
-		{
-			throw std::string("Grid lines must be strictly increasing.");
-		}
-	}
-
-	if (position < gridLines.front()) position = gridLines.front();
-	if (position > gridLines.back()) position = gridLines.back();
-
-	const auto isPML = [](const std::string& boundary)
-		{
-			return boundary.rfind("PML", 0) == 0;
-		};
-
-	// Find the grid line closest to the requested position.
-	const auto upper = std::lower_bound(
-		gridLines.begin(),
-		gridLines.end(),
-		position);
-
-	std::size_t fromIndex;
-
-	if (upper == gridLines.begin())
-	{
-		fromIndex = 0;
-	}
-	else if (upper == gridLines.end())
-	{
-		fromIndex = gridLines.size() - 1;
-	}
-	else
-	{
-		const std::size_t upperIndex =
-			static_cast<std::size_t>(upper - gridLines.begin());
-
-		const std::size_t lowerIndex = upperIndex - 1;
-
-		fromIndex =
-			std::abs(gridLines[upperIndex] - position) <
-			std::abs(position - gridLines[lowerIndex])
-			? upperIndex
-			: lowerIndex;
-	}
-
-	if (nx > 0.0)
-	{
-		// The wave propagates from the minimum boundary towards + direction.
-		if (isPML(minBoundary))
-			fromIndex = std::max(fromIndex, pmlOffset);
-
-		if (fromIndex + portIntervals >= gridLines.size())
-		{
-			throw std::string("Not enough grid lines behind the port in positive direction.");
-		}
-
-		from = gridLines[fromIndex];
-		to = gridLines[fromIndex + portIntervals];
-
-		return;
-	}
-
-	// The wave propagates from the maximum boundary towards - direction.
-	if (isPML(maxBoundary))
-	{
-		if (gridLines.size() <= pmlOffset)
-		{
-			throw std::string("Not enough grid lines for the requested PML distance.");
-		}
-
-		fromIndex = std::min(
-			fromIndex,
-			gridLines.size() - 1 - pmlOffset);
-	}
-
-	if (fromIndex < portIntervals)
-	{
-		throw std::string("Not enough grid lines behind the port in negative direction.");
-	}
-
-	from = gridLines[fromIndex];
-	to = gridLines[fromIndex - portIntervals];
-}
-
-// Requires Geometry::Node::getNormal(int).
-std::size_t FDTDSolver::moveMergedNodesOutward(
-	std::vector<Geometry::Node>& nodes,
-	double mergeTolerance,
-	double clearance)
-{
-	if (!std::isfinite(clearance) || clearance <= 0.0)
-		throw std::invalid_argument("Invalid PEC clearance");
-
-	mergeCloseNodes(nodes, mergeTolerance);
-
-	using Vector = std::array<double, 3>;
-
-	struct NodeGroup {
-		std::vector<std::size_t> indices;
-		std::vector<Vector> normals;
-	};
-
-	// Coordinates are exactly identical after mergeCloseNodes().
-	std::map<Vector, NodeGroup> groups;
-
-	for (std::size_t i = 0; i < nodes.size(); ++i) {
-		const Vector position = {
-			nodes[i].getCoord(0),
-			nodes[i].getCoord(1),
-			nodes[i].getCoord(2)
-		};
-
-		Vector normal = {
-			nodes[i].getNormal(0),
-			nodes[i].getNormal(1),
-			nodes[i].getNormal(2)
-		};
-
-		const double length = std::hypot(
-			normal[0], normal[1], normal[2]);
-
-		if (!std::isfinite(length) || length <= 1.0e-15)
-			throw std::runtime_error("Invalid node normal");
-
-		for (double& component : normal)
-			component /= length;
-
-		NodeGroup& group = groups[position];
-		group.indices.push_back(i);
-
-		// Avoid weighting identical face normals multiple times.
-		bool alreadyPresent = false;
-
-		for (const Vector& existing : group.normals) {
-			const double dot =
-				normal[0] * existing[0] +
-				normal[1] * existing[1] +
-				normal[2] * existing[2];
-
-			if (dot > 1.0 - 1.0e-10) {
-				alreadyPresent = true;
-				break;
-			}
-		}
-
-		if (!alreadyPresent)
-			group.normals.push_back(normal);
-	}
-
-	for (auto& [position, group] : groups) {
-		Vector direction = { 0.0, 0.0, 0.0 };
-
-		for (const Vector& normal : group.normals)
-			for (int axis = 0; axis < 3; ++axis)
-				direction[axis] += normal[axis];
-
-		const double length = std::hypot(
-			direction[0], direction[1], direction[2]);
-
-		if (!std::isfinite(length) || length <= 1.0e-12)
-			throw std::runtime_error(
-				"Cannot determine outward direction");
-
-		for (double& component : direction)
-			component /= length;
-
-		// Ensure at least 'clearance' in every incident normal direction.
-		double minimumProjection = 1.0;
-
-		for (const Vector& normal : group.normals) {
-			const double projection =
-				direction[0] * normal[0] +
-				direction[1] * normal[1] +
-				direction[2] * normal[2];
-
-			minimumProjection =
-				std::min(minimumProjection, projection);
-		}
-
-		if (minimumProjection <= 1.0e-3)
-			throw std::runtime_error(
-				"Ambiguous outward direction at mesh node");
-
-		const double displacement =
-			clearance / minimumProjection;
-
-		const Vector movedPosition = {
-			position[0] + displacement * direction[0],
-			position[1] + displacement * direction[1],
-			position[2] + displacement * direction[2]
-		};
-
-		for (std::size_t index : group.indices) {
-			nodes[index].setCoords(
-				movedPosition[0],
-				movedPosition[1],
-				movedPosition[2]);
-		}
-	}
-
-	return groups.size();
-}
-
-// C++17. Include the header defining Geometry::Node BEFORE this header.
-// Uses getCoord(int) and setCoords(double, double, double).
-// The getters do not need to be const. Normals and UV parameters are preserved.
-// Merge connected components of the ORIGINAL point-distance graph:
-// each pair at Euclidean distance <= tolerance belongs to the same component.
-// All component members receive the original coordinates of its first point.
-// Connectivity is transitive: long chains can move a point by more than tolerance.
-// No entries are removed or reordered; existing triangle indices remain valid.
-// Return the number of non-representative points, including exact duplicates.
-// Use on export coordinates before float conversion and STL serialization.
-// Afterward check triangles for collapsed edges/zero area and check closure.
-std::size_t FDTDSolver::mergeCloseNodes(std::vector<Geometry::Node>& nodes, double tolerance)
-{
-	if (!std::isfinite(tolerance) || tolerance <= 0.0)
-		throw std::invalid_argument("Invalid merge tolerance");
-
-	for (auto& node : nodes)
-		for (int axis = 0; axis < 3; ++axis)
-			if (!std::isfinite(node.getCoord(axis)))
-				throw std::invalid_argument("Non-finite node coordinate");
-
-	const std::size_t count = nodes.size();
-	if (count < 2)
-		return 0;
-
-	using Cell = std::array<std::int64_t, 3>;
-	std::map<Cell, std::vector<std::size_t>> grid;
-	std::vector<std::size_t> parent(count);
-	std::iota(parent.begin(), parent.end(), std::size_t{ 0 });
-
-	auto findRoot = [&](std::size_t index) {
-		while (parent[index] != index) {
-			parent[index] = parent[parent[index]];
-			index = parent[index];
-		}
-		return index;
-		};
-
-	// Subtract a local origin to avoid large absolute spatial-index coordinates.
-	const std::array<long double, 3> origin = {
-		nodes[0].getCoord(0), nodes[0].getCoord(1), nodes[0].getCoord(2) };
-
-	for (std::size_t i = 0; i < count; ++i) {
-		Cell cell;
-		for (std::size_t axis = 0; axis < 3; ++axis) {
-			// Cell width 2*tolerance leaves a margin for division rounding.
-			const long double scaled =
-				((static_cast<long double>(nodes[i].getCoord(static_cast<int>(axis)))
-					- origin[axis])
-					/ static_cast<long double>(tolerance)) * 0.5L;
-
-			// Also safe when long double has only double precision (MSVC).
-			if (!std::isfinite(scaled) || std::abs(scaled) > 1.0e14L)
-				throw std::out_of_range("Coordinate span too large for tolerance");
-			cell[axis] = static_cast<std::int64_t>(std::floor(scaled));
-		}
-
-		// Include neighboring cells, not just points with the same rounded key.
-		for (int dx = -1; dx <= 1; ++dx)
-			for (int dy = -1; dy <= 1; ++dy)
-				for (int dz = -1; dz <= 1; ++dz) {
-					const Cell neighbor = { cell[0] + dx, cell[1] + dy, cell[2] + dz };
-					const auto bucket = grid.find(neighbor);
-					if (bucket == grid.end())
-						continue;
-
-					for (std::size_t j : bucket->second) {
-						std::size_t a = findRoot(i);
-						std::size_t b = findRoot(j);
-						if (a == b)
-							continue;
-
-						const double distance = std::hypot(
-							nodes[i].getCoord(0) - nodes[j].getCoord(0),
-							nodes[i].getCoord(1) - nodes[j].getCoord(1),
-							nodes[i].getCoord(2) - nodes[j].getCoord(2));
-
-						if (distance <= tolerance) {
-							if (a > b)
-								std::swap(a, b);
-							parent[b] = a; // Keep the first point as representative.
-						}
-					}
-				}
-		grid[cell].push_back(i);
-	}
-
-	// Only now modify coordinates: all searches above used original positions.
-	std::size_t merged = 0;
-	for (std::size_t i = 0; i < count; ++i) {
-		const std::size_t representative = findRoot(i);
-		if (i == representative)
-			continue;
-		nodes[i].setCoords(nodes[representative].getCoord(0),
-			nodes[representative].getCoord(1),
-			nodes[representative].getCoord(2));
-		++merged;
-	}
-	return merged;
 }
 
 bool FDTDSolver::getGridDimensions(const std::vector<char>& data, int& nx, int& ny, int& nz)

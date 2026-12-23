@@ -51,10 +51,6 @@ namespace GeneralPort
 	// The measurement plane is the original boundary. The first original
 	// cell supplies the inward H sample for node interpolation.
 	inline constexpr size_t extensionCells = excitationOffset + probeDistance;
-	using ReadLayer = std::function<void(size_t, Cells&)>;
-	void validateHomogeneity(const std::string& port, const Plane& plane, const std::vector<double>& lines,
-		size_t excitation, size_t measurement, const std::vector<char>& mask, const Cells& reference,
-		const std::vector<OpenEMSMeshFill::Material>& materials, const std::function<void(size_t, Cells&)>& readLayer);
 
 	// Local grid lines and cell data in the same U-fast order as the port mask.
 	struct Microstrip

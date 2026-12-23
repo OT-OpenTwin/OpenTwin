@@ -34,15 +34,12 @@ class EntityBase;
 class EntityMeshCartesian;
 class EntityMeshCartesianData;
 class EntityUnits;
-class EntityFacetData;
 class ResultManager;
 class EntityModalPort;
 class EntityLumpedFDTDPort;
 class EntityFieldDump;
 class EntityFarfieldDump;
 class EntityVis2D3D;
-
-#include "OTModelEntities/Geometry.h"
 
 class FDTDSolver
 {
@@ -60,7 +57,6 @@ private:
 	void addPreparationData(std::stringstream& runCommand);
 	void addSolverSetup(std::stringstream& runCommand);
 	void addMesh(std::stringstream& runCommand);
-	void addGeometry(std::stringstream& runCommand);
 	void addSolverRun(std::stringstream& runCommand);
 	void addPostprocessing(std::stringstream& runCommand);
 	void addSparameterPostprocessing(std::stringstream& runCommand);
@@ -86,9 +82,6 @@ private:
 	void convert1DTimeSignal(const std::string& resultName, const std::string& fileName, const std::string& quantityName, ResultManager& result1D, int readDataColumnOnly = -1);
 	void convert1DFrequencySpectrum(const std::string& resultName, const std::string& fileName, const std::string& quantityName, ResultManager& result1D);
 	double readTimeStepWidthFromLogText(const std::string& logFileText);
-	bool storeSTLGeometry(EntityFacetData* facetData, const std::string& stlFileName);
-	std::map<std::string, int> createIntegerPriorities(const std::map<std::string, double>& shapeNameToPriorityMap, double tolerance = 1e-5);
-	void addBackgroundMaterial(std::stringstream& runCommand);
 	std::unique_ptr<EntityMeshCartesianData> readMeshLineInformation();
 	void addMeshFill(EntityMeshCartesianData& meshData, std::stringstream& runCommand);
 	void writeLinesArray(const std::string& direction, const std::vector<double>& linesArray, std::stringstream& runCommand);
@@ -98,7 +91,6 @@ private:
 	std::list<std::map<int, double>> parseExcitations(std::string_view input);
 	void readPorts();
 	bool parsePortNumber(const std::string& name, int& portNumber);
-	static void findPortRange(double position, const std::vector<double>& gridLines, const std::string& minBoundary, const std::string& maxBoundary, double nx, double& from, double& to);
 	void convertAndStoreSParameters(ResultManager& result1D);
 	void convertAndStorePortImpedances(ResultManager& result1D);
 	void convertAndStoreFarfields(const std::string &resultFolderName, const std::string &excitationString, ResultManager &result1D);
@@ -115,11 +107,9 @@ private:
 	std::string getPhiAngles(EntityFarfieldDump* farfieldDump);
 	void addFrequencies(EntityFarfieldDump* fieldDump, std::set<double>& farfieldFrequencyList);
 	bool isFrequencyDump(EntityFieldDump* fieldDump);
-	std::size_t moveMergedNodesOutward(std::vector<Geometry::Node>& nodes, double mergeTolerance, double clearance);
-	std::size_t mergeCloseNodes(std::vector<Geometry::Node>& nodes, double tolerance);
 	bool getGridDimensions(const std::vector<char>& data, int& nx, int& ny, int& nz);
 	void fixPlanePLocation(int gridNx, int gridNy, int gridNz, EntityVis2D3D* visualizationEntity, EntityFieldDump* fieldDump);
-	double snapToMeshLine(double coordinate, const std::vector<double>& meshLines);
+	static double snapToMeshLine(double coordinate, const std::vector<double>& meshLines);
 	std::size_t removeNearlyEqualFrequencies(std::set<double>& frequencies, double relativeTolerance = 1e-3, double absoluteTolerance = 0.0);
 	void determineStructureDimensions(double& structureCx, double& structureCy, double& structureCz, double& structureD);
 	std::complex<double> readFieldDumpNormalization(const std::string& normFileName);
