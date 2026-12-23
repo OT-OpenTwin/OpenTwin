@@ -54,10 +54,9 @@
 #include "OTModelEntities/EntityAPI.h"
 
 #include "OTCADEntities/EntityGeometry.h"
-#include "OTCADEntities/EntityWaveguidePort.h"
+#include "OTCADEntities/EntityGeneralWaveguidePort.h"
 #include "OTCADEntities/MicrostripRegion.h"
 #include "OTCADEntities/EntityLumpedFDTDPort.h"
-#include "OTCADEntities/EntityMicrostripPort.h"
 #include "OTCADEntities/EntityFieldDump.h"
 #include "OTCADEntities/EntityFarfieldDump.h"
 
@@ -105,11 +104,6 @@ FDTDSolver::~FDTDSolver()
 		delete port;
 	}	
 	
-	for (auto port : microstripPortList)
-	{
-		delete port;
-	}
-
 	for (auto fieldDump : fieldDumpList)
 	{
 		delete fieldDump;
@@ -138,7 +132,6 @@ std::string FDTDSolver::generateRunCommand()
 	portExtension = {};
 	for (auto port : waveguidePortList)
 	{
-		if (port->getClassName() != EntityGeneralWaveguidePort::className()) continue;
 		auto section = extractPortSection(*solverEntity, *meshEntity, *port, true);
 		if (section.excitationPosition)
 			portExtension.request(section.plane.normal, section.plane.positive, GeneralPort::extensionCells);
@@ -646,133 +639,32 @@ void FDTDSolver::addPorts(std::stringstream& runCommand)
 
 	addWaveguidePorts(runCommand);
 	addLumpedPorts(runCommand);
-	addMicrostripPorts(runCommand);
 }
 
 void FDTDSolver::addWaveguidePorts(std::stringstream& runCommand)
 {
 	if (waveguidePortList.empty()) return;
 
-	// Here we create all ports first with excitation set on (this will be updated to the actual values in the solver run part).
-	// This is necessary to create the excitation data structures.
-	ot::UIDList facetIDList;
-	for (auto port : waveguidePortList)
-	{
-		if (port->getClassName() != EntityGeneralWaveguidePort::className())
-			facetIDList.push_back(port->getFacetsStorageID());
-	}
-
-	std::list<ot::EntityInformation> facetEntitiesInfo;
-	if (!facetIDList.empty())
-	{
-		ot::ModelServiceAPI::getEntityInformation(facetIDList, facetEntitiesInfo);
-		DataBase::instance().prefetchDocumentsFromStorage(facetEntitiesInfo);
-	}
-
 	for (auto port : waveguidePortList)
 	{
 		int portNumber = std::stoi(port->getNameOnly());
 
-		if (port->getClassName() == EntityGeneralWaveguidePort::className())
-		{
-			const auto& section = portSections.at(portNumber);
-			const auto fit = GeneralPort::makeFit(section, entityUnits->getScaleToSIDimension());
-			const double f = GeneralPort::modeFrequency(*port, *solverEntity);
-			const double frequencyHz = f * entityUnits->getScaleToSIFrequency();
-			const auto modes = GeneralPort::solveModes(*port, fit, frequencyHz);
-			// Only the fundamental mode participates in the FDTD port and S-parameters.
-			auto frequencyLimit = [&](const char* key) {
-				auto* property = dynamic_cast<EntityPropertiesDouble*>(solverEntity->getProperties().getProperty(key));
-				if (!property) throw std::runtime_error("Missing solver frequency range");
-				return property->getValue() * entityUnits->getScaleToSIFrequency();
-			};
-			auto* selectedFrequency = dynamic_cast<EntityPropertiesDouble*>(port->getProperties().getProperty("Mode frequency"));
-			GeneralPort::writePort(section, fit, modes.front(), frequencyHz, portNumber, tempDirPath, runCommand,
-				frequencyLimit("Fmin"), frequencyLimit("Fmax"), !selectedFrequency || selectedFrequency->getValue() == 0.);
-			portModeFields.emplace(portNumber, GeneralPort::resultFields(solverEntity->getName() + "/Results/Port Modes",
-				port->getNameOnly(), f, entityUnits->getFrequencyUnit(), section, fit, modes));
-			continue;
-		}
-
-		if (facetEntitiesInfo.empty()) throw std::runtime_error(port->getName() + ": missing port facets.");
-		std::unique_ptr<EntityBase> facets(ot::EntityAPI::readEntityFromEntityIDandVersion(facetEntitiesInfo.front().getEntityID(), facetEntitiesInfo.front().getEntityVersion()));
-		auto facetEntity = dynamic_cast<EntityFacetData*>(facets.get());
-		facetEntitiesInfo.pop_front();
-		if (!facetEntity || facetEntity->getNodeVector().empty())
-			throw std::runtime_error(port->getName() + ": invalid port facets.");
-		else
-		{
-			EntityPropertiesSelection* modeProperty = dynamic_cast<EntityPropertiesSelection*>(port->getProperties().getProperty("Mode"));
-			if (modeProperty == nullptr)
-			{
-				throw std::string("Invalid mode setting for port: " + port->getName());
-			}
-
-			std::string mode = modeProperty->getValue();
-
-			// Determine the exact port bounding box and the average port normal
-			double nx = 0.0, ny = 0.0, nz = 0.0;
-			BoundingBox box;
-
-			for (auto& node : facetEntity->getNodeVector())
-			{
-				box.extend(node.getCoord(0), node.getCoord(1), node.getCoord(2));
-				nx += node.getNormal(0);
-				ny += node.getNormal(1);
-				nz += node.getNormal(2);
-			}
-
-			nx /= -1.0 * facetEntity->getNodeVector().size();  // -, since the port face is pointing outward of the waveguide
-			ny /= -1.0 * facetEntity->getNodeVector().size();
-			nz /= -1.0 * facetEntity->getNodeVector().size();
-
-			double tolerance = 1e-4;
-
-			auto checkFace = [&](int axis, double low, double high, double normal, const std::vector<double>& lines,
-				const std::string& lowerBoundary, const std::string& upperBoundary) {
-				if (high - low > tolerance * minimumMeshStepWidth)
-					throw std::runtime_error(port->getName() + ": the selected port face must be planar.");
-				GeneralPort::validateBoundary(port->getName(), { axis, 0.5 * (low + high), normal > 0. }, lines,
-					normal > 0. ? lowerBoundary : upperBoundary, minimumMeshStepWidth);
-			};
-
-			if (fabs(ny) < tolerance && fabs(nz) < tolerance && fabs(fabs(nx) - 1.0) < tolerance)
-			{
-				// Port normal +/- x direction (u = y, v = z)
-				double from = 0.0, to = 0.0;
-				checkFace(0, box.getXmin(), box.getXmax(), nx, xLines, xminBoundary, xmaxBoundary);
-				findPortRange(0.5 * (box.getXmin() + box.getXmax()), xLines, xminBoundary, xmaxBoundary, nx, from, to);
-
-				runCommand << "start=np.array([" << from << ", " << box.getYmin() << ", " << box.getZmin() << "], dtype=float)\n";
-				runCommand << "stop =np.array([" << to << ", " << box.getYmax() << ", " << box.getZmax() << "], dtype=float)\n";
-				runCommand << "ports[" << portNumber << "] = FDTD.AddRectWaveGuidePort( " << portNumber << ", start, stop, 'x', " << box.getYmax() - box.getYmin() << "*gunit, " << box.getZmax() - box.getZmin() << "*gunit, '" << mode << "', 1)\n";
-
-			}
-			else if (fabs(nx) < tolerance && fabs(nz) < tolerance && fabs(fabs(ny) - 1.0) < tolerance)
-			{
-				// Port normal +/- y direction (u = z, v = x)
-				double from = 0.0, to = 0.0;
-				checkFace(1, box.getYmin(), box.getYmax(), ny, yLines, yminBoundary, ymaxBoundary);
-				findPortRange(0.5 * (box.getYmin() + box.getYmax()), yLines, yminBoundary, ymaxBoundary, ny, from, to);
-
-				runCommand << "start=np.array([" << box.getXmin() << ", " << from << ", " << box.getZmin() << "], dtype=float)\n";
-				runCommand << "stop =np.array([" << box.getXmax() << ", " << to << ", " << box.getZmax() << "], dtype=float)\n";
-				runCommand << "ports[" << portNumber << "] = FDTD.AddRectWaveGuidePort( " << portNumber << ", start, stop, 'y', " << box.getZmax() - box.getZmin() << "*gunit, " << box.getXmax() - box.getXmin() << "*gunit, '" << mode << "', 1)\n";
-
-			}
-			else if (fabs(nx) < tolerance && fabs(ny) < tolerance && fabs(fabs(nz) - 1.0) < tolerance)
-			{
-				// Port normal +/- z direction (u = x, v = y)
-				double from = 0.0, to = 0.0;
-				checkFace(2, box.getZmin(), box.getZmax(), nz, zLines, zminBoundary, zmaxBoundary);
-				findPortRange(0.5 * (box.getZmin() + box.getZmax()), zLines, zminBoundary, zmaxBoundary, nz, from, to);
-
-				runCommand << "start=np.array([" << box.getXmin() << ", " << box.getYmin() << ", " << from << "], dtype=float)\n";
-				runCommand << "stop =np.array([" << box.getXmax() << ", " << box.getYmax() << ", " << to << "], dtype=float)\n";
-				runCommand << "ports[" << portNumber << "] = FDTD.AddRectWaveGuidePort( " << portNumber << ", start, stop, 'z', " << box.getXmax() - box.getXmin() << "*gunit, " << box.getYmax() - box.getYmin() << "*gunit, '" << mode << "', 1)\n";
-			}
-			else throw std::runtime_error(port->getName() + ": port must be perpendicular to a mesh axis.");
-		}
+		const auto& section = portSections.at(portNumber);
+		const auto fit = GeneralPort::makeFit(section, entityUnits->getScaleToSIDimension());
+		const double f = GeneralPort::modeFrequency(*port, *solverEntity);
+		const double frequencyHz = f * entityUnits->getScaleToSIFrequency();
+		const auto modes = GeneralPort::solveModes(*port, fit, frequencyHz);
+		// Only the fundamental mode participates in the FDTD port and S-parameters.
+		auto frequencyLimit = [&](const char* key) {
+			auto* property = dynamic_cast<EntityPropertiesDouble*>(solverEntity->getProperties().getProperty(key));
+			if (!property) throw std::runtime_error("Missing solver frequency range");
+			return property->getValue() * entityUnits->getScaleToSIFrequency();
+		};
+		auto* selectedFrequency = dynamic_cast<EntityPropertiesDouble*>(port->getProperties().getProperty("Mode frequency"));
+		GeneralPort::writePort(section, fit, modes.front(), frequencyHz, portNumber, tempDirPath, runCommand,
+			frequencyLimit("Fmin"), frequencyLimit("Fmax"), !selectedFrequency || selectedFrequency->getValue() == 0.);
+		portModeFields.emplace(portNumber, GeneralPort::resultFields(solverEntity->getName() + "/Results/Port Modes",
+			port->getNameOnly(), f, entityUnits->getFrequencyUnit(), section, fit, modes));
 	}
 }
 
@@ -841,180 +733,6 @@ void FDTDSolver::addLumpedPorts(std::stringstream& runCommand)
 	}
 }
 
-void FDTDSolver::addMicrostripPorts(std::stringstream& runCommand)
-{
-	if (microstripPortList.empty()) return;
-
-	// Here we create all ports first with excitation set on (this will be updated to the actual values in the solver run part).
-	// This is necessary to create the excitation data structures.
-
-	runCommand << "pec = CSX.AddMetal(\"PEC\")\n\n";
-	
-	for (auto port : microstripPortList)
-	{
-		int portNumber = std::stoi(port->getNameOnly());
-
-		EntityPropertiesSelection* propagationDirProperty = dynamic_cast<EntityPropertiesSelection*>(port->getProperties().getProperty("Propagation direction"));
-		EntityPropertiesSelection* upDirProperty = dynamic_cast<EntityPropertiesSelection*>(port->getProperties().getProperty("Up direction"));
-		assert(propagationDirProperty && upDirProperty);
-
-		EntityPropertiesDouble* xMinProperty = dynamic_cast<EntityPropertiesDouble*>(port->getProperties().getProperty("#Xmin"));
-		EntityPropertiesDouble* xMaxProperty = dynamic_cast<EntityPropertiesDouble*>(port->getProperties().getProperty("#Xmax"));
-		EntityPropertiesDouble* yMinProperty = dynamic_cast<EntityPropertiesDouble*>(port->getProperties().getProperty("#Ymin"));
-		EntityPropertiesDouble* yMaxProperty = dynamic_cast<EntityPropertiesDouble*>(port->getProperties().getProperty("#Ymax"));
-		EntityPropertiesDouble* zMinProperty = dynamic_cast<EntityPropertiesDouble*>(port->getProperties().getProperty("#Zmin"));
-		EntityPropertiesDouble* zMaxProperty = dynamic_cast<EntityPropertiesDouble*>(port->getProperties().getProperty("#Zmax"));
-		assert(xMinProperty && xMaxProperty && yMinProperty && yMaxProperty && zMinProperty && zMaxProperty);
-
-		std::string propagationDirection = propagationDirProperty->getValue();
-		std::string upDirection = upDirProperty->getValue();
-
-		double xmin = xMinProperty->getValue();
-		double xmax = xMaxProperty->getValue();
-		double ymin = yMinProperty->getValue();
-		double ymax = yMaxProperty->getValue();
-		double zmin = zMinProperty->getValue();
-		double zmax = zMaxProperty->getValue();
-
-		// Normalize the bounds
-		if (xmin > xmax)
-			std::swap(xmin, xmax);
-		if (ymin > ymax)
-			std::swap(ymin, ymax);
-		if (zmin > zmax)
-			std::swap(zmin, zmax);
-
-		double tolerance = 1e-3 * minimumMeshStepWidth;
-
-		xmin = snapToMeshLine(xmin, xLines);
-		xmax = snapToMeshLine(xmax, xLines);
-		ymin = snapToMeshLine(ymin, yLines);
-		ymax = snapToMeshLine(ymax, yLines);
-		zmin = snapToMeshLine(zmin, zLines);
-		zmax = snapToMeshLine(zmax, zLines);
-
-		// If the up direction points into the positive coordinate direction, the start is at the upper coordinate bound
-		// (since the port must start at the conductor)
-		if (upDirection == "+X")
-		{
-			std::swap(xmin, xmax);
-		}
-		else if (upDirection == "+Y")
-		{
-			std::swap(ymin, ymax);
-		}
-		else if (upDirection == "+Z")
-		{
-			std::swap(zmin, zmax);
-		}
-
-		double feedShift = 0.0;
-		double measurementShift = 0.0;
-
-		const std::string propagationAxis = directionToAxis(propagationDirection);
-		const bool positiveDirection = propagationDirection.front() == '+';
-		const auto setPortShifts = [&](const std::vector<double>& meshLines, double& lower, double& upper,
-			const std::string& lowerBoundary, const std::string& upperBoundary)
-		{
-			constexpr size_t pmlCells = 8;
-			constexpr double measurementRatio = 0.75;
-			constexpr int measurementOffsetCells = 4;
-
-			// Leave room for the PML, the feed and all three voltage probes.
-			if (meshLines.size() < pmlCells + 5)
-			{
-				throw std::string("Insufficient length of microstrip port in propagation direction: " + port->getName());
-			}
-
-			const double direction = positiveDirection ? 1.0 : -1.0;
-			const double start = positiveDirection ? lower : upper;
-			const double stop = positiveDirection ? upper : lower;
-			const double boundaryPosition = positiveDirection ? meshLines.front() : meshLines.back();
-			const std::string& boundary = positiveDirection ? lowerBoundary : upperBoundary;
-
-			if (boundary != "PML_8" || std::abs(start - boundaryPosition) > tolerance)
-			{
-				throw std::string("The port is not backed by a PML boundary condition: " + port->getName());
-			}
-
-			// Skip the PML interface as well as the lines inside the PML.
-			const size_t feedIndex = positiveDirection ? pmlCells + 1 : meshLines.size() - pmlCells - 2;
-			const double feedPosition = meshLines[feedIndex];
-			const double baseMeasurementPosition = snapToMeshLine(start + measurementRatio * (stop - start), meshLines);
-			const auto baseMeasurementIndex = std::lower_bound(meshLines.begin(), meshLines.end(), baseMeasurementPosition) - meshLines.begin();
-			const auto stopIndex = std::lower_bound(meshLines.begin(), meshLines.end(), stop) - meshLines.begin();
-
-			// openEMS places voltage probes one grid line on either side of the measurement plane.
-			const auto measurementIndex = positiveDirection
-				? std::min(baseMeasurementIndex + measurementOffsetCells, stopIndex - 1)
-				: std::max(baseMeasurementIndex - measurementOffsetCells, stopIndex + 1);
-			const auto signedFeedIndex = static_cast<std::vector<double>::difference_type>(feedIndex);
-			const auto nextIndex = positiveDirection ? signedFeedIndex + 1 : signedFeedIndex - 1;
-			if (positiveDirection ? measurementIndex <= nextIndex : measurementIndex >= nextIndex)
-			{
-				throw std::string("Insufficient length of microstrip port in propagation direction: " + port->getName());
-			}
-
-			feedShift = direction * (feedPosition - start);
-			measurementShift = direction * (meshLines[measurementIndex] - start);
-
-			if (!positiveDirection)
-			{
-				std::swap(lower, upper);
-			}
-		};
-
-		if (propagationAxis == "x")
-		{
-			setPortShifts(xLines, xmin, xmax, xminBoundary, xmaxBoundary);
-		}
-		else if (propagationAxis == "y")
-		{
-			setPortShifts(yLines, ymin, ymax, yminBoundary, ymaxBoundary);
-		}
-		else if (propagationAxis == "z")
-		{
-			setPortShifts(zLines, zmin, zmax, zminBoundary, zmaxBoundary);
-		}
-
-		runCommand
-			<< "ports[" << portNumber << "] = FDTD.AddMSLPort(\n"
-			<< "    port_nr=" << portNumber << ",\n"
-			<< "    metal_prop = pec,\n"
-			<< "    start=[" << xmin << ", " << ymin << ", " << zmin << "],\n"
-			<< "    stop=[" << xmax << ", " << ymax << ", " << zmax << "],\n"
-			<< "    prop_dir='" << propagationAxis << "',\n"
-			<< "    exc_dir='" << directionToAxis(upDirection) << "',\n"
-			<< "    priority = " << maximumObjectPriority + 1 << ",\n"
-			<< "    FeedShift = " << feedShift << ",\n"
-			<< "    MeasPlaneShift = " << measurementShift << ",\n"
-			<< "    Feed_R = np.inf,\n"
-			<< "    excite=1\n)\n\n";
-	}
-}
-
-std::string FDTDSolver::directionToAxis(const std::string& direction)
-{
-	if (direction.size() != 2 ||
-		(direction[0] != '+' && direction[0] != '-'))
-	{
-		throw std::invalid_argument(
-			"Invalid direction: " + direction);
-	}
-
-	const char axis = static_cast<char>(
-		std::tolower(
-			static_cast<unsigned char>(direction[1])));
-
-	if (axis != 'x' && axis != 'y' && axis != 'z')
-	{
-		throw std::invalid_argument(
-			"Invalid direction: " + direction);
-	}
-
-	return std::string(1, axis);
-}
-
 void FDTDSolver::readPorts()
 {
 	std::list<std::string> portEntityNames = ot::ModelServiceAPI::getListOfFolderItems(solverEntity->getName() + "/Ports", false);
@@ -1030,7 +748,7 @@ void FDTDSolver::readPorts()
 	{
 		EntityBase* portEntity = ot::EntityAPI::readEntityFromEntityIDandVersion(port.getEntityID(), port.getEntityVersion());
 
-		EntityWaveguidePort* waveguidePort = dynamic_cast<EntityWaveguidePort*>(portEntity);
+		EntityGeneralWaveguidePort* waveguidePort = dynamic_cast<EntityGeneralWaveguidePort*>(portEntity);
 		if (waveguidePort != nullptr)
 		{
 			waveguidePortList.push_back(waveguidePort);
@@ -1073,29 +791,6 @@ void FDTDSolver::readPorts()
 			else
 			{
 				throw std::string("Invalid port name " + lumpedPort->getName());
-			}
-		}
-
-		EntityMicrostripPort* microstripPort = dynamic_cast<EntityMicrostripPort*>(portEntity);
-		if (microstripPort != nullptr)
-		{
-			microstripPortList.push_back(microstripPort);
-			portEntity = nullptr;
-
-			int portNumber = 0;
-
-			if (parsePortNumber(microstripPort->getName(), portNumber))
-			{
-				if (portList.count(portNumber) != 0)
-				{
-					throw std::string("Port number " + std::to_string(portNumber) + " has been multiply defined");
-				}
-
-				portList.emplace(portNumber);
-			}
-			else
-			{
-				throw std::string("Invalid port name " + microstripPort->getName());
 			}
 		}
 
@@ -1594,7 +1289,7 @@ void FDTDSolver::addMeshFill(EntityMeshCartesianData& meshData, std::stringstrea
 	maximumObjectPriority = 2;
 }
 
-GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMeshCartesian& mesh, EntityWaveguidePort& port, bool forFDTD)
+GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMeshCartesian& mesh, EntityGeneralWaveguidePort& port, bool forFDTD)
 {
 	auto load = [](const auto& key) {
 		ot::EntityInformation info;
@@ -2351,9 +2046,7 @@ void FDTDSolver::addSparameterPostprocessing(std::stringstream& runCommand)
 		"        # Determine the propagation axis: 0=x, 1=y, 2=z\n"
 		"        propagation_axis = None\n"
 		"\n"
-		"        if port_type == 'MSLPort':\n"
-		"            propagation_axis = int(port.prop_ny)\n"
-		"        elif port_type in ('RectWGPort', 'WaveguidePort', 'GeneralWaveguidePort'):\n"
+		"        if port_type == 'GeneralWaveguidePort':\n"
 		"            propagation_axis = int(port.exc_ny)\n"
 		"\n"
 		"        # LumpedPort does not support a reference-plane shift\n"

@@ -1,5 +1,5 @@
 // @otlicense
-// File: EntityWaveguidePort.cpp
+// File: EntityGeneralWaveguidePort.cpp
 // 
 // License:
 // Copyright 2025 by OpenTwin
@@ -24,10 +24,9 @@
 #include "OTCADEntities/EntityBrep.h"
 #include "OTCADEntities/EntityGeometry.h"
 #include "OTCADEntities/GeometryOperations.h"
-#include "OTCADEntities/EntityWaveguidePort.h"
+#include "OTCADEntities/EntityGeneralWaveguidePort.h"
 
-static EntityFactoryRegistrar<EntityWaveguidePort> registrar(EntityWaveguidePort::className());
-static EntityFactoryRegistrar<EntityGeneralWaveguidePort> generalRegistrar(EntityGeneralWaveguidePort::className());
+static EntityFactoryRegistrar<EntityGeneralWaveguidePort> registrar(EntityGeneralWaveguidePort::className());
 
 static void addModeProperties(EntityProperties& properties)
 {
@@ -39,44 +38,23 @@ static void addModeProperties(EntityProperties& properties)
 			->setToolTip("Number of modes in descending order of propagation constant squared.");
 }
 
-EntityWaveguidePort::EntityWaveguidePort() : EntityWaveguidePort(false)
-{
-}
-
-EntityWaveguidePort::EntityWaveguidePort(bool general) : EntityFaceAnnotation(0, nullptr, nullptr, nullptr)
-{
-	createProperties(general);
-}
-
-EntityWaveguidePort::EntityWaveguidePort(ot::UID ID, EntityBase *parent, EntityObserver *obs, ModelState *ms) :
-	EntityFaceAnnotation(ID, parent, obs, ms)
-{
-	createProperties();
-}
-
-void EntityWaveguidePort::createProperties(bool general)
+EntityGeneralWaveguidePort::EntityGeneralWaveguidePort() : EntityFaceAnnotation(0, nullptr, nullptr, nullptr)
 {
 	ot::EntityTreeItem treeItem = getTreeItem();
 	treeItem.setVisibleIcon("Default/FaceAnnotationVisible");
 	treeItem.setHiddenIcon("Default/FaceAnnotationHidden");
 	this->setDefaultTreeItem(treeItem);
 
-	if (general)
-	{
-		EntityPropertiesSelection::createProperty("Port", "Port type", { "Modal" }, "Modal", "GeneralWaveguidePort", getProperties());
-		EntityPropertiesBoolean::createProperty("Port", "Invert direction", false, "GeneralWaveguidePort", getProperties());
-		addModeProperties(getProperties());
-		return;
-	}
-	EntityPropertiesSelection::createProperty("Port", "Port type", { "Rectangular" }, "Rectangular", "WaveguidePort", getProperties());
-	EntityPropertiesSelection::createProperty("Port", "Mode", { "TE10", "TE01", "TE20", "TE21", "TE22", "TE30", "TE31", "TE32", "TE33" }, "TE10", "WaveguidePort", getProperties());
+	EntityPropertiesSelection::createProperty("Port", "Port type", { "Modal" }, "Modal", "GeneralWaveguidePort", getProperties());
+	EntityPropertiesBoolean::createProperty("Port", "Invert direction", false, "GeneralWaveguidePort", getProperties());
+	addModeProperties(getProperties());
 }
 
-EntityWaveguidePort::~EntityWaveguidePort()
+EntityGeneralWaveguidePort::~EntityGeneralWaveguidePort()
 {
 }
 
-bool EntityWaveguidePort::updateFromProperties(void)
+bool EntityGeneralWaveguidePort::updateFromProperties(void)
 {
 	// Now we need to update the entity after a property change
 	assert(getProperties().anyPropertyNeedsUpdate());
@@ -88,39 +66,36 @@ bool EntityWaveguidePort::updateFromProperties(void)
 	return false; // No property grid update necessary
 }
 
-void EntityWaveguidePort::addStorageData(bsoncxx::builder::basic::document &storage)
+void EntityGeneralWaveguidePort::addStorageData(bsoncxx::builder::basic::document &storage)
 {
 	// We store the parent class information first 
 	EntityFaceAnnotation::addStorageData(storage);
 }
 
-void EntityWaveguidePort::storeToDataBase(void)
+void EntityGeneralWaveguidePort::storeToDataBase(void)
 {
 	EntityFaceAnnotation::storeToDataBase();
 }
 
-void EntityWaveguidePort::readSpecificDataFromDataBase(const bsoncxx::document::view &doc_view, std::map<ot::UID, EntityBase *> &entityMap)
+void EntityGeneralWaveguidePort::readSpecificDataFromDataBase(const bsoncxx::document::view &doc_view, std::map<ot::UID, EntityBase *> &entityMap)
 {
 	// We read the parent class information first 
 	EntityFaceAnnotation::readSpecificDataFromDataBase(doc_view, entityMap);
-	if (getClassName() == EntityGeneralWaveguidePort::className())
+	// Keep the stored entity type compatible with existing projects.
+	auto* type = dynamic_cast<EntityPropertiesSelection*>(getProperties().getProperty("Port type"));
+	if (type && type->getValue() == "General")
 	{
-		// Keep the stored entity type compatible with existing projects.
-		auto* type = dynamic_cast<EntityPropertiesSelection*>(getProperties().getProperty("Port type"));
-		if (type && type->getValue() == "General")
-		{
-			type->clearOptions();
-			type->addOption("Modal");
-			type->setValue("Modal");
-			type->resetNeedsUpdate();
-		}
-		addModeProperties(getProperties());
+		type->clearOptions();
+		type->addOption("Modal");
+		type->setValue("Modal");
+		type->resetNeedsUpdate();
 	}
+	addModeProperties(getProperties());
 
 	resetModified();
 }
 
-void EntityWaveguidePort::postGeometryUpdates(void)
+void EntityGeneralWaveguidePort::postGeometryUpdates(void)
 {
 	clearText();
 	if (facets == nullptr) return;
@@ -209,7 +184,7 @@ void EntityWaveguidePort::postGeometryUpdates(void)
 	}
 }
 
-void EntityWaveguidePort::setTextStringFromName()
+void EntityGeneralWaveguidePort::setTextStringFromName()
 {
 	std::string name = getName();
 
@@ -218,7 +193,7 @@ void EntityWaveguidePort::setTextStringFromName()
 	textString = (pos == std::string::npos) ? name : name.substr(pos + 1);
 }
 
-void EntityWaveguidePort::setName(const std::string& _name)
+void EntityGeneralWaveguidePort::setName(const std::string& _name)
 {
 	EntityFaceAnnotation::setName(_name);
 	

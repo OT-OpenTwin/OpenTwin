@@ -1,5 +1,5 @@
 // @otlicense
-// File: EntityWaveguidePort.h
+// File: EntityGeneralWaveguidePort.h
 // 
 // License:
 // Copyright 2025 by OpenTwin
@@ -27,41 +27,27 @@
 // std header
 #include <string>
 
-class OT_CADENTITIES_API_EXPORT EntityWaveguidePort : public EntityFaceAnnotation
+class OT_CADENTITIES_API_EXPORT EntityGeneralWaveguidePort : public EntityFaceAnnotation
 {
 public:
-	EntityWaveguidePort();
-	EntityWaveguidePort(ot::UID ID, EntityBase *parent, EntityObserver *obs, ModelState *ms);
-	virtual ~EntityWaveguidePort();
+	EntityGeneralWaveguidePort();
+	virtual ~EntityGeneralWaveguidePort();
 
 	virtual bool updateFromProperties(void) override;
 
 	virtual void storeToDataBase(void) override;
 
-	static std::string className() { return "EntityWaveguidePort"; };
-	virtual std::string getClassName(void) const override { return EntityWaveguidePort::className(); };
+	static std::string className() { return "EntityGeneralWaveguidePort"; };
+	virtual std::string getClassName(void) const override { return EntityGeneralWaveguidePort::className(); };
 
 	virtual entityType getEntityType(void) const override { return TOPOLOGY; };
 
 	virtual void postGeometryUpdates(void) override;
 	virtual void setName(const std::string& _name) override;
 
-protected:
-	explicit EntityWaveguidePort(bool general);
-
 private:
-	void createProperties(bool general = false);
 	virtual int getSchemaVersion(void) override { return 1; };
 	virtual void addStorageData(bsoncxx::builder::basic::document &storage) override;
 	virtual void readSpecificDataFromDataBase(const bsoncxx::document::view &doc_view, std::map<ot::UID, EntityBase *> &entityMap) override;
 	void setTextStringFromName(void);
 };
-
-class OT_CADENTITIES_API_EXPORT EntityGeneralWaveguidePort : public EntityWaveguidePort
-{
-public:
-	EntityGeneralWaveguidePort() : EntityWaveguidePort(true) {}
-	static std::string className() { return "EntityGeneralWaveguidePort"; }
-	std::string getClassName() const override { return className(); }
-};
-

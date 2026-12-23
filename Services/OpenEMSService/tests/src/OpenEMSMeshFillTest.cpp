@@ -20,7 +20,7 @@
 #include "gtest/gtest.h"
 #include "OpenEMSMeshFill.h"
 #include "GeneralPort.h"
-#include "OTCADEntities/EntityWaveguidePort.h"
+#include "OTCADEntities/EntityGeneralWaveguidePort.h"
 #include "OTModelEntities/EntityFactory.h"
 #include "OTModelEntities/EntityFacetData.h"
 #include "SubprocessManager.h"
@@ -38,10 +38,8 @@
 #include <sstream>
 #include <fstream>
 
-TEST(GeneralPort, FactoryPreservesRectangularPortAndCreatesModalPort)
+TEST(GeneralPort, FactoryCreatesModalPort)
 {
-	EntityWaveguidePort original;
-	EXPECT_NE(original.getProperties().getProperty("Mode"), nullptr);
 	std::unique_ptr<EntityBase> created(EntityFactory::instance().create(EntityGeneralWaveguidePort::className()));
 	auto port = dynamic_cast<EntityGeneralWaveguidePort*>(created.get());
 	ASSERT_NE(port, nullptr);
@@ -60,7 +58,6 @@ TEST(GeneralPort, FactoryPreservesRectangularPortAndCreatesModalPort)
 	ASSERT_NE(count, nullptr);
 	EXPECT_DOUBLE_EQ(frequency->getValue(), 0.);
 	EXPECT_EQ(count->getValue(), 1);
-	EXPECT_EQ(original.getProperties().getProperty("Number of modes"), nullptr);
 	EntityFaceAnnotationData pick;
 	std::string name = "End";
 	pick.setData("Geometry/Guide", 42, name);

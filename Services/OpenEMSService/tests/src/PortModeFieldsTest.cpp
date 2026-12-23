@@ -19,7 +19,7 @@
 
 #include "PortModeFields.h"
 #include "AdaptivePortProfiles.h"
-#include "OTCADEntities/EntityWaveguidePort.h"
+#include "OTCADEntities/EntityGeneralWaveguidePort.h"
 #include "OTCADEntities/MicrostripRegion.h"
 #include "SubprocessManager.h"
 #include <QTemporaryDir>

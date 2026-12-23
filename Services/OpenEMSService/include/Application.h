@@ -61,13 +61,11 @@ public:
 	void handleAddSolver(void);
 	void handleRunSolver(void);
 	void handleAddLumpedPort(void);
-	void handleAddMicrostripPort(void);
-	void handleAddWaveguidePort(void);
 	void handleAddModalPort();
 	void handleCalculatePortModes();
 	void calculatePortModes(std::string solverName);
 	void handleAddModalMicrostripPort();
-	void startWaveguidePortSelection(bool general, bool microstrip = false);
+	void startModalPortSelection(bool microstrip = false);
 	void handleAddFieldDump(void);
 	void handleAddFarfieldDump(void);
 
@@ -86,8 +84,6 @@ private:
 	ot::ToolBarButtonCfg m_addSolverButton;
 	ot::ToolBarButtonCfg m_runSolverButton;
 	ot::ToolBarButtonCfg m_addLumpedPortButton;
-	ot::ToolBarButtonCfg m_addMicrostripPortButton;
-	ot::ToolBarButtonCfg m_addWaveguidePortButton;
 	ot::ToolBarButtonCfg m_addModalPortButton;
 	ot::ToolBarButtonCfg m_addModalMicrostripPortButton;
 	ot::ToolBarButtonCfg m_calculatePortModesButton;

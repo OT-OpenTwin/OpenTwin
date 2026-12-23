@@ -36,9 +36,8 @@ class EntityMeshCartesianData;
 class EntityUnits;
 class EntityFacetData;
 class ResultManager;
-class EntityWaveguidePort;
+class EntityGeneralWaveguidePort;
 class EntityLumpedFDTDPort;
-class EntityMicrostripPort;
 class EntityFieldDump;
 class EntityFarfieldDump;
 class EntityVis2D3D;
@@ -52,7 +51,7 @@ public:
 	virtual ~FDTDSolver();
 
 	std::string generateRunCommand();
-	static GeneralPort::Section extractPortSection(EntityBase& solver, EntityMeshCartesian& mesh, EntityWaveguidePort& port, bool forFDTD);
+	static GeneralPort::Section extractPortSection(EntityBase& solver, EntityMeshCartesian& mesh, EntityGeneralWaveguidePort& port, bool forFDTD);
 	void convertAndStoreResults(const std::string &logFileText);
 	double getEnergyStopLevel() const { return energyStopLevel; };
 
@@ -70,7 +69,6 @@ private:
 	void addPorts(std::stringstream& runCommand);
 	void addWaveguidePorts(std::stringstream& runCommand);
 	void addLumpedPorts(std::stringstream& runCommand);
-	void addMicrostripPorts(std::stringstream& runCommand);
 	void addFieldDumps(std::stringstream& runCommand);
 	void addFarfieldDumps(std::stringstream& runCommand);
 	std::string escapeBackslashes(const std::string& input);
@@ -122,7 +120,6 @@ private:
 	bool getGridDimensions(const std::vector<char>& data, int& nx, int& ny, int& nz);
 	void fixPlanePLocation(int gridNx, int gridNy, int gridNz, EntityVis2D3D* visualizationEntity, EntityFieldDump* fieldDump);
 	double snapToMeshLine(double coordinate, const std::vector<double>& meshLines);
-	std::string directionToAxis(const std::string& direction);
 	std::size_t removeNearlyEqualFrequencies(std::set<double>& frequencies, double relativeTolerance = 1e-3, double absoluteTolerance = 0.0);
 	void determineStructureDimensions(double& structureCx, double& structureCy, double& structureCz, double& structureD);
 	std::complex<double> readFieldDumpNormalization(const std::string& normFileName);
@@ -142,9 +139,8 @@ private:
 	std::map<int, std::vector<GeneralPort::ResultField>> portModeFields;
 	void storePortModeResults();
 	std::list<std::map<int, double>> excitationList;
-	std::list<EntityWaveguidePort*> waveguidePortList;
+	std::list<EntityGeneralWaveguidePort*> waveguidePortList;
 	std::list<EntityLumpedFDTDPort*> lumpedPortList;
-	std::list<EntityMicrostripPort*> microstripPortList;
 	std::list<EntityFieldDump*> fieldDumpList;
 	std::list<EntityFarfieldDump*> farfieldDumpList;
 	std::set<int> portList;

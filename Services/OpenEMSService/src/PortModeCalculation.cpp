@@ -21,7 +21,7 @@
 #include "FDTDSolver.h"
 #include "PortModeFields.h"
 
-#include "OTCADEntities/EntityWaveguidePort.h"
+#include "OTCADEntities/EntityGeneralWaveguidePort.h"
 #include "OTModelAPI/ModelServiceAPI.h"
 #include "OTModelEntities/EntityAPI.h"
 #include "OTModelEntities/EntityBinaryData.h"
