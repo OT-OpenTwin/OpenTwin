@@ -68,7 +68,7 @@ DataSourceManagerItem *DataSourceManager::getDataItem(ot::UID sourceID, ot::UID 
 		{
 			DataSourceManagerItem *newItem = DataSourceItemFactory::createSourceItem(resultEntity);
 
-			if (newItem->loadData(resultEntity, meshEntity))
+			if (newItem && newItem->loadData(resultEntity, meshEntity))
 			{
 				dataItems[std::pair<ot::UID, ot::UID>(dataID, dataVersion)] = newItem;
 			}

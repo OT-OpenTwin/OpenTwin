@@ -271,6 +271,7 @@ ExternalServicesComponent::ExternalServicesComponent(AppBase* _owner) :
 	connectAction(OT_ACTION_CMD_UI_VIEW_OBJ_AddMeshItemFromFacetDatabase, this, &ExternalServicesComponent::handleAddMeshItemFromFacetDatabase);
 
 	// Scene node updates
+	connectAction(OT_ACTION_CMD_UI_VIEW_SetPlotLoading, this, &ExternalServicesComponent::handleSetPlotLoading);
 	connectAction(OT_ACTION_CMD_UI_VIEW_UpdateVis2D3DNode, this, &ExternalServicesComponent::handleUpdateVis2D3DNode);
 	connectAction(OT_ACTION_CMD_UI_VIEW_OBJ_UpdateColor, this, &ExternalServicesComponent::handleUpdateObjectColor);
 	connectAction(OT_ACTION_CMD_UI_VIEW_OBJ_UpdateMeshColor, this, &ExternalServicesComponent::handleUpdateMeshColor);
@@ -3506,6 +3507,15 @@ void ExternalServicesComponent::handleRequestSceneNodeVisualizationIfNeeded(ot::
 // ###########################################################################################################################################################################################################################################################################################################################
 
 // Action handler: Scene node updates
+
+void ExternalServicesComponent::handleSetPlotLoading(ot::JsonDocument& _document)
+{
+	const bool loading = ot::json::getBool(_document, OT_ACTION_PARAM_Active);
+	for (ot::UID id : ot::json::getUInt64List(_document, OT_ACTION_PARAM_MODEL_EntityIDList))
+	{
+		ViewerAPI::setPlotLoading(id, loading);
+	}
+}
 
 void ExternalServicesComponent::handleUpdateVis2D3DNode(ot::JsonDocument& _document)
 {

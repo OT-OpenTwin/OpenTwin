@@ -306,6 +306,7 @@ public:
 
 	// Action handler: Scene node updates
 
+	void handleSetPlotLoading(ot::JsonDocument& _document);
 	void handleUpdateVis2D3DNode(ot::JsonDocument& _document);
 	void handleUpdateObjectColor(ot::JsonDocument& _document);
 	void handleUpdateMeshColor(ot::JsonDocument& _document);

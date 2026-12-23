@@ -27,6 +27,7 @@
 #include "OTViewer/ViewerView.h"
 #include "OTViewer/Rubberband.h"
 #include "OTViewer/GlobalModel.h"
+#include "OTViewer/Node/SceneNodeVTK.h"
 #include "OTViewer/FrontendAPI.h"
 #include "OTViewer/PlotManager.h"
 #include "OTViewer/ViewerToolBar.h"
@@ -389,6 +390,17 @@ void ViewerAPI::addVTKNode(ot::UID _osgModelID, const ot::EntityTreeItem& _treeI
 	catch (std::out_of_range)
 	{
 		throw std::exception("The specified model does not exist");
+	}
+}
+
+void ViewerAPI::setPlotLoading(ot::UID _entityID, bool _loading)
+{
+	if (auto model = GlobalModel::instance())
+	{
+		if (auto plot = dynamic_cast<SceneNodeVTK*>(model->getSceneNodeByEntityID(_entityID)))
+		{
+			plot->setPlotLoading(_loading && plot->isVisible());
+		}
 	}
 }
 

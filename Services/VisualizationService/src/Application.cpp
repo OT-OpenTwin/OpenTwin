@@ -42,6 +42,8 @@
 #include <thread>
 
 #include <map>
+#include <memory>
+#include <stdexcept>
 
 // The name of this service
 #define MY_SERVICE_NAME OT_INFO_SERVICE_TYPE_VisualizationService
@@ -93,8 +95,28 @@ void Application::propertyChanged(ot::JsonDocument& _doc)
 	ot::ModelServiceAPI::modelChangeOperationCompleted("visualization item created / updated");
 }
 
+void Application::notifyPlotLoading(const std::list<ot::UID>& entityIDs, bool loading)
+{
+	if (entityIDs.empty() || !getUiComponent()) return;
+
+	ot::JsonDocument doc;
+	doc.AddMember(OT_ACTION_MEMBER, ot::JsonString(OT_ACTION_CMD_UI_VIEW_SetPlotLoading, doc.GetAllocator()), doc.GetAllocator());
+	doc.AddMember(OT_ACTION_PARAM_MODEL_EntityIDList, ot::JsonArray(entityIDs, doc.GetAllocator()), doc.GetAllocator());
+	doc.AddMember(OT_ACTION_PARAM_Active, loading, doc.GetAllocator());
+	std::string response;
+	getUiComponent()->sendMessage(true, doc, response);
+}
+
 void Application::updateEntities(std::list<ot::UID> &entityIDs, std::list<ot::UID> &entityVersions, bool itemsVisible)
 {
+	if (entityIDs.size() != entityVersions.size())
+	{
+		if (itemsVisible) notifyPlotLoading(entityIDs, false);
+		OT_LOG_E("Mismatched visualization entity IDs and versions.");
+		return;
+	}
+	if (itemsVisible) notifyPlotLoading(entityIDs, true);
+
 	std::list<std::pair<unsigned long long, unsigned long long>> entitiesToUpdate;
 
 	while (!entityIDs.empty())
@@ -108,22 +130,48 @@ void Application::updateEntities(std::list<ot::UID> &entityIDs, std::list<ot::UI
 		entitiesToUpdate.push_back(std::pair<ot::UID, ot::UID>(entityID, entityVersion));
 	}
 
-	DataBase::instance().prefetchDocumentsFromStorage(entitiesToUpdate);
-
-	for (auto entity : entitiesToUpdate)
+	try
 	{
-		updateSingleEntity(entity.first, entity.second, itemsVisible);
+		DataBase::instance().prefetchDocumentsFromStorage(entitiesToUpdate);
+	}
+	catch (...)
+	{
+		// Fall back to loading each entity independently.
+		OT_LOG_W("Unable to prefetch visualization entities.");
 	}
 
+	for (const auto& entity : entitiesToUpdate)
+	{
+		std::string error;
+		try
+		{
+			updateSingleEntity(entity.first, entity.second, itemsVisible);
+			// Successful plots finish in the viewer when their scene node is ready.
+			continue;
+		}
+		catch (const std::exception& e)
+		{
+			error = e.what();
+		}
+		catch (...)
+		{
+			error = "Unknown error";
+		}
+
+		if (itemsVisible) notifyPlotLoading({ entity.first }, false);
+		const std::string message = "Unable to update plot " + std::to_string(entity.first) + ". " + error;
+		OT_LOG_E(message);
+		if (getUiComponent()) getUiComponent()->displayMessage("ERROR: " + message);
+	}
 }
 
 std::pair<ot::UID, ot::UID> Application::createDataItems(EntityVis2D3D *visEntity, std::string &colorRampData)
 {
 	// Update the visualization -> Create a new visualization data object
-	VtkDriver *vtkDriver = VtkDriverFactory::createDriver(visEntity);
+	std::unique_ptr<VtkDriver> vtkDriver(VtkDriverFactory::createDriver(visEntity));
 	if (vtkDriver == nullptr)
 	{
-		throw std::exception();
+		throw std::runtime_error("Unable to create VTK driver");
 	}
 
 	vtkDriver->setApplication(this);
@@ -133,15 +181,13 @@ std::pair<ot::UID, ot::UID> Application::createDataItems(EntityVis2D3D *visEntit
 	DataSourceManagerItem *dataItem = DataSourceManager::getDataItem(visEntity->getSourceID(), visEntity->getSourceVersion(), visEntity->getMeshID(), visEntity->getMeshVersion(), this->getModelComponent(), visEntity);
 	if (dataItem == nullptr)
 	{
-		throw std::exception();
+		throw std::runtime_error("Unable to load plot data source");
 	}
 
 	// Now build the osg node and convert it to a string
 	std::string nodeString = vtkDriver->buildSceneNode(dataItem, colorRampData);
 
-	// Delete the driver
-	delete vtkDriver;
-	vtkDriver = nullptr;
+	if (nodeString.empty()) throw std::runtime_error("Empty visualization data");
 
 	// Now we store the data in binary data items
 	return storeBinaryData(nodeString.c_str(), nodeString.size()+1);
@@ -149,11 +195,11 @@ std::pair<ot::UID, ot::UID> Application::createDataItems(EntityVis2D3D *visEntit
 
 void Application::updateSingleEntity(ot::UID entityID, ot::UID entityVersion, bool itemsVisible)
 {
-	EntityVis2D3D *visEntity = dynamic_cast<EntityVis2D3D*>(ot::EntityAPI::readEntityFromEntityIDandVersion(entityID, entityVersion));
+	std::unique_ptr<EntityBase> entity(ot::EntityAPI::readEntityFromEntityIDandVersion(entityID, entityVersion));
+	EntityVis2D3D *visEntity = dynamic_cast<EntityVis2D3D*>(entity.get());
 	if (visEntity == nullptr)
 	{
-		assert(0); // Wrong entity type of entity id / version
-		return;
+		throw std::runtime_error("Invalid visualization entity");
 	}
 
 	// Read all data from the entity
@@ -162,15 +208,7 @@ void Application::updateSingleEntity(ot::UID entityID, ot::UID entityVersion, bo
 
 	if (itemsVisible)
 	{
-		try
-		{
-			binaryDataItems = createDataItems(visEntity, colorRampData);
-		}
-		catch (std::exception)
-		{
-			getUiComponent()->displayMessage("ERROR: Unable to create the data item.");
-			return;
-		}
+		binaryDataItems = createDataItems(visEntity, colorRampData);
 	}
 
 	// Send the information about the new visualization data to the model. The model then updates the EntityVis2D item and sends the update message to the viewer.
@@ -198,5 +236,12 @@ void Application::sendNewVisualizationDataToModeler(EntityVis2D3D *visEntity, ot
 	requestDoc.AddMember(OT_ACTION_PARAM_MODEL_ColorRamp, ot::JsonString(colorRampData, requestDoc.GetAllocator()), requestDoc.GetAllocator());
 
 	std::string tmp;
-	sendMessage(false, OT_INFO_SERVICE_TYPE_MODEL, requestDoc, tmp);
+	if (!sendMessage(false, OT_INFO_SERVICE_TYPE_MODEL, requestDoc, tmp))
+	{
+		throw std::runtime_error("Unable to send visualization data to model");
+	}
+	OT_ACTION_IF_RESPONSE_ERROR(tmp)
+	{
+		throw std::runtime_error(tmp);
+	}
 }

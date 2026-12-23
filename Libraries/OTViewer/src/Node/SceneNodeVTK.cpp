@@ -27,6 +27,7 @@
 #include "OTDataStorage/DocumentAPI.h"
 
 #include <iomanip>
+#include <set>
 
 #include <osg/StateSet>
 #include <osg/Node>
@@ -47,6 +48,45 @@
 #include <osg/Texture2D>
 #include <osgDB/ReadFile>
 
+namespace
+{
+	// All visible VTK plots share the status bar on the UI thread.
+	std::set<const SceneNodeVTK*> pendingPlots;
+
+}
+
+void SceneNodeVTK::setPlotLoading(bool loading)
+{
+	if (loading)
+	{
+		if (pendingPlots.insert(this).second && pendingPlots.size() == 1)
+		{
+			FrontendAPI::instance()->setProgressBarVisibility("Updating plot data", true, true);
+		}
+	}
+	else if (pendingPlots.erase(this) && pendingPlots.empty() && FrontendAPI::instance())
+	{
+		FrontendAPI::instance()->setProgressBarVisibility("Updating plot data", false, true);
+	}
+}
+
+void SceneNodeVTK::loadOrRequestPlot()
+{
+	osg::Node* vtkNode = createOSGNodeFromVTK();
+	if (vtkNode)
+	{
+		m_shapeNode->addChild(vtkNode);
+		initialized = true;
+		setPlotLoading(false);
+	}
+	else
+	{
+		// Missing or deleted data may require repeated requests for the same plot.
+		setPlotLoading(true);
+		FrontendAPI::instance()->updateVTKEntity(getModelEntityID());
+	}
+}
+
 SceneNodeVTK::SceneNodeVTK() :
 	initialized(false),
 	dataID(0),
@@ -61,6 +101,7 @@ SceneNodeVTK::~SceneNodeVTK()
 	// Remove the OSG objects 
 	// This geometry node will always have a parent group or switch node
 
+	setPlotLoading(false);
 	deleteShapeNode();
 }
 
@@ -183,27 +224,11 @@ void SceneNodeVTK::setVisible(bool v)
 
 	if (v && !initialized)
 	{
-		if (dataID == 0)
-		{
-			// Here we need to send a message to the model for updating the item data
-			FrontendAPI::instance()->updateVTKEntity(getModelEntityID());
-		}
-		else
-		{
-			osg::Node *vtkNode = createOSGNodeFromVTK();
-
-			if (vtkNode == nullptr)
-			{
-				// This entity might have been deleted and needs to be regenerated
-				// This will also an update message to be queued which will then update the entity in a next step.
-				FrontendAPI::instance()->updateVTKEntity(getModelEntityID());
-			}
-			else
-			{
-				m_shapeNode->addChild(vtkNode);
-				initialized = true;
-			}
-		}
+		loadOrRequestPlot();
+	}
+	else if (!v)
+	{
+		setPlotLoading(false);
 	}
 
 	SceneNodeBase::setVisible(v);
@@ -261,19 +286,7 @@ void SceneNodeVTK::updateVTKNode(const std::string &projName, unsigned long long
 	
 	if (isVisible())
 	{
-		osg::Node *vtkNode = createOSGNodeFromVTK();
-
-		if (vtkNode == nullptr)
-		{
-			// This entity might have been deleted and needs to be regenerated
-			// This will also an update message to be queued which will then update the entity in a next step.
-			FrontendAPI::instance()->updateVTKEntity(getModelEntityID());
-		}
-		else
-		{
-			m_shapeNode->addChild(vtkNode);
-			initialized = true;
-		}
+		loadOrRequestPlot();
 	}
 }
 

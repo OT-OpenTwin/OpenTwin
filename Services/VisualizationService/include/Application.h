@@ -58,6 +58,7 @@ public:
 
 	void propertyChanged(ot::JsonDocument& _doc) override;
 private:
+	void notifyPlotLoading(const std::list<ot::UID>& entityIDs, bool loading);
 	void updateEntities(std::list<ot::UID> &entityIDs, std::list<ot::UID> &entityVersions, bool itemsVisible);
 	void updateSingleEntity(ot::UID entityID, ot::UID entityVersion, bool itemsVisible);
 	std::pair<ot::UID, ot::UID> storeBinaryData(const char *data, size_t dataLength);

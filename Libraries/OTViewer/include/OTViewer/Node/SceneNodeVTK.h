@@ -44,6 +44,7 @@ class SceneNodeVTK : public SceneNodeBase
 public:
 	SceneNodeVTK();
 	virtual ~SceneNodeVTK();
+	void setPlotLoading(bool loading);
 
 	virtual void setTransparent(bool t) override;
 	virtual void setWireframe(bool w) override;
@@ -58,6 +59,7 @@ public:
 
 private:
 	void deleteShapeNode(void);
+	void loadOrRequestPlot();
 	osg::Node *createOSGNodeFromVTK();
 	void reportTime(const std::string &message, std::time_t &timer);
 	std::string loadDataItem(unsigned long long entityID, unsigned long long entityVersion);
