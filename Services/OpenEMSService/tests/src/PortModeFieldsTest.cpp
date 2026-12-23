@@ -19,7 +19,7 @@
 
 #include "PortModeFields.h"
 #include "AdaptivePortProfiles.h"
-#include "OTCADEntities/EntityGeneralWaveguidePort.h"
+#include "OTCADEntities/EntityModalPort.h"
 #include "OTCADEntities/MicrostripRegion.h"
 #include "SubprocessManager.h"
 #include <QTemporaryDir>
@@ -111,7 +111,7 @@ TEST(PortModeFields, MagneticWallsInLocalSectionCoordinates)
 TEST(PortModeFields, MicrostripOrientationAndDimensions)
 {
 	using namespace MicrostripRegion;
-	EntityGeneralWaveguidePort port;
+	EntityModalPort port;
 	auto& props = port.getProperties();
 	auto* autoSize = EntityPropertiesBoolean::createProperty("Port Geometry", automatic, true, "Microstrip", props);
 	for (int i = 0; i < 3; ++i)
@@ -151,7 +151,7 @@ TEST(PortModeFields, MicrostripOrientationAndDimensions)
 TEST(PortModeFields, MicrostripFaceSelectionToQuasiTEM)
 {
 	using namespace MicrostripRegion;
-	EntityGeneralWaveguidePort port;
+	EntityModalPort port;
 	EntityFacetData signal, ground;
 	facets({ { -1., 1., 0. }, { 1., 1.1, 0. }, 2, false }, signal);
 	facets({ { -12., 0., 0. }, { 12., 0., 20. }, 1, false }, ground);

@@ -20,7 +20,7 @@
 #include "gtest/gtest.h"
 #include "OpenEMSMeshFill.h"
 #include "GeneralPort.h"
-#include "OTCADEntities/EntityGeneralWaveguidePort.h"
+#include "OTCADEntities/EntityModalPort.h"
 #include "OTModelEntities/EntityFactory.h"
 #include "OTModelEntities/EntityFacetData.h"
 #include "SubprocessManager.h"
@@ -38,16 +38,13 @@
 #include <sstream>
 #include <fstream>
 
-TEST(GeneralPort, FactoryCreatesModalPort)
+TEST(GeneralPort, FactoryLoadsModalPortByStoredType)
 {
-	std::unique_ptr<EntityBase> created(EntityFactory::instance().create(EntityGeneralWaveguidePort::className()));
-	auto port = dynamic_cast<EntityGeneralWaveguidePort*>(created.get());
+	std::unique_ptr<EntityBase> created(EntityFactory::instance().create("EntityModalPort"));
+	auto port = dynamic_cast<EntityModalPort*>(created.get());
 	ASSERT_NE(port, nullptr);
-	auto type = dynamic_cast<EntityPropertiesSelection*>(port->getProperties().getProperty("Port type"));
-	ASSERT_NE(type, nullptr);
-	EXPECT_EQ(type->getValue(), "Modal");
-	ASSERT_EQ(type->getOptions().size(), 1u);
-	EXPECT_EQ(type->getOptions().front().first, "Modal");
+	EXPECT_EQ(port->getClassName(), "EntityModalPort");
+	EXPECT_EQ(port->getProperties().getProperty("Port type"), nullptr);
 	EXPECT_EQ(port->getProperties().getProperty("Mode"), nullptr);
 	auto invert = dynamic_cast<EntityPropertiesBoolean*>(port->getProperties().getProperty("Invert direction"));
 	ASSERT_NE(invert, nullptr);

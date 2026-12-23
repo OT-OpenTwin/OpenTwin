@@ -1,5 +1,5 @@
 // @otlicense
-// File: EntityGeneralWaveguidePort.h
+// File: EntityModalPort.h
 // 
 // License:
 // Copyright 2025 by OpenTwin
@@ -27,18 +27,18 @@
 // std header
 #include <string>
 
-class OT_CADENTITIES_API_EXPORT EntityGeneralWaveguidePort : public EntityFaceAnnotation
+class OT_CADENTITIES_API_EXPORT EntityModalPort : public EntityFaceAnnotation
 {
 public:
-	EntityGeneralWaveguidePort();
-	virtual ~EntityGeneralWaveguidePort();
+	EntityModalPort();
+	virtual ~EntityModalPort();
 
 	virtual bool updateFromProperties(void) override;
 
 	virtual void storeToDataBase(void) override;
 
-	static std::string className() { return "EntityGeneralWaveguidePort"; };
-	virtual std::string getClassName(void) const override { return EntityGeneralWaveguidePort::className(); };
+	static std::string className() { return "EntityModalPort"; };
+	virtual std::string getClassName(void) const override { return EntityModalPort::className(); };
 
 	virtual entityType getEntityType(void) const override { return TOPOLOGY; };
 

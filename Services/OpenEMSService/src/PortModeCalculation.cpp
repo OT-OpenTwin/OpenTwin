@@ -21,7 +21,7 @@
 #include "FDTDSolver.h"
 #include "PortModeFields.h"
 
-#include "OTCADEntities/EntityGeneralWaveguidePort.h"
+#include "OTCADEntities/EntityModalPort.h"
 #include "OTModelAPI/ModelServiceAPI.h"
 #include "OTModelEntities/EntityAPI.h"
 #include "OTModelEntities/EntityBinaryData.h"
@@ -207,7 +207,7 @@ void Application::calculatePortModes(std::string solverName)
 		std::list<ot::EntityInformation> ports;
 		ot::ModelServiceAPI::getEntityChildInformation(solverName + "/Ports", ports, false);
 		ports.remove_if([](const ot::EntityInformation& info) {
-			return info.getEntityType() != EntityGeneralWaveguidePort::className();
+			return info.getEntityType() != EntityModalPort::className();
 		});
 		if (ports.empty()) throw std::runtime_error("No modal ports defined for " + solverName + ".");
 		auto unitEntity = load("Units");
@@ -229,7 +229,7 @@ void Application::calculatePortModes(std::string solverName)
 		for (const auto& info : ports)
 		{
 			std::unique_ptr<EntityBase> entity(ot::EntityAPI::readEntityFromEntityIDandVersion(info.getEntityID(), info.getEntityVersion()));
-			auto port = dynamic_cast<EntityGeneralWaveguidePort*>(entity.get());
+			auto port = dynamic_cast<EntityModalPort*>(entity.get());
 			if (!port) throw std::runtime_error("Cannot load " + info.getEntityName());
 			const std::string name = port->getNameOnly();
 			const double f = GeneralPort::modeFrequency(*port, *solver);

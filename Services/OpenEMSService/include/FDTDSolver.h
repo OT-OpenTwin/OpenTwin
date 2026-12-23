@@ -36,7 +36,7 @@ class EntityMeshCartesianData;
 class EntityUnits;
 class EntityFacetData;
 class ResultManager;
-class EntityGeneralWaveguidePort;
+class EntityModalPort;
 class EntityLumpedFDTDPort;
 class EntityFieldDump;
 class EntityFarfieldDump;
@@ -51,7 +51,7 @@ public:
 	virtual ~FDTDSolver();
 
 	std::string generateRunCommand();
-	static GeneralPort::Section extractPortSection(EntityBase& solver, EntityMeshCartesian& mesh, EntityGeneralWaveguidePort& port, bool forFDTD);
+	static GeneralPort::Section extractPortSection(EntityBase& solver, EntityMeshCartesian& mesh, EntityModalPort& port, bool forFDTD);
 	void convertAndStoreResults(const std::string &logFileText);
 	double getEnergyStopLevel() const { return energyStopLevel; };
 
@@ -139,7 +139,7 @@ private:
 	std::map<int, std::vector<GeneralPort::ResultField>> portModeFields;
 	void storePortModeResults();
 	std::list<std::map<int, double>> excitationList;
-	std::list<EntityGeneralWaveguidePort*> waveguidePortList;
+	std::list<EntityModalPort*> waveguidePortList;
 	std::list<EntityLumpedFDTDPort*> lumpedPortList;
 	std::list<EntityFieldDump*> fieldDumpList;
 	std::list<EntityFarfieldDump*> farfieldDumpList;

@@ -43,7 +43,7 @@
 #include "OTSystem/OperatingSystem.h"
 #include "OTCADEntities/EntityFieldDump.h"
 #include "OTCADEntities/EntityLumpedFDTDPort.h"
-#include "OTCADEntities/EntityGeneralWaveguidePort.h"
+#include "OTCADEntities/EntityModalPort.h"
 #include "OTCADEntities/EntityFarfieldDump.h"
 
 #include <direct.h>
@@ -407,7 +407,7 @@ void Application::startModalPortSelection(bool microstrip)
 	options.insert_or_assign("colorB", std::to_string(TemplateDefaultManager::getTemplateDefaultManager()->getDefaultColor("PHREEC", "Port color", 2, 0)));
 	options.insert_or_assign("BaseName", currentSolver + "/Ports/");
 	options.insert_or_assign("ModelStateName", "create modal port");
-	options.insert_or_assign("EntityType", EntityGeneralWaveguidePort::className());
+	options.insert_or_assign("EntityType", EntityModalPort::className());
 	if (microstrip)
 	{
 		options["MicrostripStep"] = "Signal";

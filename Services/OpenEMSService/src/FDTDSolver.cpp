@@ -54,7 +54,7 @@
 #include "OTModelEntities/EntityAPI.h"
 
 #include "OTCADEntities/EntityGeometry.h"
-#include "OTCADEntities/EntityGeneralWaveguidePort.h"
+#include "OTCADEntities/EntityModalPort.h"
 #include "OTCADEntities/MicrostripRegion.h"
 #include "OTCADEntities/EntityLumpedFDTDPort.h"
 #include "OTCADEntities/EntityFieldDump.h"
@@ -748,7 +748,7 @@ void FDTDSolver::readPorts()
 	{
 		EntityBase* portEntity = ot::EntityAPI::readEntityFromEntityIDandVersion(port.getEntityID(), port.getEntityVersion());
 
-		EntityGeneralWaveguidePort* waveguidePort = dynamic_cast<EntityGeneralWaveguidePort*>(portEntity);
+		EntityModalPort* waveguidePort = dynamic_cast<EntityModalPort*>(portEntity);
 		if (waveguidePort != nullptr)
 		{
 			waveguidePortList.push_back(waveguidePort);
@@ -1289,7 +1289,7 @@ void FDTDSolver::addMeshFill(EntityMeshCartesianData& meshData, std::stringstrea
 	maximumObjectPriority = 2;
 }
 
-GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMeshCartesian& mesh, EntityGeneralWaveguidePort& port, bool forFDTD)
+GeneralPort::Section FDTDSolver::extractPortSection(EntityBase& solver, EntityMeshCartesian& mesh, EntityModalPort& port, bool forFDTD)
 {
 	auto load = [](const auto& key) {
 		ot::EntityInformation info;
