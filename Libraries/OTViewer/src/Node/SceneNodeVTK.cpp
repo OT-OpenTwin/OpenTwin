@@ -24,6 +24,7 @@
 
 #include "OTModelEntities/Geometry.h"
 #include "OTModelEntities/DataBase.h"
+#include "OTDataStorage/DocumentAPI.h"
 
 #include <iomanip>
 
@@ -303,7 +304,15 @@ std::string SceneNodeVTK::loadDataItem(unsigned long long entityID, unsigned lon
 		return "";
 	}
 
-	// Now load the actual data
+	if (doc_view.find("file") != doc_view.end())
+	{
+		const bsoncxx::oid fileId{ doc_view["file"].get_utf8().value.data() };
+		bsoncxx::types::value id{ bsoncxx::types::b_oid{fileId} };
+		DataStorageAPI::DocumentAPI document;
+		std::vector<uint8_t> buffer;
+		document.GetDocumentUsingGridFs(id, DataBase::instance().getCollectionName(), buffer);
+		return std::string(buffer.begin(), buffer.end());
+	}
 
 	auto data = doc_view["data"].get_binary();
 
