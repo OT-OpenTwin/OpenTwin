@@ -31,6 +31,7 @@
 #include "OTWidgets/Plot/Cartesian/CartesianPlotZoomer.h"
 #include "OTWidgets/Plot/Cartesian/CartesianPlotMagnifier.h"
 #include "OTWidgets/Plot/Cartesian/CartesianPlotWidgetCanvas.h"
+#include "OTWidgets/Style/GlobalColorStyle.h"
 
 // Qwt header
 #include <qwt_text.h>
@@ -53,6 +54,12 @@ ot::CartesianPlot::CartesianPlot(PlotBase* _owner, QWidget* _parent)
 	m_plotPanner->setMouseButton(Qt::MouseButton::MiddleButton);
 
 	m_plotZoomer = new CartesianPlotZoomer(this);
+	const auto updateZoomerPen = [this]() {
+		const auto& style = GlobalColorStyle::instance().getCurrentStyle();
+		setZoomerPen(QPen(style.getValue(ColorStyleValueEntry::PlotAxis).toBrush(), 1., Qt::SolidLine));
+	};
+	updateZoomerPen();
+	connect(&GlobalColorStyle::instance(), &GlobalColorStyle::currentStyleChanged, this, updateZoomerPen);
 
 	m_plotMagnifier = new CartesianPlotMagnifier(this);
 
