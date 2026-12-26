@@ -26,6 +26,7 @@
 
 #include "OTCommunication/ActionTypes.h"
 
+#include <algorithm>
 #include <bsoncxx/builder/basic/array.hpp>
 
 static EntityFactoryRegistrar<EntityMeshTet> registrar("EntityMeshTet");
@@ -91,12 +92,12 @@ void EntityMeshTet::createProperties(const std::string materialsFolder, ot::UID 
 	// Algorithm properties
 	std::list<std::string> order = { "Low (1)", "Medium (2)", "High (3)" };
 	std::list<std::string> algorithms = { "MeshAdapt (most robust)", "Automatic", "Delauney (fastest)","Frontal-Delauney (high quality)" };
-	std::list<std::string> mesh3d     = { "Delauney", "HXT" };
+	std::list<std::string> mesh3d     = { "Delauney", "HXT", "Parallel Delaunay" };
 	std::list<std::string> selfintersections = { "None", "Check Self-intersections", "Fix Self-intersections" };
 
 	EntityPropertiesSelection::createProperty("Algorithm", "Element order", order, "Low (1)", "Tetrahedral Meshing", getProperties());
 	EntityPropertiesSelection::createProperty("Algorithm", "2D mesh algorithm", algorithms, "Automatic", "Tetrahedral Meshing", getProperties());
-	EntityPropertiesSelection::createProperty("Algorithm", "3D mesh algorithm", mesh3d,		"Delauney",		 "Tetrahedral Meshing", getProperties());
+	EntityPropertiesSelection::createProperty("Algorithm", "3D mesh algorithm", mesh3d, "Parallel Delaunay", "Tetrahedral Meshing", getProperties());
 	EntityPropertiesBoolean::createProperty("Algorithm", "Optimization", false, "Tetrahedral Meshing", getProperties());
 	EntityPropertiesSelection::createProperty("Algorithm", "Proximity meshing", selfintersections, "None", "Tetrahedral Meshing", getProperties());
 	EntityPropertiesBoolean::createProperty("Algorithm", "Distance based refinement", true, "Tetrahedral Meshing", getProperties());
@@ -329,6 +330,16 @@ void EntityMeshTet::readSpecificDataFromDataBase(const bsoncxx::document::view &
 {
 	// We read the parent class information first 
 	EntityContainer::readSpecificDataFromDataBase(doc_view, entityMap);
+
+	// Existing projects store the list of available algorithms with the selection.
+	if (auto algorithm = dynamic_cast<EntityPropertiesSelection*>(getProperties().getProperty("3D mesh algorithm")))
+	{
+		const auto options = algorithm->getOptionStrings();
+		if (std::find(options.begin(), options.end(), "Parallel Delaunay") == options.end())
+		{
+			algorithm->addOption("Parallel Delaunay");
+		}
+	}
 
 	// Now we read the information about the mesh, its nodes and faces
 	

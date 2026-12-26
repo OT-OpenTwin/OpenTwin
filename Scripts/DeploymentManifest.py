@@ -155,6 +155,10 @@ def update_libraries(plan) -> None:
     plan.copy(r"%OT_FITTD_SERVICE_ROOT%\%OT_CDLLR%\FITTDService.dll", "%OPENTWIN_DEPLOYMENT_DIR%")
     plan.copy(r"%OT_IMPORT_PARAMETERIZED_DATA_SERVICE_ROOT%\%OT_CDLLR%\ImportParameterizedDataService.dll", "%OPENTWIN_DEPLOYMENT_DIR%")
     plan.copy(r"%OT_CARTESIAN_MESH_SERVICE_ROOT%\%OT_CDLLR%\CartesianMeshService.dll", "%OPENTWIN_DEPLOYMENT_DIR%")
+    # Keep the mesher and its runtime in sync on incremental deployments too.
+    plan.copy(r"%GMSH_ROOT_BIN%\libomp.dll", "%OPENTWIN_DEPLOYMENT_DIR%")
+    plan.copy(r"%GMSH_ROOT_BIN%\gmsh.dll", "%OPENTWIN_DEPLOYMENT_DIR%")
+    plan.copy(r"%GMSH_ROOT_BIN%\..\LICENSE-OpenMP.txt", "%OPENTWIN_DEPLOYMENT_DIR%")
     plan.copy(r"%OT_TET_MESH_SERVICE_ROOT%\%OT_CDLLR%\TetMeshService.dll", "%OPENTWIN_DEPLOYMENT_DIR%")
     plan.copy(r"%OT_GETDP_SERVICE_ROOT%\%OT_CDLLR%\GetDPService.dll", "%OPENTWIN_DEPLOYMENT_DIR%")
     plan.copy(r"%OT_ELMERFEM_SERVICE_ROOT%\%OT_CDLLR%\ElmerFEMService.dll", "%OPENTWIN_DEPLOYMENT_DIR%")
@@ -325,9 +329,6 @@ def create_deployment(plan) -> None:
     # ColorStyles
     plan.mkdir(r"%OT_DEPLOYMENT_DIR%\ColorStyles")
     plan.tree(r"%OPENTWIN_DEV_ROOT%\Assets\ColorStyles", r"%OT_DEPLOYMENT_DIR%\ColorStyles")
-
-    # GMSH
-    plan.copy(r"%GMSH_ROOT_BIN%\gmsh.dll", "%OT_DEPLOYMENT_DIR%")
 
     # Curl
     plan.copy(r"%CURL_DLLR%\libcurl-x64.dll", "%OT_DEPLOYMENT_DIR%")

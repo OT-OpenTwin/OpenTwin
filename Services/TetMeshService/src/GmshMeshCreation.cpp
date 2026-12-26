@@ -340,9 +340,9 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 			// Now we generate the volume mesh
 			displayMessage("3/3: Generating volume mesh\n");
 
-			if (properties.getMeshAlg3D() == 10)
+			if (properties.getMeshAlg3D() == 10 || properties.getMeshAlg3D() == 11)
 			{
-				// Use the HXT mesher (no progress information available)
+				// Parallel meshers do not report the conventional Delaunay progress.
 				setProgressInformation("Step 3/3: Generating volume mesh", true);
 			}
 			else

@@ -1225,7 +1225,7 @@ function(_ot_apply_dep_to_final FINAL_TARGET DEP)
         if(GMSH_LIBPATH_PATH)
             target_link_directories("${FINAL_TARGET}" PRIVATE "${GMSH_LIBPATH_PATH}")
         endif()
-        target_link_libraries("${FINAL_TARGET}" PRIVATE gmsh.lib)
+        target_link_libraries("${FINAL_TARGET}" PRIVATE gmsh.dll.lib)
         return()
     endif()
 
