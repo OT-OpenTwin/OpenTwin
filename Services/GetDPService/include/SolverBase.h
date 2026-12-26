@@ -33,6 +33,7 @@
 #include <string>
 #include <sstream>
 #include <optional>
+#include <stop_token>
 #include <windows.h> 
 
 class EntityBase;
@@ -63,6 +64,7 @@ public:
 	virtual std::string runSolver(const std::string& tempDirPath, ot::components::UiComponent* uiComponent) = 0;
 	virtual void convertResults(const std::string& tempDirPath, Application* app, EntityBase *solverEntity) = 0;
 
+	void setStopToken(std::stop_token token) { m_stopToken = token; }
 	void runSolverExe(const std::string& inputFileName, const std::string& solvTarget, const std::string& postTarget, const std::string& workingDirectory, ot::components::UiComponent* uiComponent);
 
 protected:
@@ -96,4 +98,7 @@ protected:
 	std::map<std::string, EntityProperties> materialProperties;
 
 	std::stringstream solverOutput;
+
+private:
+	std::stop_token m_stopToken;
 };

@@ -211,12 +211,15 @@ void SolverBase::runSolverExe(const std::string& inputFileName, const std::strin
 
 bool SolverBase::runExecutableAndWaitForCompletion(std::string commandLine, std::string workingDirectory, ot::components::UiComponent* uiComponent)
 {
+	if (m_stopToken.stop_requested()) return true;
+
 	HANDLE hToken = NULL;
 	BOOL ok = OpenProcessToken(GetCurrentProcess(), TOKEN_READ, &hToken);
 	assert(ok);
 
 	wchar_t* penv = nullptr;
 	ok = CreateEnvironmentBlock((void**)&penv, hToken, TRUE);
+	CloseHandle(hToken);
 	assert(ok);
 
 	std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> strconverter;
@@ -268,9 +271,15 @@ bool SolverBase::runExecutableAndWaitForCompletion(std::string commandLine, std:
 			if (CreateProcess(NULL, cl, NULL, NULL, TRUE, CREATE_UNICODE_ENVIRONMENT | ABOVE_NORMAL_PRIORITY_CLASS, penv, wd, &info, &processInfo))
 			{
 				CloseHandle(g_hChildStd_OUT_Wr);
-				readFromPipe(g_hChildStd_OUT_Rd, uiComponent);
-
-				WaitForSingleObject(processInfo.hProcess, INFINITE);
+				{
+					// ReadFile can block indefinitely. Terminate only this child, even if it is silent.
+					// Unregister the callback before closing the process handle.
+					std::stop_callback abort(m_stopToken, [process = processInfo.hProcess]() {
+						TerminateProcess(process, ERROR_CANCELLED);
+					});
+					readFromPipe(g_hChildStd_OUT_Rd, uiComponent);
+					WaitForSingleObject(processInfo.hProcess, INFINITE);
+				}
 				CloseHandle(processInfo.hProcess);
 				CloseHandle(processInfo.hThread);
 			}
@@ -280,8 +289,10 @@ bool SolverBase::runExecutableAndWaitForCompletion(std::string commandLine, std:
 				success = false;
 			}
 		}
+		CloseHandle(g_hChildStd_OUT_Rd);
 	}
 
+	delete[] wd;
 	delete[] cl;
 	cl = nullptr;
 
@@ -397,9 +408,10 @@ void SolverBase::updateSolverLogAndProgress(const std::string &text, ot::compone
 	{
 		if (auto parsed = parseLine(line))
 		{
+			if (!uiComponent || m_stopToken.stop_requested()) continue;
 			if (parsed->textAfterColon != lastProgressText)
 			{
-				uiComponent->setProgressInformation(parsed->textAfterColon, false);
+				uiComponent->setProgressInformation(parsed->textAfterColon, false, true);
 				lastProgressText = parsed->textAfterColon;
 			}
 
@@ -411,7 +423,7 @@ void SolverBase::updateSolverLogAndProgress(const std::string &text, ot::compone
 		}
 	}
 
-	uiComponent->displayMessage(output.str());
+	if (uiComponent) uiComponent->displayMessage(output.str());
 	solverOutput << output.str();
 }
 

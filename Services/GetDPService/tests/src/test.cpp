@@ -17,14 +17,74 @@
 // limitations under the License.
 // @otlicense-end
 
+#include <chrono>
+#include <filesystem>
+#include <thread>
 #include <sstream>
 #include "SolverThermalStationary.h"
+#include "OTSystem/OperatingSystem.h"
 #include "gtest/gtest.h"
 
-TEST(GetDPService, TestName) {
-  EXPECT_EQ(1, 1);
-  EXPECT_TRUE(true);
+TEST(GetDPService, AbortSilentSolver)
+{
+    namespace fs = std::filesystem;
+    using namespace std::chrono_literals;
+    const auto work = fs::temp_directory_path() / ("GetDP_abort_" + std::to_string(GetCurrentProcessId()));
+    ASSERT_TRUE(fs::create_directory(work));
+    // Exercise the deployed GetDP parser with a finite loop and no solver output.
+    std::ofstream(work / "model.pro") << R"PRO(
+Printf("started") > "started.txt";
+For i In {1:2000000}
+    a = i;
+EndFor
+Printf("finished") > "finished.txt";
+)PRO";
+
+    class ThermalSolverFixture : public SolverThermalStationary
+    {
+    public:
+        using SolverBase::runExecutableAndWaitForCompletion;
+    };
+    ThermalSolverFixture solver;
+    std::stop_source stop;
+    solver.setStopToken(stop.get_token());
+    std::jthread cancel([&](std::stop_token done) {
+        while (!done.stop_requested())
+        {
+            if (fs::exists(work / "started.txt"))
+            {
+                stop.request_stop();
+                return;
+            }
+            std::this_thread::sleep_for(10ms);
+        }
+    });
+    try
+    {
+        solver.runSolver(work.string(), nullptr);
+    }
+    catch (const std::string& error)
+    {
+        ADD_FAILURE() << error;
+    }
+    cancel.request_stop();
+    cancel.join();
+    EXPECT_TRUE(stop.stop_requested());
+    EXPECT_TRUE(fs::exists(work / "started.txt"));
+    EXPECT_FALSE(fs::exists(work / "finished.txt"));
+
+    // A cancelled request must not launch GetDP. A fresh request must still finish.
+    std::ofstream(work / "model.pro") << R"PRO(Printf("finished") > "finished.txt";)PRO";
+    const auto command = "\"" + ot::OperatingSystem::getEnvironmentVariableString("OPENTWIN_DEV_ROOT") + "\\Deployment\\getdp.exe\" model";
+    solver.runExecutableAndWaitForCompletion(command, work.string(), nullptr);
+    EXPECT_FALSE(fs::exists(work / "finished.txt"));
+    std::stop_source nextRun;
+    solver.setStopToken(nextRun.get_token());
+    EXPECT_TRUE(solver.runExecutableAndWaitForCompletion(command, work.string(), nullptr));
+    EXPECT_TRUE(fs::exists(work / "finished.txt"));
+    fs::remove_all(work);
 }
+
 TEST(GetDPService, AveragesAdjacentNormalFluxOnFixedTemperatureFaces)
 {
     class ThermalSolverFixture : public SolverThermalStationary

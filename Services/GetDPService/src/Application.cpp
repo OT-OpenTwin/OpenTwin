@@ -49,7 +49,7 @@
 Application::Application()
 	: ot::ApplicationBase(MY_SERVICE_NAME, MY_SERVICE_TYPE, new UiNotifier(), new ModelNotifier())
 {
-	
+	connectAction(OT_ACTION_CMD_AbortOperation, this, &Application::handleAbortOperation);
 }
 
 Application::~Application()
@@ -277,6 +277,27 @@ void Application::runSolver(void) {
 	workerThread.detach();
 }
 
+std::stop_token Application::beginSolverRun()
+{
+	std::lock_guard lock(m_solverMutex);
+	m_solverStop = std::stop_source();
+	return m_solverStop.get_token();
+}
+
+void Application::handleAbortOperation(ot::JsonDocument&)
+{
+	std::lock_guard lock(m_solverMutex);
+	m_solverStop.request_stop();
+}
+
+bool Application::endSolverRun()
+{
+	std::lock_guard lock(m_solverMutex);
+	m_solverAborted = m_solverStop.stop_requested();
+	m_solverStop = std::stop_source(std::nostopstate);
+	return m_solverAborted;
+}
+
 void Application::solverThread(std::list<ot::EntityInformation> solverInfo, std::list<ot::EntityInformation> meshInfo, std::map<std::string, EntityBase *> solverMap) {
 	ot::LockTypes lock;
 	lock.set(ot::LockType::ModelWrite);
@@ -286,9 +307,16 @@ void Application::solverThread(std::list<ot::EntityInformation> solverInfo, std:
 
 	this->getUiComponent()->lockUI(lock);
 
+	m_solverAborted = false;
 	for (auto solver : solverInfo)
 	{
 		runSingleSolver(solver, meshInfo, solverMap[solver.getEntityName()]);
+		if (m_solverAborted) break;
+	}
+
+	for (auto& solver : solverMap)
+	{
+		delete solver.second;
 	}
 
 	this->getUiComponent()->unlockUI(lock);

@@ -112,7 +112,9 @@ std::string GetDPLauncher::startSolver(std::string &logFileText, const std::stri
 	std::map<std::string, size_t> groupNameToIdMap;
 	readGroupsFromMesh(meshFileName, groupNameToIdMap);
 
-	application->getUiComponent()->setProgressInformation("Solver running: " + problemType, true);
+	const auto stopToken = application->beginSolverRun();
+	solver->setStopToken(stopToken);
+	application->getUiComponent()->setProgressInformation("Solver running: " + problemType, true, true);
 
 	try
 	{
@@ -125,16 +127,39 @@ std::string GetDPLauncher::startSolver(std::string &logFileText, const std::stri
 		controlFile.close();
 
 		// Run the solver
-		logFileText = solver->runSolver(tempDirPath, application->getUiComponent());
-
-		// Convert the results
-		application->getUiComponent()->setProgressInformation("Storing results", true);
-
-		solver->convertResults(tempDirPath, application, solverEntity);
+		if (!stopToken.stop_requested())
+		{
+			logFileText = solver->runSolver(tempDirPath, application->getUiComponent());
+		}
 	}
-	catch (std::string& error)
+	catch (const std::string& error)
 	{
 		outputText = "ERROR: " + error;
+	}
+	catch (const std::exception& error)
+	{
+		outputText = std::string("ERROR: ") + error.what();
+	}
+
+	if (application->endSolverRun())
+	{
+		outputText = "\nGetDP solver aborted by user.";
+	}
+	else if (outputText.empty())
+	{
+		application->getUiComponent()->setProgressInformation("Storing results", true);
+		try
+		{
+			solver->convertResults(tempDirPath, application, solverEntity);
+		}
+		catch (const std::string& error)
+		{
+			outputText = "ERROR: " + error;
+		}
+		catch (const std::exception& error)
+		{
+			outputText = std::string("ERROR: ") + error.what();
+		}
 	}
 
 	application->getUiComponent()->closeProgressInformation();
@@ -156,7 +181,7 @@ std::string GetDPLauncher::startSolver(std::string &logFileText, const std::stri
 	}
 	else
 	{
-		if (!deleteDirectory(tempDirPath)) return "ERROR: Unable to remove the temporary working directory: " + tempDirPath;
+		if (!deleteDirectory(tempDirPath)) outputText += "\nERROR: Unable to remove the temporary working directory: " + tempDirPath;
 	}
 
 	// return the result string

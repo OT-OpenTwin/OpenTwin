@@ -28,6 +28,8 @@
 #include <string>
 #include <list>
 #include <map>
+#include <mutex>
+#include <stop_token>
 
 // Forward declaration
 class EntityBase;
@@ -38,7 +40,7 @@ namespace ot {
 	}
 }
 
-class Application : public ot::ApplicationBase, public ot::ButtonHandler {
+class Application : public ot::ApplicationBase, public ot::ActionHandler, public ot::ButtonHandler {
 public:
 	Application();
 	virtual ~Application();
@@ -64,4 +66,13 @@ public:
 	void solverThread(std::list<ot::EntityInformation> solverInfo, std::list<ot::EntityInformation> meshInfo, std::map<std::string, EntityBase *> solverMap);
 	void runSingleSolver(ot::EntityInformation &solver, std::list<ot::EntityInformation> &meshInfo, EntityBase *solverEntity);
 	void deleteSingleSolverResults(EntityBase* solverEntity);
+
+	std::stop_token beginSolverRun();
+	bool endSolverRun();
+
+private:
+	void handleAbortOperation(ot::JsonDocument& _document);
+	std::mutex m_solverMutex;
+	std::stop_source m_solverStop{ std::nostopstate };
+	bool m_solverAborted = false;
 };
