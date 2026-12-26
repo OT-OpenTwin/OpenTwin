@@ -32,6 +32,7 @@ class Application;
 
 #include "OTCore/CoreTypes.h"
 
+#include <functional>
 #include <vector>
 #include <string>
 #include <list>
@@ -46,6 +47,10 @@ public:
 	virtual ~GmshMeshCreation();
 
 	void updateMesh(EntityMeshTet *mesh);
+	static std::vector<size_t> findNegativeJacobians(int dimension);
+	using PassReporter = std::function<void(int pass, size_t corrected, size_t remaining)>;
+	static int reduceCurvature(std::vector<size_t>& triangles, std::vector<size_t>& tetrahedra,
+		const PassReporter& report = {}, int maxRings = 4);
 
 private:
 	struct meshRefinement {
@@ -55,6 +60,7 @@ private:
 		std::vector<double> volumeList;
 	};
 
+	void storeJacobianErrors(int dimension, const std::vector<size_t>& elements);
 	void deleteMesh(void);
 	EntityMeshTet *getEntityMesh(void) { return entityMesh; }
 	void setEntityMesh(EntityMeshTet *mesh) { entityMesh = mesh; }
