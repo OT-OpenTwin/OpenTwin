@@ -18,10 +18,28 @@
 // @otlicense-end
 
 #include "Properties.h"
+#include "ModelBuilder.h"
 #include "GmshMeshCreation.h"
 #include "OTModelEntities/EntityMeshTet.h"
 
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakeCone.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_BuilderAlgo.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <BRep_Builder.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS_Solid.hxx>
+#include <cmath>
 #include <gmsh.h_cwrap>
 #include <bsoncxx/builder/basic/document.hpp>
 #include <bsoncxx/builder/basic/kvp.hpp>
@@ -30,6 +48,234 @@
 #include <algorithm>
 #include <chrono>
 #include <set>
+
+TEST(TetMeshService, CheckFacetedPrism)
+{
+	BRepBuilderAPI_MakePolygon polygon;
+	for (int i = 0; i < 256; ++i)
+	{
+		const double angle = 2. * std::acos(-1.) * i / 256.;
+		polygon.Add(gp_Pnt(std::cos(angle), std::sin(angle), 0.));
+	}
+	polygon.Close();
+	const TopoDS_Shape prism = BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(polygon.Wire()), gp_Vec(0., 0., 1.));
+	ModelBuilder builder(nullptr);
+	for (int i = 0; i < 3; ++i)
+	{
+		const auto start = std::chrono::steady_clock::now();
+		ModelBuilder::CheckTimes times;
+		const auto report = builder.checkShapeForVolumeMeshing(prism, 1.e-9, 1.e-18, 1.e-27, 0.1, true, &times);
+		std::cout << "Prism check: " << std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - start).count() << " ms" << std::endl;
+		std::cout << "Prism breakdown (ms): validity " << times.validity << ", incidence " << times.incidence
+			<< ", edges " << times.edges << ", faces " << times.faces << ", volumes " << times.volumes
+			<< ", coincident " << times.coincident << ", gaps " << times.gaps
+			<< ", diagnostics " << times.diagnostics << std::endl;
+		EXPECT_TRUE(report.meshable) << report.toString();
+	}
+}
+
+TEST(TetMeshService, DetectCoincidentFacesInLargeSolid)
+{
+	// Six separate shells put the face count above the spatial index threshold.
+	BRep_Builder builder;
+	TopoDS_Solid solid;
+	builder.MakeSolid(solid);
+	for (int i = 0; i < 6; ++i)
+	{
+		const auto box = BRepPrimAPI_MakeBox(gp_Pnt(i * 2., 0., 0.), 2., 2., 2.).Shape();
+		TopExp_Explorer shell(box, TopAbs_SHELL);
+		ASSERT_TRUE(shell.More());
+		builder.Add(solid, shell.Current());
+	}
+	ModelBuilder::CheckTimes times;
+	const auto report = ModelBuilder(nullptr).checkShapeForVolumeMeshing(solid, 1.e-9, 1.e-18, 1.e-27, 0.1, true, &times);
+	EXPECT_EQ(times.coincidenceDistances, 5u);
+	EXPECT_FALSE(report.meshable);
+	ASSERT_EQ(report.coincidentFaces.size(), 5u);
+	for (int run = 0; run < 3; ++run)
+	{
+		const auto repeated = ModelBuilder(nullptr).checkShapeForVolumeMeshing(solid);
+		ASSERT_EQ(repeated.coincidentFaces.size(), report.coincidentFaces.size());
+		for (size_t i = 0; i < report.coincidentFaces.size(); ++i)
+		{
+			EXPECT_TRUE(repeated.coincidentFaces[i].first.IsSame(report.coincidentFaces[i].first));
+			EXPECT_TRUE(repeated.coincidentFaces[i].second.IsSame(report.coincidentFaces[i].second));
+			EXPECT_EQ(repeated.coincidentFaces[i].distance, report.coincidentFaces[i].distance);
+		}
+	}
+}
+
+TEST(TetMeshService, RejectDisjointFacesWithOverlappingBounds)
+{
+	// A rotated square grid of cylindrical cavities. Adjacent bounding boxes
+	// overlap in all axes, but the surfaces are separated by a positive gap.
+	TopoDS_Solid background = BRepPrimAPI_MakeSphere(20.).Solid();
+	BRep_Builder builder;
+	for (int i = 0; i < 36; ++i)
+	{
+		const int row = i / 6;
+		const int col = i % 6;
+		const gp_Ax2 axis(gp_Pnt(1.5 * (row - col), 1.5 * (row + col - 5), -1.), gp::DZ());
+		const auto cavity = BRepPrimAPI_MakeCylinder(axis, 1., 2.).Shape();
+		TopExp_Explorer shell(cavity, TopAbs_SHELL);
+		ASSERT_TRUE(shell.More());
+		builder.Add(background, shell.Current().Reversed());
+	}
+
+	ModelBuilder model(nullptr);
+	for (int run = 0; run < 3; ++run)
+	{
+		ModelBuilder::CheckTimes times;
+		const auto report = model.checkShapeForVolumeMeshing(background, 1.e-9, 1.e-18, 1.e-27, 0.1, true, &times);
+		std::cout << "Cylinder grid coincidence check: " << times.coincident << " ms" << std::endl;
+		EXPECT_GT(times.coincidenceSamples, 0u);
+		EXPECT_EQ(times.coincidenceDistances, 0u);
+		EXPECT_TRUE(report.coincidentFaces.empty());
+	}
+}
+
+TEST(TetMeshService, CheckThinCylindricalWall)
+{
+	ModelBuilder builder(nullptr);
+	for (double radius : { 0.8, 0.99 })
+	{
+		const TopoDS_Shape outer = BRepPrimAPI_MakeCylinder(1., 1.);
+		const TopoDS_Shape inner = BRepPrimAPI_MakeCylinder(radius, 1.);
+		const TopoDS_Shape tube = BRepAlgoAPI_Cut(outer, inner);
+		const auto report = builder.checkShapeForVolumeMeshing(tube);
+		EXPECT_EQ(report.thinGapFaces.empty(), radius == 0.8) << report.toString();
+	}
+}
+
+TEST(TetMeshService, RejectSampledGapWithTouchingRim)
+{
+	// The sampled interior of the conical cavity looks like a thin gap,
+	// but the two curved faces touch at the lower circular rim.
+	TopoDS_Solid outer = BRepPrimAPI_MakeCylinder(1., 1.).Solid();
+	const auto cavity = BRepPrimAPI_MakeCone(1., 0.99, 1.).Shape();
+	TopExp_Explorer shell(cavity, TopAbs_SHELL);
+	ASSERT_TRUE(shell.More());
+	BRep_Builder builder;
+	builder.Add(outer, shell.Current().Reversed());
+
+	ModelBuilder::CheckTimes times;
+	const auto report = ModelBuilder(nullptr).checkShapeForVolumeMeshing(outer, 1.e-9, 1.e-18, 1.e-27, 0.1, true, &times);
+	EXPECT_EQ(times.sampledPairs, 1u);
+	EXPECT_EQ(times.distancePairs, 1u);
+	EXPECT_TRUE(report.thinGapFaces.empty());
+}
+
+TEST(TetMeshService, DetectGapAtSphericalBoundary)
+{
+	TopoDS_Solid background = BRepPrimAPI_MakeSphere(1.).Solid();
+	const auto cavity = BRepPrimAPI_MakeSphere(0.99).Shape();
+	TopExp_Explorer shell(cavity, TopAbs_SHELL);
+	ASSERT_TRUE(shell.More());
+	BRep_Builder builder;
+	builder.Add(background, shell.Current().Reversed());
+
+	const auto report = ModelBuilder(nullptr).checkShapeForVolumeMeshing(background);
+	ASSERT_EQ(report.thinGapFaces.size(), 1u);
+	EXPECT_NEAR(report.thinGapFaces.front().meanDistance, 0.01, 1.e-8);
+}
+
+TEST(TetMeshService, CheckGapsInSphericalBackground)
+{
+	// Closely spaced cylindrical cavities have only local proximity. The
+	// annular cavity has a genuinely thin gap over the entire curved wall.
+	TopoDS_Solid background = BRepPrimAPI_MakeSphere(20.).Solid();
+	BRep_Builder builder;
+	for (int i = 0; i < 36; ++i)
+	{
+		const gp_Ax2 axis(gp_Pnt((i % 6 - 2.5) * 2.03, (i / 6 - 2.5) * 2.03, -1.), gp::DZ());
+		TopoDS_Shape cavity = BRepPrimAPI_MakeCylinder(axis, 1., 2.);
+		if (i == 0) cavity = BRepAlgoAPI_Cut(cavity, BRepPrimAPI_MakeCylinder(axis, 0.99, 2.));
+		TopExp_Explorer shell(cavity, TopAbs_SHELL);
+		ASSERT_TRUE(shell.More());
+		builder.Add(background, shell.Current().Reversed());
+	}
+
+	ModelBuilder model(nullptr);
+	for (int run = 0; run < 3; ++run)
+	{
+		ModelBuilder::CheckTimes times;
+		const auto report = model.checkShapeForVolumeMeshing(background, 1.e-9, 1.e-18, 1.e-27, 0.1, true, &times);
+		std::cout << "Background gap check: " << times.gaps << " ms, distance " << times.gapDistance
+			<< " ms, sampling " << times.gapSampling << " ms" << std::endl;
+		std::cout << "Pairs sampled: " << times.sampledPairs << ", exact checks: " << times.distancePairs << std::endl;
+		EXPECT_EQ(times.distancePairs, 1u);
+		EXPECT_GT(times.sampledPairs, 1u);
+		ASSERT_EQ(report.thinGapFaces.size(), 1u);
+		EXPECT_NEAR(report.thinGapFaces.front().meanDistance, 0.01, 1.e-8);
+	}
+}
+
+TEST(TetMeshService, CompareBooleanExecutionModes)
+{
+	// A plate intersected by cylinders, optionally inside a background sphere.
+	// Recreate the inputs each time so neither run inherits modified topology.
+	for (int count : { 2, 12, 38 })
+	{
+		std::vector<double> reference;
+		for (bool parallel : { false, true })
+		{
+			TopTools_ListOfShape inputs;
+			if (count > 2) inputs.Append(BRepPrimAPI_MakeSphere(20.).Shape());
+			inputs.Append(BRepPrimAPI_MakeBox(gp_Pnt(-7., -7., -0.5), 14., 14., 1.).Shape());
+			for (int i = 0; inputs.Size() < count; ++i)
+			{
+				const gp_Ax2 axis(gp_Pnt((i % 6 - 2.5) * 2., (i / 6 - 2.5) * 2., -1.), gp::DZ());
+				inputs.Append(BRepPrimAPI_MakeCylinder(axis, 0.6, 2.).Shape());
+			}
+
+			BRepAlgoAPI_BuilderAlgo operation;
+			operation.SetRunParallel(parallel);
+			operation.SetArguments(inputs);
+			const auto start = std::chrono::steady_clock::now();
+			operation.Build();
+			const auto elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start);
+			std::cout << "Boolean inputs " << count << ", parallel " << parallel << ": "
+				<< elapsed.count() << " ms" << std::endl;
+			ASSERT_TRUE(operation.IsDone());
+			ASSERT_FALSE(operation.HasErrors());
+			ASSERT_TRUE(BRepCheck_Analyzer(operation.Shape()).IsValid());
+
+			std::vector<double> values;
+			for (auto type : { TopAbs_SOLID, TopAbs_FACE, TopAbs_EDGE, TopAbs_VERTEX })
+			{
+				TopTools_IndexedMapOfShape shapes;
+				TopExp::MapShapes(operation.Shape(), type, shapes);
+				values.push_back(shapes.Extent());
+			}
+			// ModelBuilder assigns child names in history order.
+			auto record = [&](const TopTools_ListOfShape& parts) {
+				values.push_back(parts.Size());
+				for (const auto& part : parts)
+				{
+					GProp_GProps props;
+					BRepGProp::VolumeProperties(part, props);
+					values.push_back(props.Mass());
+					const auto centre = props.CentreOfMass();
+					values.insert(values.end(), { centre.X(), centre.Y(), centre.Z() });
+				}
+			};
+			for (const auto& input : inputs)
+			{
+				values.push_back(operation.IsDeleted(input));
+				record(operation.Generated(input));
+				record(operation.Modified(input));
+			}
+			if (!parallel) reference = values;
+			else
+			{
+				ASSERT_EQ(reference.size(), values.size());
+				for (size_t i = 0; i < values.size(); ++i)
+					EXPECT_NEAR(values[i], reference[i], 1.e-8) << "Inputs " << count << ", entry " << i;
+			}
+		}
+	}
+}
 
 TEST(TetMeshService, VolumeAlgorithmSelection)
 {

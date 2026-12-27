@@ -71,6 +71,13 @@
 #include <TColgp_Array1OfPnt.hxx>
 #include <Poly_Array1OfTriangle.hxx>
 #include <Bnd_Box.hxx>
+#include <NCollection_UBTreeFiller.hxx>
+#include <OSD_Parallel.hxx>
+#include <gp_Sphere.hxx>
+#include <Precision.hxx>
+#include <optional>
+#include <atomic>
+#include <mutex>
 #include <BRepTools.hxx>
 #include <BRepClass_FaceClassifier.hxx>
 #include <TopAbs_State.hxx>
@@ -82,6 +89,8 @@
 #include <gp_Vec.hxx>
 
 #include <algorithm>
+#include <chrono>
+#include <iomanip>
 #include <cmath>
 #include <limits>
 
@@ -256,11 +265,22 @@ void ModelBuilder::buildNonManifoldModel(const std::string &meshName, std::list<
 
 	BRepAlgoAPI_BuilderAlgo booleanOperation;
 
-	booleanOperation.SetRunParallel(Standard_False);
+	booleanOperation.SetRunParallel(Standard_True);
 	if (properties.getTolerance() > 0.0) booleanOperation.SetFuzzyValue(properties.getTolerance());
+
+	auto start = std::chrono::steady_clock::now();
+	auto reportPhase = [&](const std::string& phase) {
+		if (!properties.getVerbose()) return;
+		const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::steady_clock::now() - start);
+		application->getUiComponent()->displayMessage("\tTime: " + phase + ": " +
+			std::to_string(elapsed.count()) + " ms\n");
+		start = std::chrono::steady_clock::now();
+	};
 
 	booleanOperation.SetArguments(inputs);
 	booleanOperation.Build();
+	reportPhase("CAD boolean operation");
 
 	// Next, create geometry entities for all new (merged) shapes
 
@@ -296,8 +316,11 @@ void ModelBuilder::buildNonManifoldModel(const std::string &meshName, std::list<
 		removeUnnecessaryHierarchies();
 	}
 
+	reportPhase("Shape creation, overlap resolution and merging");
+
 	// Check all shapes for their ability to be meshed (e.g. check for near conincident faces)
-	checkShapesForMeshing(meshName, stepWidthManager.getMaximumEdgeLength() * 0.1);
+	checkShapesForMeshing(meshName, stepWidthManager.getMaximumEdgeLength() * 0.1, properties.getVerbose());
+	reportPhase("Geometry checks");
 
 	// Now store all the newly created mesh model entities
 	if (storeGeometry)
@@ -326,16 +349,31 @@ void ModelBuilder::buildNonManifoldModel(const std::string &meshName, std::list<
 	}
 }
 
-void ModelBuilder::checkShapesForMeshing(const std::string& meshName, double minimumMeshSize)
+void ModelBuilder::checkShapesForMeshing(const std::string& meshName, double minimumMeshSize, bool verbose)
 {
+	CheckTimes times;
+	double warnings = 0.;
+	double slowest = 0.;
+	std::string slowestName;
 	for (auto geometryEntity : modelEntities)
 	{
 		double minEdgeLength = 1.0e-9;
 		double minFaceArea = 1.0e-18;
 		double minVolume = 1.0e-27;
 
-		auto report = checkShapeForVolumeMeshing(geometryEntity->getBrep(), minEdgeLength, minFaceArea, minVolume, minimumMeshSize);
-
+		const auto start = std::chrono::steady_clock::now();
+		auto report = checkShapeForVolumeMeshing(geometryEntity->getBrep(), minEdgeLength, minFaceArea,
+			minVolume, minimumMeshSize, true, verbose ? &times : nullptr);
+		const auto checked = std::chrono::steady_clock::now();
+		if (verbose)
+		{
+			const double elapsed = std::chrono::duration<double, std::milli>(checked - start).count();
+			if (elapsed > slowest)
+			{
+				slowest = elapsed;
+				slowestName = geometryEntity->getName();
+			}
+		}
 		std::cout << report.toString() << std::endl;
 
 		if (!report.meshable)
@@ -375,6 +413,30 @@ void ModelBuilder::checkShapesForMeshing(const std::string& meshName, double min
 
 			Application::instance()->getUiComponent()->displayStyledMessage(message);
 		}
+		if (verbose) warnings += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - checked).count();
+	}
+
+	if (verbose)
+	{
+		std::ostringstream output;
+		output << std::fixed << std::setprecision(1)
+			<< "\tGeometry checks for " << modelEntities.size() << " shapes:\n"
+			<< "\t  OpenCASCADE validity: " << times.validity << " ms\n"
+			<< "\t  Edge incidence: " << times.incidence << " ms\n"
+			<< "\t  Degenerate and short edges: " << times.edges << " ms\n"
+			<< "\t  Small faces: " << times.faces << " ms\n"
+			<< "\t  Solids and volumes: " << times.volumes << " ms\n"
+			<< "\t  Coincident faces: " << times.coincident << " ms\n"
+			<< "\t    Pairs sampled: " << times.coincidenceSamples
+			<< ", exact distances: " << times.coincidenceDistances << "\n"
+			<< "\t  Thin curved gaps: " << times.gaps << " ms\n"
+			<< "\t    Face selection and setup: " << times.gaps - times.gapDistance - times.gapSampling << " ms\n"
+			<< "\t    Sampling (" << times.sampledPairs << " pairs): " << times.gapSampling << " ms\n"
+			<< "\t    Minimum distance (" << times.distancePairs << " pairs): " << times.gapDistance << " ms\n"
+			<< "\t  Diagnostic points: " << times.diagnostics << " ms\n"
+			<< "\t  Reports and warning annotations: " << warnings << " ms\n";
+		if (!slowestName.empty()) output << "\t  Slowest shape check: " << slowestName << " (" << slowest << " ms)\n";
+		application->getUiComponent()->displayMessage(output.str());
 	}
 }
 
@@ -725,7 +787,6 @@ bool ModelBuilder::mergeChildren(std::vector<std::string> &childList, std::map<s
 		EntityGeometry *entity2 = shapesInEntityList[name2];
 
 		BRepAlgoAPI_Fuse fuseOperation(entity1->getBrep(), entity2->getBrep());
-		fuseOperation.Build();
 
 		entity1->setBrep(fuseOperation.Shape());
 
@@ -790,32 +851,47 @@ ModelBuilder::ShapeCheckReport ModelBuilder::checkShapeForVolumeMeshing(
 	double minFaceArea,
 	double minVolume,
 	double minimumMeshSize,
-	bool checkGeometry) const
+	bool checkGeometry, CheckTimes* times) const
 {
 	ShapeCheckReport report;
+	auto start = std::chrono::steady_clock::now();
+	auto record = [&](double CheckTimes::* phase) {
+		const auto now = std::chrono::steady_clock::now();
+		times->*phase += std::chrono::duration<double, std::milli>(now - start).count();
+		start = now;
+	};
 
 	collectOccInvalidSubShapes(shape, report, checkGeometry);
+	if (times) record(&CheckTimes::validity);
 	checkEdgeIncidence(shape, report);
+	if (times) record(&CheckTimes::incidence);
 	checkDegeneratedAndSmallEdges(shape, report, minEdgeLength);
+	if (times) record(&CheckTimes::edges);
 	checkSmallFaces(shape, report, minFaceArea);
+	if (times) record(&CheckTimes::faces);
 	checkSolidsAndVolumes(shape, report, minVolume);
+	if (times) record(&CheckTimes::volumes);
 	checkCoincidentFaces(
 		shape,
 		report,
+		times,
 		1e-8,     // distance tolerance
 		1e-16,    // area tolerance
 		5,        // samples per direction
 		4);       // required interior hits
+	if (times) record(&CheckTimes::coincident);
 	checkThinGaps(
 		shape,
 		report,
 		minimumMeshSize,
+		times,
 		0.5,   // Gap tolerance is 50% of minimum mesh size
 		0.05,  // Gap must be below 5% of the local face size
 		0.5,   // Face size must be at least 50% of minimum mesh size
 		9,     // Samples per direction
 		0.30,  // Minimum hit ratio
 		0.50); // Maximum relative standard deviation
+	if (times) record(&CheckTimes::gaps);
 
 	report.meshable =
 		report.occValid &&
@@ -848,6 +924,7 @@ ModelBuilder::ShapeCheckReport ModelBuilder::checkShapeForVolumeMeshing(
 		report.messages.push_back("Shape has no positive volume.");
 
 	collectDiagnosticPoints(report);
+	if (times) record(&CheckTimes::diagnostics);
 
 	return report;
 }
@@ -859,6 +936,7 @@ void ModelBuilder::collectOccInvalidSubShapes(
 {
 	BRepCheck_Analyzer analyzer(shape, checkGeometry);
 	report.occValid = analyzer.IsValid();
+	if (report.occValid) return;
 
 	const TopAbs_ShapeEnum types[] = {
 		TopAbs_VERTEX,
@@ -1036,23 +1114,129 @@ void ModelBuilder::checkSolidsAndVolumes(
 	report.hasPositiveVolume = totalVolume > minVolume;
 }
 
-bool boxesOverlapWithTolerance(
-	const Bnd_Box& a,
-	const Bnd_Box& b,
-	double tolerance)
+namespace
 {
-	Bnd_Box aa = a;
-	Bnd_Box bb = b;
+	// Adjacent faces sharing a topological vertex have zero minimum distance.
+	// Build the lookup lazily and reuse it for the other candidates of this face.
+	bool shareVertex(const TopoDS_Face& a, const TopoDS_Face& b, TopTools_IndexedMapOfShape& vertices)
+	{
+		if (vertices.IsEmpty()) TopExp::MapShapes(a, TopAbs_VERTEX, vertices);
+		for (TopExp_Explorer vertex(b, TopAbs_VERTEX); vertex.More(); vertex.Next())
+		{
+			if (vertices.Contains(vertex.Current())) return true;
+		}
+		return false;
+	}
 
-	aa.Enlarge(tolerance);
-	bb.Enlarge(tolerance);
+	// Workers only write to their own slots. Append findings in the original
+	// pair order and limit temporary storage for dense geometry.
+	constexpr std::size_t batchSize = 1024;
+	template <typename Candidate, typename Result, typename Check>
+	void checkFaceBatch(std::vector<Candidate>& batch, std::vector<Result>& findings, const Check& check)
+	{
+		if (batch.empty()) return;
+		std::vector<std::optional<Result>> results(batch.size());
+		OSD_Parallel::For(0, static_cast<int>(batch.size()), [&](int index) {
+			check(batch[index], results[index]);
+		}, batch.size() < 4);
 
-	return !aa.IsOut(bb);
+		for (auto& result : results)
+		{
+			if (result) findings.push_back(std::move(*result));
+		}
+		batch.clear();
+	}
+
+	using FaceTree = NCollection_UBTree<std::size_t, Bnd_Box>;
+
+	// Use the same enlarged boxes as the pairwise tests. Keep the original
+	// face order so the diagnostics are independent of tree traversal order.
+	class FacePairs : private FaceTree::Selector
+	{
+	public:
+		FacePairs(const std::vector<TopoDS_Face>& faces, double tolerance)
+		{
+			boxes.reserve(faces.size());
+			for (const auto& face : faces)
+			{
+				Bnd_Box box;
+				BRepBndLib::Add(face, box);
+				box.Enlarge(tolerance);
+				boxes.push_back(box);
+			}
+
+			if (faces.size() < 32) return;
+			NCollection_UBTreeFiller<std::size_t, Bnd_Box> filler(tree);
+			for (std::size_t i = 0; i < boxes.size(); ++i)
+			{
+				if (!boxes[i].IsVoid()) filler.Add(i, boxes[i]);
+			}
+			filler.Fill();
+		}
+
+		// A background sphere's box overlaps every enclosed object. If even
+		// the farthest corner is well inside, the whole face is too far away.
+		bool insideSphere(std::size_t index, const gp_Sphere& sphere, double tolerance) const
+		{
+			const auto& box = boxes[index];
+			if (box.IsVoid() || box.IsOpen() || sphere.Radius() <= tolerance) return false;
+
+			const gp_Pnt low = box.CornerMin();
+			const gp_Pnt high = box.CornerMax();
+			const gp_Pnt centre = sphere.Location();
+			double farthestSquared = 0.;
+			for (int axis = 1; axis <= 3; ++axis)
+			{
+				const double offset = std::max(std::abs(low.Coord(axis) - centre.Coord(axis)),
+					std::abs(high.Coord(axis) - centre.Coord(axis)));
+				farthestSquared += offset * offset;
+			}
+			const double limit = sphere.Radius() - tolerance;
+			return farthestSquared < limit * limit;
+		}
+
+		const Bnd_Box& bounds(std::size_t index) const { return boxes[index]; }
+
+		const std::vector<std::size_t>& overlapping(std::size_t index)
+		{
+			current = index;
+			matches.clear();
+			if (boxes[current].IsVoid()) return matches;
+			if (tree.IsEmpty())
+			{
+				for (std::size_t j = current + 1; j < boxes.size(); ++j)
+				{
+					if (!Reject(boxes[j])) matches.push_back(j);
+				}
+			}
+			else
+			{
+				tree.Select(*this);
+				std::sort(matches.begin(), matches.end());
+			}
+			return matches;
+		}
+
+	private:
+		Standard_Boolean Reject(const Bnd_Box& box) const override { return boxes[current].IsOut(box); }
+		Standard_Boolean Accept(const std::size_t& index) override
+		{
+			if (index <= current) return false;
+			matches.push_back(index);
+			return true;
+		}
+
+		FaceTree tree;
+		std::vector<Bnd_Box> boxes;
+		std::vector<std::size_t> matches;
+		std::size_t current = 0;
+	};
 }
 
 void ModelBuilder::checkCoincidentFaces(
 	const TopoDS_Shape& shape,
 	ShapeCheckReport& report,
+	CheckTimes* times,
 	double distanceTolerance,
 	double areaTolerance,
 	int samplesPerDirection,
@@ -1087,6 +1271,7 @@ void ModelBuilder::checkCoincidentFaces(
 		checkCoincidentFacesInList(
 			faces,
 			report,
+			times,
 			distanceTolerance,
 			areaTolerance,
 			samplesPerDirection,
@@ -1107,85 +1292,69 @@ void ModelBuilder::checkCoincidentFaces(
 void ModelBuilder::checkCoincidentFacesInList(
 	const std::vector<TopoDS_Face>& faces,
 	ShapeCheckReport& report,
+	CheckTimes* times,
 	double distanceTolerance,
 	double areaTolerance,
 	int samplesPerDirection,
 	int minInteriorHits) const
 {
-	std::vector<Bnd_Box> boxes;
+	if (faces.size() < 2) return;
+	FacePairs pairs(faces, distanceTolerance);
+	std::atomic<std::size_t> exactDistances{ 0 };
 	std::vector<double> areas;
-
-	boxes.reserve(faces.size());
 	areas.reserve(faces.size());
+	for (const auto& face : faces) areas.push_back(faceArea(face));
 
-	for (const auto& face : faces)
+	struct Candidate
 	{
-		Bnd_Box box;
-		BRepBndLib::Add(face, box);
+		std::size_t first, second;
+		bool sharedVertex;
+	};
+	std::vector<Candidate> batch;
+	auto check = [&](const Candidate& pair, std::optional<CoincidentFacePair>& result) {
+		const auto& a = faces[pair.first];
+		const auto& b = faces[pair.second];
+		// Reject non-coincident faces before computing exact extrema. Interior
+		// samples must match in both directions, including at a shared vertex.
+		if (!areFacesCoincidentBySampling(a, b, pairs.bounds(pair.second), distanceTolerance, samplesPerDirection, minInteriorHits) ||
+			!areFacesCoincidentBySampling(b, a, pairs.bounds(pair.first), distanceTolerance, samplesPerDirection, minInteriorHits))
+			return;
 
-		boxes.push_back(box);
-		areas.push_back(faceArea(face));
-	}
+		double distance = 0.;
+		if (!pair.sharedVertex)
+		{
+			if (times) ++exactDistances;
+			BRepExtrema_DistShapeShape dist(a, b);
+			if (!dist.IsDone() || dist.Value() > distanceTolerance) return;
+			distance = dist.Value();
+		}
+
+		result = CoincidentFacePair{ a, b, distance };
+	};
 
 	for (std::size_t i = 0; i < faces.size(); ++i)
 	{
-		for (std::size_t j = i + 1; j < faces.size(); ++j)
+		TopTools_IndexedMapOfShape vertices;
+		for (std::size_t j : pairs.overlapping(i))
 		{
-			if (!boxesOverlapWithTolerance(boxes[i], boxes[j], distanceTolerance))
-				continue;
-
 			const double areaA = areas[i];
 			const double areaB = areas[j];
+			if (areaA <= areaTolerance || areaB <= areaTolerance) continue;
+			if (std::abs(areaA - areaB) > 0.05 * std::max(areaA, areaB)) continue;
 
-			if (areaA <= areaTolerance || areaB <= areaTolerance)
-				continue;
-
-			const double maxArea = std::max(areaA, areaB);
-
-			if (std::abs(areaA - areaB) > 0.05 * maxArea)
-				continue;
-
-			BRepExtrema_DistShapeShape dist(faces[i], faces[j]);
-			dist.Perform();
-
-			if (!dist.IsDone())
-				continue;
-
-			if (dist.Value() > distanceTolerance)
-				continue;
-
-			// Important: use &&, not ||.
-			// Both trimmed faces must contain several interior points of the other face.
-			const bool coincident =
-				areFacesCoincidentBySampling(
-					faces[i],
-					faces[j],
-					distanceTolerance,
-					samplesPerDirection,
-					minInteriorHits) &&
-				areFacesCoincidentBySampling(
-					faces[j],
-					faces[i],
-					distanceTolerance,
-					samplesPerDirection,
-					minInteriorHits);
-
-			if (!coincident)
-				continue;
-
-			CoincidentFacePair pair;
-			pair.first = faces[i];
-			pair.second = faces[j];
-			pair.distance = dist.Value();
-
-			report.coincidentFaces.push_back(pair);
+			if (times) ++times->coincidenceSamples;
+			batch.push_back({ i, j, shareVertex(faces[i], faces[j], vertices) });
+			if (batch.size() == batchSize) checkFaceBatch(batch, report.coincidentFaces, check);
 		}
 	}
+	checkFaceBatch(batch, report.coincidentFaces, check);
+	if (times) times->coincidenceDistances += exactDistances.load();
 }
 
 bool ModelBuilder::areFacesCoincidentBySampling(
 	const TopoDS_Face& a,
 	const TopoDS_Face& b,
+	const Bnd_Box& targetBounds,
 	double distanceTolerance,
 	int samplesPerDirection,
 	int minInteriorHits) const
@@ -1202,6 +1371,9 @@ bool ModelBuilder::areFacesCoincidentBySampling(
 
 	BRepAdaptor_Surface adaptorA(a);
 
+	// Keep the CAD bounding tolerance and allow for the sample projection distance.
+	Bnd_Box bounds = targetBounds;
+	bounds.SetGap(bounds.GetGap() + distanceTolerance);
 	int interiorHits = 0;
 
 	for (int iu = 1; iu <= samplesPerDirection; ++iu)
@@ -1217,14 +1389,12 @@ bool ModelBuilder::areFacesCoincidentBySampling(
 				static_cast<double>(samplesPerDirection + 1);
 
 			gp_Pnt p = adaptorA.Value(u, v);
+			if (bounds.IsOut(p)) continue;
 
-			// The sample must be strictly inside the trimmed source face.
-			if (!isPointStrictlyInsideFaceUV(a, p, distanceTolerance))
-				continue;
-
-			// The same 3D point must also be strictly inside the trimmed target face.
-			// This excludes edge-only contacts and complementary cylinder patches.
-			if (!isPointStrictlyInsideFaceUV(b, p, distanceTolerance))
+			// Most samples miss the other surface. Only classify the source
+			// for points strictly inside the trimmed target face.
+			if (!isPointStrictlyInsideFaceUV(b, p, distanceTolerance) ||
+				!isPointStrictlyInsideFaceUV(a, p, distanceTolerance))
 				continue;
 
 			++interiorHits;
@@ -1560,45 +1730,10 @@ bool ModelBuilder::computeFaceNormalAtUV(
 	return true;
 }
 
-bool ModelBuilder::analyzeThinGapBySampling(
-	const TopoDS_Face& a,
-	const TopoDS_Face& b,
-	ThinGapFacePair& result,
-	double minimumMeshSize,
-	double gapFactor,
-	double maxRelativeGap,
-	double minRelevantFaceSizeFactor,
-	int samplesPerDirection,
-	double minHitRatio,
-	double maxRelativeStdDev) const
+std::vector<ModelBuilder::GapSample> ModelBuilder::sampleGapFace(const TopoDS_Face& a, int samplesPerDirection) const
 {
 	const double classifierTolerance = 1.0e-7;
-	const double projectionTolerance = 1.0e-9;
-
-	const double areaA = faceArea(a);
-	const double areaB = faceArea(b);
-
-	if (areaA <= 0.0 || areaB <= 0.0)
-		return false;
-
-	// Use the smaller face as the relevant geometric scale.
-	const double characteristicLength =
-		std::sqrt(std::min(areaA, areaB));
-
-	if (characteristicLength <= 0.0)
-		return false;
-
-	// Ignore very small face pairs in the thin-gap check.
-	// They can be handled by a separate small-feature check.
-	const double minRelevantFaceSize =
-		minRelevantFaceSizeFactor * minimumMeshSize;
-
-	if (characteristicLength < minRelevantFaceSize)
-		return false;
-
-	const double gapTolerance =
-		gapFactor * minimumMeshSize;
-
+	std::vector<GapSample> samples;
 	Standard_Real uMin = 0.0;
 	Standard_Real uMax = 0.0;
 	Standard_Real vMin = 0.0;
@@ -1607,22 +1742,9 @@ bool ModelBuilder::analyzeThinGapBySampling(
 	BRepTools::UVBounds(a, uMin, uMax, vMin, vMax);
 
 	if (uMax <= uMin || vMax <= vMin)
-		return false;
+		return {};
 
 	BRepAdaptor_Surface adaptorA(a);
-	BRepAdaptor_Surface adaptorB(b);
-
-	Handle(Geom_Surface) surfaceB =
-		adaptorB.Surface().Surface();
-
-	if (surfaceB.IsNull())
-		return false;
-
-	std::vector<double> distances;
-	std::vector<gp_Pnt> diagnosticPoints;
-
-	int validSamples = 0;
-
 	// Avoid samples close to trimmed face boundaries.
 	const double innerMin = 0.20;
 	const double innerMax = 0.80;
@@ -1661,82 +1783,86 @@ bool ModelBuilder::analyzeThinGapBySampling(
 				continue;
 			}
 
-			++validSamples;
-
-			GeomAPI_ProjectPointOnSurf projector(
-				p,
-				surfaceB);
-
-			if (projector.NbPoints() < 1)
-				continue;
-
-			Standard_Real ub = 0.0;
-			Standard_Real vb = 0.0;
-
-			projector.LowerDistanceParameters(ub, vb);
-
-			const gp_Pnt q =
-				surfaceB->Value(ub, vb);
-
-			if (!isPointStrictlyInsideFaceUV(
-				b,
-				q,
-				classifierTolerance))
-			{
-				continue;
-			}
-
-			const double distance = p.Distance(q);
-
-			// Coincident faces belong to a separate check.
-			if (distance <= projectionTolerance)
-				continue;
-
-			gp_Vec normalA;
-			gp_Vec normalB;
-
-			if (!computeFaceNormalAtUV(
-				a,
-				u,
-				v,
-				normalA))
-			{
-				continue;
-			}
-
-			if (!computeFaceNormalAtUV(
-				b,
-				ub,
-				vb,
-				normalB))
-			{
-				continue;
-			}
-
-			if (normalA.SquareMagnitude() <= 0.0 ||
-				normalB.SquareMagnitude() <= 0.0)
-			{
-				continue;
-			}
-
-			normalA.Normalize();
-			normalB.Normalize();
-
-			// A thin material layer normally lies between
-			// opposite-facing boundary faces.
-			const double normalDot =
-				normalA.Dot(normalB);
-
-			if (normalDot > -0.7)
-				continue;
-
-			distances.push_back(distance);
-			diagnosticPoints.push_back(p);
+			// A point without a defined normal still counts in the hit ratio denominator.
+			GapSample sample{ p, gp_Vec(0., 0., 0.) };
+			computeFaceNormalAtUV(a, u, v, sample.normal);
+			samples.push_back(sample);
 		}
 	}
+	return samples;
+}
 
-	if (validSamples == 0 || distances.empty())
+bool ModelBuilder::analyzeThinGapBySampling(
+	const TopoDS_Face& a,
+	const TopoDS_Face& b,
+	ThinGapFacePair& result,
+	double minimumMeshSize,
+	double gapFactor,
+	double maxRelativeGap,
+	double characteristicLength,
+	const std::vector<GapSample>& samples,
+	double minHitRatio,
+	double maxRelativeStdDev) const
+{
+	const double classifierTolerance = 1.0e-7;
+	const double projectionTolerance = 1.0e-9;
+
+	const double gapTolerance =
+		gapFactor * minimumMeshSize;
+
+	if (samples.empty()) return false;
+	BRepAdaptor_Surface adaptorB(b);
+
+	Handle(Geom_Surface) surfaceB =
+		adaptorB.Surface().Surface();
+
+	if (surfaceB.IsNull())
 		return false;
+
+	// Reuse the target surface projection setup for the entire sample grid.
+	GeomAPI_ProjectPointOnSurf projector;
+	double firstU, lastU, firstV, lastV;
+	surfaceB->Bounds(firstU, lastU, firstV, lastV);
+	projector.Init(surfaceB, firstU, lastU, firstV, lastV);
+
+	std::vector<double> distances;
+	std::vector<gp_Pnt> diagnosticPoints;
+
+	const std::size_t validSamples = samples.size();
+	double sumDistance = 0.;
+	const double meanLimit = std::min(gapTolerance, maxRelativeGap * characteristicLength);
+	for (std::size_t i = 0; i < validSamples; ++i)
+	{
+		// Stop if even all remaining samples cannot reach the required hit ratio.
+		const std::size_t possibleHits = distances.size() + validSamples - i;
+		if (static_cast<double>(possibleHits) / validSamples < minHitRatio) return false;
+
+		const auto& p = samples[i].point;
+		gp_Vec normalA = samples[i].normal;
+		if (normalA.SquareMagnitude() <= 0.) continue;
+		projector.Perform(p);
+		if (projector.NbPoints() < 1) continue;
+
+		Standard_Real ub = 0., vb = 0.;
+		projector.LowerDistanceParameters(ub, vb);
+		const gp_Pnt q = surfaceB->Value(ub, vb);
+		const double distance = p.Distance(q);
+		if (distance <= projectionTolerance) continue;
+
+		gp_Vec normalB;
+		if (!computeFaceNormalAtUV(b, ub, vb, normalB) || normalB.SquareMagnitude() <= 0.) continue;
+		normalA.Normalize();
+		normalB.Normalize();
+		if (normalA.Dot(normalB) > -0.7) continue;
+		if (!isPointStrictlyInsideFaceUV(b, q, classifierTolerance)) continue;
+
+		sumDistance += distance;
+		if (sumDistance > (meanLimit + Precision::Confusion()) * possibleHits) return false;
+		distances.push_back(distance);
+		diagnosticPoints.push_back(p);
+	}
+
+	if (distances.empty()) return false;
 
 	const double hitRatio =
 		static_cast<double>(distances.size()) /
@@ -1749,7 +1875,6 @@ bool ModelBuilder::analyzeThinGapBySampling(
 		std::numeric_limits<double>::max();
 
 	double maxDistance = 0.0;
-	double sumDistance = 0.0;
 
 	for (const double distance : distances)
 	{
@@ -1759,7 +1884,6 @@ bool ModelBuilder::analyzeThinGapBySampling(
 		maxDistance =
 			std::max(maxDistance, distance);
 
-		sumDistance += distance;
 	}
 
 	const double meanDistance =
@@ -1824,6 +1948,7 @@ bool ModelBuilder::analyzeThinGapBySampling(
 void ModelBuilder::checkThinGapsInList(
 	const std::vector<TopoDS_Face>& faces,
 	ShapeCheckReport& report,
+	CheckTimes* times,
 	double minimumMeshSize,
 	double gapFactor,
 	double maxRelativeGap,
@@ -1835,102 +1960,98 @@ void ModelBuilder::checkThinGapsInList(
 	const double gapTolerance =
 		gapFactor * minimumMeshSize;
 
-	std::vector<Bnd_Box> boxes;
+	if (faces.size() < 2) return;
+	FacePairs pairs(faces, gapTolerance);
 	std::vector<double> areas;
-
-	boxes.reserve(faces.size());
+	std::vector<std::optional<gp_Sphere>> spheres(faces.size());
 	areas.reserve(faces.size());
-
-	for (const TopoDS_Face& face : faces)
+	for (std::size_t i = 0; i < faces.size(); ++i)
 	{
-		Bnd_Box box;
-		BRepBndLib::Add(face, box);
-		box.Enlarge(gapTolerance);
-
-		boxes.push_back(box);
-		areas.push_back(faceArea(face));
+		areas.push_back(faceArea(faces[i]));
+		BRepAdaptor_Surface surface(faces[i], Standard_False);
+		if (surface.GetType() == GeomAbs_Sphere) spheres[i] = surface.Sphere();
 	}
+
+	struct Candidate
+	{
+		std::size_t first, second;
+		double length;
+	};
+	// Keep the input order for the OCCT distance check even if sampling
+	// succeeded only in the reverse direction.
+	struct SampledPair
+	{
+		Candidate pair;
+		ThinGapFacePair gap;
+	};
+
+	// Multiple workers can request the same grid. Build it once per source face.
+	std::vector<std::once_flag> ready(faces.size());
+	std::vector<std::vector<GapSample>> grids(faces.size());
+	auto sample = [&](const Candidate& pair, std::optional<SampledPair>& result) {
+		ThinGapFacePair gap;
+		auto checkDirection = [&](std::size_t source, std::size_t target) {
+			std::call_once(ready[source], [&]() {
+				grids[source] = sampleGapFace(faces[source], samplesPerDirection);
+			});
+			return analyzeThinGapBySampling(faces[source], faces[target], gap, minimumMeshSize, gapFactor,
+				maxRelativeGap, pair.length, grids[source], minHitRatio, maxRelativeStdDev);
+		};
+		if (checkDirection(pair.first, pair.second) || checkDirection(pair.second, pair.first))
+			result = SampledPair{ pair, std::move(gap) };
+	};
+
+	std::vector<Candidate> batch;
+	std::vector<SampledPair> possibleGaps;
+	auto checkBatch = [&]() {
+		if (batch.empty()) return;
+		const auto start = std::chrono::steady_clock::now();
+		if (times) times->sampledPairs += batch.size();
+		checkFaceBatch(batch, possibleGaps, sample);
+		const auto sampled = std::chrono::steady_clock::now();
+		if (times)
+		{
+			times->gapSampling += std::chrono::duration<double, std::milli>(sampled - start).count();
+			times->distancePairs += possibleGaps.size();
+		}
+
+		// Sampling and minimum distance must both pass. Only pay for the exact
+		// extrema calculation when the sampled gap meets all other criteria.
+		checkFaceBatch(possibleGaps, report.thinGapFaces, [&](SampledPair& candidate, std::optional<ThinGapFacePair>& result) {
+			const auto& pair = candidate.pair;
+			BRepExtrema_DistShapeShape distanceCheck(faces[pair.first], faces[pair.second]);
+			if (!distanceCheck.IsDone()) return;
+			const double minimum = distanceCheck.Value();
+			if (minimum > 0. && minimum <= gapTolerance) result = std::move(candidate.gap);
+		});
+		if (times) times->gapDistance += std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - sampled).count();
+	};
 
 	for (std::size_t i = 0; i < faces.size(); ++i)
 	{
-		for (std::size_t j = i + 1;
-			j < faces.size();
-			++j)
+		TopTools_IndexedMapOfShape vertices;
+		for (std::size_t j : pairs.overlapping(i))
 		{
-			if (boxes[i].IsOut(boxes[j]))
-				continue;
+			if (areas[i] <= 0.0 || areas[j] <= 0.0) continue;
+			const double length = std::sqrt(std::min(areas[i], areas[j]));
+			if (length < minRelevantFaceSizeFactor * minimumMeshSize) continue;
+			if (spheres[i] && pairs.insideSphere(j, *spheres[i], gapTolerance)) continue;
+			if (spheres[j] && pairs.insideSphere(i, *spheres[j], gapTolerance)) continue;
+			if (shareVertex(faces[i], faces[j], vertices)) continue;
 
-			if (areas[i] <= 0.0 || areas[j] <= 0.0)
-				continue;
-
-			BRepExtrema_DistShapeShape distanceCheck(
-				faces[i],
-				faces[j]);
-
-			distanceCheck.Perform();
-
-			if (!distanceCheck.IsDone())
-				continue;
-
-			const double minimumDistance =
-				distanceCheck.Value();
-
-			// Zero distance is handled by the coincident-face check.
-			if (minimumDistance <= 0.0)
-				continue;
-
-			if (minimumDistance > gapTolerance)
-				continue;
-
-			ThinGapFacePair gap;
-
-			const bool foundForward =
-				analyzeThinGapBySampling(
-					faces[i],
-					faces[j],
-					gap,
-					minimumMeshSize,
-					gapFactor,
-					maxRelativeGap,
-					minRelevantFaceSizeFactor,
-					samplesPerDirection,
-					minHitRatio,
-					maxRelativeStdDev);
-
-			if (foundForward)
-			{
-				report.thinGapFaces.push_back(
-					std::move(gap));
-
-				continue;
-			}
-
-			const bool foundBackward =
-				analyzeThinGapBySampling(
-					faces[j],
-					faces[i],
-					gap,
-					minimumMeshSize,
-					gapFactor,
-					maxRelativeGap,
-					minRelevantFaceSizeFactor,
-					samplesPerDirection,
-					minHitRatio,
-					maxRelativeStdDev);
-
-			if (foundBackward)
-			{
-				report.thinGapFaces.push_back(
-					std::move(gap));
-			}
+			batch.push_back({ i, j, length });
+			if (batch.size() == batchSize) checkBatch();
 		}
 	}
+	checkBatch();
 }
 
 void ModelBuilder::checkThinGaps(
 	const TopoDS_Shape& shape,
 	ShapeCheckReport& report,
 	double minimumMeshSize,
+	CheckTimes* times,
 	double gapFactor,
 	double maxRelativeGap,
 	double minRelevantFaceSizeFactor,
@@ -1987,6 +2108,7 @@ void ModelBuilder::checkThinGaps(
 		checkThinGapsInList(
 			faces,
 			report,
+			times,
 			minimumMeshSize,
 			gapFactor,
 			maxRelativeGap,

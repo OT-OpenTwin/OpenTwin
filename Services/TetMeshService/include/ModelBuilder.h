@@ -42,6 +42,7 @@ class BRepAlgoAPI_BuilderAlgo;
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Edge.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Vec.hxx>
 #include <Bnd_Box.hxx>
 #include <gp_Pnt2d.hxx>
 #include <TopTools_ListIteratorOfListOfShape.hxx>
@@ -126,13 +127,31 @@ public:
 		std::string toString() const;
 	};
 
+	struct CheckTimes
+	{
+		double validity = 0.;
+		double incidence = 0.;
+		double edges = 0.;
+		double faces = 0.;
+		double volumes = 0.;
+		double coincident = 0.;
+		std::size_t coincidenceSamples = 0;
+		std::size_t coincidenceDistances = 0;
+		double gaps = 0.;
+		double gapDistance = 0.;
+		double gapSampling = 0.;
+		std::size_t distancePairs = 0;
+		std::size_t sampledPairs = 0;
+		double diagnostics = 0.;
+	};
+
 	ShapeCheckReport checkShapeForVolumeMeshing(
 		const TopoDS_Shape& shape,
 		double minEdgeLength = 1.0e-9,
 		double minFaceArea = 1.0e-18,
 		double minVolume = 1.0e-27,
 		double minimumMeshSize = 0.1,
-		bool checkGeometry = true) const;
+		bool checkGeometry = true, CheckTimes* times = nullptr) const;
 
 private:
 	std::string checkMaterialAssignmentForShapes(std::list<EntityGeometry *> &geometryEntities);
@@ -176,6 +195,7 @@ private:
 	bool areFacesCoincidentBySampling(
 		const TopoDS_Face& a,
 		const TopoDS_Face& b,
+		const Bnd_Box& targetBounds,
 		double distanceTolerance,
 		int samplesPerDirection,
 		int minInteriorHits) const;
@@ -183,6 +203,7 @@ private:
 	void checkCoincidentFacesInList(
 		const std::vector<TopoDS_Face>& faces,
 		ShapeCheckReport& report,
+		CheckTimes* times,
 		double distanceTolerance,
 		double areaTolerance,
 		int samplesPerDirection,
@@ -191,6 +212,7 @@ private:
 	void checkCoincidentFaces(
 		const TopoDS_Shape& shape,
 		ShapeCheckReport& report,
+		CheckTimes* times,
 		double distanceTolerance,
 		double areaTolerance,
 		int samplesPerDirection,
@@ -237,6 +259,7 @@ private:
 		const TopoDS_Shape& shape,
 		ShapeCheckReport& report,
 		double minimumMeshSize,
+		CheckTimes* times,
 		double gapFactor = 0.5,
 		double maxRelativeGap = 0.05,
 		double minRelevantFaceSizeFactor = 0.5,
@@ -247,6 +270,7 @@ private:
 	void checkThinGapsInList(
 		const std::vector<TopoDS_Face>& faces,
 		ShapeCheckReport& report,
+		CheckTimes* times,
 		double minimumMeshSize,
 		double gapFactor,
 		double maxRelativeGap,
@@ -255,6 +279,13 @@ private:
 		double minHitRatio,
 		double maxRelativeStdDev) const;
 
+	struct GapSample
+	{
+		gp_Pnt point;
+		gp_Vec normal;
+	};
+	std::vector<GapSample> sampleGapFace(const TopoDS_Face& face, int samplesPerDirection) const;
+
 	bool analyzeThinGapBySampling(
 		const TopoDS_Face& a,
 		const TopoDS_Face& b,
@@ -262,8 +293,8 @@ private:
 		double minimumMeshSize,
 		double gapFactor,
 		double maxRelativeGap,
-		double minRelevantFaceSizeFactor,
-		int samplesPerDirection,
+		double characteristicLength,
+		const std::vector<GapSample>& samples,
 		double minHitRatio,
 		double maxRelativeStdDev) const;
 
@@ -284,7 +315,7 @@ private:
 	double solidVolume(const TopoDS_Solid& solid) const;
 	gp_Pnt computeEdgeMidPoint(const TopoDS_Edge& edge) const;
 	gp_Pnt computeFaceCenterPoint(const TopoDS_Face& face) const;
-	void checkShapesForMeshing(const std::string& meshName, double minimumMeshSize);
+	void checkShapesForMeshing(const std::string& meshName, double minimumMeshSize, bool verbose);
 
 	void collectDiagnosticPoints(ShapeCheckReport& report) const;
 
