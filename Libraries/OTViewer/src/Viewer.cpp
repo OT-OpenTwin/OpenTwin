@@ -924,6 +924,16 @@ void Viewer::enterEvent(QEnterEvent* event)
 	selectionHandler->setActive(true);
 }
 
+void Viewer::zoomAt(const QPointF& position, double scaleFactor)
+{
+	if (!osgCameraManipulator || !osgCamera || width() <= 0 || height() <= 0) return;
+
+	// Qt positions and widget dimensions are both in logical pixels.
+	const double x = 2.0 * position.x() / width() - 1.0;
+	const double y = 1.0 - 2.0 * position.y() / height();
+	osgCameraManipulator->zoomAt(scaleFactor, x, y, osgCamera->getProjectionMatrix());
+}
+
 void Viewer::wheelEvent(QWheelEvent* event)
 {
 	if (graphicsWindow == nullptr) return;
@@ -932,7 +942,7 @@ void Viewer::wheelEvent(QWheelEvent* event)
 	const auto gesture = ot::TouchpadGesture::fromWheel(*event, lastTouchpadScrollTime);
 	if (gesture.type == ot::TouchpadGesture::Zoom)
 	{
-		if (osgCameraManipulator) osgCameraManipulator->pinchZoom(gesture.scale);
+		zoomAt(event->position(), gesture.scale);
 		return;
 	}
 
@@ -945,10 +955,9 @@ void Viewer::wheelEvent(QWheelEvent* event)
 	}
 
 	const int delta = event->angleDelta().y();
-	if (delta == 0) return;
-	osgGA::GUIEventAdapter::ScrollingMotion motion = delta > 0 ? osgGA::GUIEventAdapter::SCROLL_DOWN : osgGA::GUIEventAdapter::SCROLL_UP;
-
-	getEventQueue()->mouseScroll(motion);
+	if (delta == 0 || !osgCameraManipulator) return;
+	const double step = osgCameraManipulator->getWheelZoomFactor();
+	zoomAt(event->position(), 1.0 / (delta > 0 ? 1.0 - step : 1.0 + step));
 }
 
 void Viewer::keyPressEvent(QKeyEvent *event)
@@ -1034,7 +1043,7 @@ bool Viewer::event(QEvent* e)
 		QNativeGestureEvent* gesture = static_cast<QNativeGestureEvent*>(e);
 		if (gesture->gestureType() == Qt::ZoomNativeGesture)
 		{
-			osgCameraManipulator->pinchZoom(1.0 + gesture->value());
+			zoomAt(gesture->position(), 1.0 + gesture->value());
 			e->accept();
 			update();
 			return true;

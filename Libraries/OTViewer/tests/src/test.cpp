@@ -49,12 +49,37 @@ TEST(Viewer, TwoFingerPan)
 TEST(Viewer, PinchZoom)
 {
 	osgGA::ViewManipulator camera;
-	camera.pinchZoom(2.0);
+	const auto projection = osg::Matrixd::perspective(15.0, 1.5, 0.1, 1000.0);
+	camera.zoomAt(2.0, 0., 0., projection);
 	EXPECT_DOUBLE_EQ(camera.getDistance(), 0.5);
-	camera.pinchZoom(0.5);
+	camera.zoomAt(0.5, 0., 0., projection);
 	EXPECT_DOUBLE_EQ(camera.getDistance(), 1.0);
 
 	camera.setHandleMouseMovement(false);
-	camera.pinchZoom(2.0);
+	camera.zoomAt(2.0, 0.5, -0.5, projection);
 	EXPECT_DOUBLE_EQ(camera.getDistance(), 1.0);
+	EXPECT_DOUBLE_EQ(camera.getCenter().length(), 0.0);
+}
+
+TEST(Viewer, ZoomKeepsCursorOnModel)
+{
+	osgGA::ViewManipulator camera;
+	camera.setCenter(osg::Vec3d(4., -2., 1.));
+	camera.setRotation(osg::Quat(0.7, osg::Vec3d(1., 2., 3.)));
+	camera.setDistance(10.);
+	camera.setMinimumDistance(4., false);
+	const auto projection = osg::Matrixd::perspective(15., 16. / 9., 0.1, 1000.);
+	const osg::Vec3d point = osg::Vec3d(1., -0.5, -8.) * camera.getMatrix();
+	const auto project = [&]() { return point * camera.getInverseMatrix() * projection; };
+	const auto cursor = project();
+
+	// Zoom in, push forward at the distance limit, then zoom out.
+	for (double scale : { 2.0, 1.5, 0.5 })
+	{
+		camera.zoomAt(scale, cursor.x(), cursor.y(), projection);
+		const auto result = project();
+		EXPECT_NEAR(result.x(), cursor.x(), 1.e-9);
+		EXPECT_NEAR(result.y(), cursor.y(), 1.e-9);
+	}
+	EXPECT_DOUBLE_EQ(camera.getDistance(), 10.);
 }
