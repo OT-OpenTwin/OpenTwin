@@ -28,6 +28,7 @@
 
 // Qwt header
 #include <qwt_polar_canvas.h>
+#include <qwt_scale_map.h>
 
 // Qt header
 #include <QtGui/qevent.h>
@@ -83,7 +84,7 @@ void ot::PolarPlotMagnifier::widgetWheelEvent(QWheelEvent* _wheelEvent) {
 			f = 1 / f;
 		}
 
-		this->rescale(f);
+		this->rescaleAt(_wheelEvent->position(), f);
 	}
 }
 
@@ -91,11 +92,44 @@ void ot::PolarPlotMagnifier::rescale(double _factor) {
 	QwtPolarMagnifier::rescale(_factor);
 }
 
+void ot::PolarPlotMagnifier::rescaleAt(const QPointF& _position, double _factor) {
+	if (_factor <= 0.0 || _factor == 1.0) {
+		return;
+	}
+
+	const double newFactor = m_plot->zoomFactor() * _factor;
+	if (newFactor >= 1.0) {
+		// Restore the centered full view.
+		rescale(_factor);
+		return;
+	}
+
+	const QRectF rect = m_plot->plotRect();
+	if (rect.isEmpty()) {
+		return;
+	}
+
+	// Qwt expands the square canvas on the first zoom. Keep the anchor in plot coordinates.
+	const QPointF anchor = _position + m_plot->canvas()->pos();
+	const QPointF relative = (_position - rect.center()) / rect.width();
+	const bool autoReplot = m_plot->autoReplot();
+	m_plot->setAutoReplot(false);
+	m_plot->zoom(QwtPointPolar(), newFactor);
+
+	const QRectF zoomed = m_plot->plotRect();
+	const QPointF offset = m_plot->canvas()->pos() + zoomed.center() + relative * zoomed.width() - anchor;
+	// Qwt's polar coordinates use an upward Y axis and radial scale units.
+	QwtPointPolar pos(QPointF(offset.x(), -offset.y()));
+	const QwtScaleMap map = m_plot->scaleMap(QwtPolar::Radius, zoomed.width() * 0.5);
+	pos.setRadius(qAbs(map.invTransform(pos.radius()) - map.s1()));
+	m_plot->zoom(pos, newFactor);
+	m_plot->setAutoReplot(autoReplot);
+	m_plot->replot();
+}
+
 void ot::PolarPlotMagnifier::slotColorStyleChanged() {
 	const auto& style = GlobalColorStyle::instance().getCurrentStyle();
-	const auto& textVal = style.getValue(ColorStyleValueEntry::PlotMarkerText, ColorStyleValue());
-
-	m_markerText.setColor(textVal.toColor());
+	m_markerText.setColor(style.getValue(ColorStyleValueEntry::PlotMarkerText).toColor());
 }
 
 void ot::PolarPlotMagnifier::updateMarker(const QPoint& _pos)

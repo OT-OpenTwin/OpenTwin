@@ -28,6 +28,7 @@
 #include "OTGui/Properties/PropertyDouble.h"
 #include "OTGui/Properties/PropertyString.h"
 #include "OTGui/Properties/PropertyStringList.h"
+#include "OTWidgets/Event/TouchpadGesture.h"
 #include "OTWidgets/Style/GlobalColorStyle.h"
 
 // OpenTwin Viewer header
@@ -52,8 +53,6 @@
 #include "OTViewer/ViewerObjectSelectionHandler.h"
 #include "OTViewer/Debugging/ViewerDebug.h"
 #include "OTViewer/ColorRamp.h"
-
-#include <cmath>
 
 // Qt header
 #include <QtCore/qobject.h>
@@ -930,44 +929,22 @@ void Viewer::wheelEvent(QWheelEvent* event)
 	if (graphicsWindow == nullptr) return;
 	if (middleButtonDown) return;
 
-	const QPoint angle = event->angleDelta();
-	const QPoint pixels = event->pixelDelta();
-	if (angle.isNull() && pixels.isNull()) return;
-
-	bool touchpad = event->deviceType() == QInputDevice::DeviceType::TouchPad || !pixels.isNull();
-#ifdef Q_OS_WIN
-	// Windows can report precision touchpad scrolling as mouse wheel input.
-	// Keep full wheel steps within the same gesture from triggering a zoom.
-	const quint64 now = event->timestamp();
-	touchpad = touchpad || angle.x() != 0 || angle.y() % 120 != 0 ||
-		(lastTouchpadScrollTime != 0 && now - lastTouchpadScrollTime < 150);
-#endif
-
-	// Pinch zoom may arrive as Ctrl + wheel.
-	if (event->modifiers() & Qt::ControlModifier)
+	const auto gesture = ot::TouchpadGesture::fromWheel(*event, lastTouchpadScrollTime);
+	if (gesture.type == ot::TouchpadGesture::Zoom)
 	{
-		const int delta = angle.y() != 0 ? angle.y() : pixels.y();
-		if (osgCameraManipulator && delta != 0)
-		{
-			osgCameraManipulator->pinchZoom(std::pow(1.1, delta / 120.0));
-		}
+		if (osgCameraManipulator) osgCameraManipulator->pinchZoom(gesture.scale);
 		return;
 	}
 
-	if (touchpad)
+	if (gesture.type == ot::TouchpadGesture::Pan)
 	{
-#ifdef Q_OS_WIN
-		lastTouchpadScrollTime = now;
-#endif
 		if (width() <= 0 || height() <= 0) return;
-
-		// Approximate 60 logical pixels per wheel step when pixel deltas are unavailable.
-		const QPointF movement = pixels.isNull() ? QPointF(angle) * 0.5 : QPointF(pixels);
+		const QPointF& movement = gesture.movement;
 		getEventQueue()->mouseScroll2D(2.0f * movement.x() / width(), -2.0f * movement.y() / height());
 		return;
 	}
 
-	const int delta = angle.y();
+	const int delta = event->angleDelta().y();
 	if (delta == 0) return;
 	osgGA::GUIEventAdapter::ScrollingMotion motion = delta > 0 ? osgGA::GUIEventAdapter::SCROLL_DOWN : osgGA::GUIEventAdapter::SCROLL_UP;
 
