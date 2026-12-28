@@ -25,6 +25,11 @@
 #include "DataSourceVtkScalar.h"
 
 #include "OTModelEntities/EntityVis2D3D.h"
+#include "OTModelEntities/EntityVisUnstructuredScalarSurface.h"
+#include "OTModelEntities/EntityAPI.h"
+#include "OTModelAPI/ModelServiceAPI.h"
+#include "OTServiceFoundation/ApplicationBase.h"
+#include <memory>
 #include "OTModelEntities/Properties/PlaneProperties.h"
 #include "OTModelEntities/Properties/PropertiesVis2D3D.h"
 #include "OTModelEntities/EntityMeshCartesianData.h"
@@ -119,6 +124,27 @@ void VtkDriverUnstructuredScalarVolume::DeletePropertyData(void)
 	}
 }
 
+namespace
+{
+	// A PEC has a prescribed potential on its boundary but no interior field cells.
+	// Use the solver's boundary triangles when available, including for existing results.
+	vtkPolyData* loadPotentialSurface(ot::ApplicationBase& application, EntityVis2D3D& volume)
+	{
+		const auto name = getPotentialSurfaceName(volume);
+		ot::EntityInformation info;
+		if (name.empty() || !ot::ModelServiceAPI::getEntityInformation(name, info)) return nullptr;
+
+		std::unique_ptr<EntityBase> entity(ot::EntityAPI::readEntityFromEntityIDandVersion(info.getEntityID(), info.getEntityVersion()));
+		auto* result = dynamic_cast<EntityVisUnstructuredScalarSurface*>(entity.get());
+		if (result == nullptr) return nullptr;
+
+		auto* item = DataSourceManager::getDataItem(result->getSourceID(), result->getSourceVersion(),
+			result->getMeshID(), result->getMeshVersion(), application.getModelComponent(), result);
+		auto* source = dynamic_cast<DataSourceUnstructuredMesh*>(item);
+		return source && source->GetHasPointScalar() ? source->GetSurfaceField() : nullptr;
+	}
+}
+
 std::string VtkDriverUnstructuredScalarVolume::buildSceneNode(DataSourceManagerItem* dataItem, std::string &colorRamp)
 {
 	objectsToDelete.clear();
@@ -164,7 +190,15 @@ std::string VtkDriverUnstructuredScalarVolume::buildSceneNode(DataSourceManagerI
 			vtkSmartPointer<vtkPolyData> surface;
 			if (dataSource != nullptr)
 			{
-				surface = dataSource->GetContourSurface(m_application, contourBody);
+				if (contourBody != ot::invalidUID && m_application != nullptr && contourEntity != nullptr)
+				{
+					surface = dataSource->GetElectrostaticSurface(*m_application, *contourEntity);
+					if (surface == nullptr) surface = loadPotentialSurface(*m_application, *contourEntity);
+				}
+				if (surface == nullptr)
+				{
+					surface = dataSource->GetContourSurface(m_application, contourBody);
+				}
 			}
 			else if (scalarSource != nullptr && m_application != nullptr && contourEntity != nullptr && !flatGrid)
 			{

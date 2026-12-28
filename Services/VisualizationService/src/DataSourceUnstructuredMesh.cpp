@@ -70,6 +70,7 @@ bool DataSourceUnstructuredMesh::loadMeshData(EntityBase* meshEntity)
 	FreeMemory();
 	auto meshData = dynamic_cast<EntityResultUnstructuredMesh*>(meshEntity);
 	assert(meshData != nullptr);
+	tetMeshSnapshot = meshData->getTetMeshSnapshot();
 
 	size_t numberPoints = 0;
 	double* pointsX = nullptr, * pointsY = nullptr, * pointsZ = nullptr;
@@ -562,6 +563,8 @@ vtkPolyData* DataSourceUnstructuredMesh::GetSurfaceField()
 void DataSourceUnstructuredMesh::FreeMemory(void)
 {
 	contourSurface = nullptr;
+	electrostaticSurface = nullptr;
+	tetMeshSnapshot = {};
 	surfaceField = nullptr;
 	vtkGrid->Reset();
 

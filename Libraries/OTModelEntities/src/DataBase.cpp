@@ -190,7 +190,8 @@ bool DataBase::getDocumentFromEntityIDandVersion(ot::UID _entityID, ot::UID _ver
 	{
 		std::lock_guard<std::recursive_mutex> guard(m_accessPrefetchDocuments);
 		auto prefetchedDocument = m_prefetchedDocuments.find(_entityID);
-		if (prefetchedDocument != m_prefetchedDocuments.end()) {
+		if (prefetchedDocument != m_prefetchedDocuments.end() &&
+			static_cast<ot::UID>(getIntFromView(prefetchedDocument->second.view(), "Version", -1)) == _version) {
 			// We have prefetched this document
 			bsoncxx::document::value prefetchedDoc = std::move(prefetchedDocument->second);
 			_doc.append(bsoncxx::builder::basic::kvp("Found", std::move(prefetchedDoc)));
@@ -345,7 +346,7 @@ void DataBase::prefetchDocumentsFromStorage(const std::list<std::pair<ot::UID, o
 
 				ot::UID entityID = (*resultPointer)["EntityID"].get_int64();
 
-				m_prefetchedDocuments.emplace(entityID, bsoncxx::document::value{ *resultPointer });
+				m_prefetchedDocuments.insert_or_assign(entityID, bsoncxx::document::value{ *resultPointer });
 				numberPrefetchedDocs++;
 			}
 			else {

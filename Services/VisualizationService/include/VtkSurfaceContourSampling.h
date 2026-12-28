@@ -24,6 +24,7 @@
 #include <vtkSmartPointer.h>
 
 #include <functional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -63,6 +64,7 @@ private:
 };
 
 ot::UID getSurfaceContourBody(EntityVis2D3D& visEntity);
+std::string getPotentialSurfaceName(EntityVis2D3D& visEntity);
 vtkSmartPointer<vtkPolyData> loadContourBodyFacets(ot::ApplicationBase& application, const ot::EntityInformation& body);
 
 vtkSmartPointer<vtkDataSet> prepareSurfaceContourField(vtkRectilinearGrid& grid, double scale, bool cellData);

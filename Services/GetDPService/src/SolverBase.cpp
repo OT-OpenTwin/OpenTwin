@@ -750,6 +750,7 @@ void SolverBase::storeMesh(int numberNodes, int cellType, std::list<std::string>
     EntityResultUnstructuredMesh* visualizationMesh = new EntityResultUnstructuredMesh(app->getModelComponent()->createEntityUID(), nullptr, nullptr, nullptr);
 
     visualizationMesh->setMeshData(nodeList.size(), cellList.size(), cellListSize, xcoord, ycoord, zcoord, cells);
+    visualizationMesh->setTetMeshSnapshot(m_tetMeshSnapshot);
 
     visualizationMesh->storeToDataBase();
 

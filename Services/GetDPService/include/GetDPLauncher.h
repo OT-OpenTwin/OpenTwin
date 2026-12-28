@@ -38,6 +38,8 @@ namespace ot {
 class Application;
 
 class EntityBase;
+class SolverBase;
+struct TetMeshSnapshot;
 
 class GetDPLauncher
 {
@@ -48,8 +50,8 @@ public:
 	std::string startSolver(std::string& logFileText, const std::string &dataBaseURL, const std::string &uiUrl, const std::string &projectName, EntityBase* solverEntity, int serviceID, int sessionCount, ot::components::ModelComponent *modelComponent);
 
 private:
-	std::string extractMesh(EntityBase* solverEntity, const std::string& tempDirPath, ot::UID & meshDataID, std::string& currentMeshDataName);
-	int readMeshElementOrder(const std::string& meshFileName);
+	std::string extractMesh(EntityBase* solverEntity, const std::string& tempDirPath, TetMeshSnapshot& snapshot, std::string& currentMeshDataName);
+	int readMeshElementOrder(const std::string& meshFileName, SolverBase& solver);
 	void readGroupsFromMesh(const std::string& meshFileName, std::map<std::string, size_t>& groupNameToIdMap);
 	std::string getProblemType(EntityBase* solverEntity);
 	std::string readOutputFile(const std::string &fileName);

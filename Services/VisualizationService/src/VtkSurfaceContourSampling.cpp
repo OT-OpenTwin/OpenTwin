@@ -480,6 +480,22 @@ ot::UID getSurfaceContourBody(EntityVis2D3D& visEntity)
 	return body == nullptr || body->getValueName() == body->getEntityContainerName() ? ot::invalidUID : body->getValueID();
 }
 
+std::string getPotentialSurfaceName(EntityVis2D3D& visEntity)
+{
+	const std::string suffix = "/Results/Potential/Volume";
+	const auto& name = visEntity.getName();
+	if (!name.ends_with(suffix)) return {};
+
+	PropertiesVisCartesianVector properties;
+	auto* body = dynamic_cast<EntityPropertiesEntityList*>(visEntity.getProperties().getProperty(properties.GetNameContourBody(), "Contour"));
+	if (body == nullptr || body->getValueID() == ot::invalidUID) return {};
+	const std::string prefix = body->getEntityContainerName() + "/";
+	const auto& selected = body->getValueName();
+	if (!selected.starts_with(prefix) || selected.size() == prefix.size()) return {};
+
+	return name.substr(0, name.size() - suffix.size()) + "/Results/Potential/Surface/" + selected.substr(prefix.size());
+}
+
 vtkSmartPointer<vtkPolyData> loadContourBodyFacets(ot::ApplicationBase& application, const ot::EntityInformation& body)
 {
 	auto surface = vtkSmartPointer<vtkPolyData>::New();

@@ -241,6 +241,30 @@ void EntityResultUnstructuredMesh::addStorageData(bsoncxx::builder::basic::docum
 		bsoncxx::builder::basic::kvp("cellDataID",			_cellDataID),
 		bsoncxx::builder::basic::kvp("cellDataVersion",		_cellDataVersion)
 	);
+
+	if (_tetMeshSnapshot.mesh.first != ot::invalidUID)
+	{
+		using namespace bsoncxx::builder::basic;
+		const auto reference = [](const TetMeshSnapshot::Reference& ref) {
+			return make_document(kvp("ID", static_cast<long long>(ref.first)), kvp("Version", static_cast<long long>(ref.second)));
+		};
+		array items;
+		for (const auto& [body, item] : _tetMeshSnapshot.itemsByBody)
+		{
+			items.append(make_document(kvp("Body", static_cast<long long>(body)), kvp("Item", reference(item))));
+		}
+		auto snapshot = document{};
+		snapshot.append(
+			kvp("Mesh", reference(_tetMeshSnapshot.mesh)), kvp("Nodes", reference(_tetMeshSnapshot.nodes)),
+			kvp("Faces", reference(_tetMeshSnapshot.faces)), kvp("Items", items));
+		if (_tetMeshSnapshot.pecContactFaces)
+		{
+			array contacts;
+			for (int face : *_tetMeshSnapshot.pecContactFaces) contacts.append(face);
+			snapshot.append(kvp("PECContactFaces", contacts));
+		}
+		storage.append(kvp("TetMeshSnapshot", snapshot.extract()));
+	}
 }
 
 void EntityResultUnstructuredMesh::readSpecificDataFromDataBase(const bsoncxx::document::view & doc_view, std::map<ot::UID, EntityBase*>& entityMap)
@@ -260,4 +284,27 @@ void EntityResultUnstructuredMesh::readSpecificDataFromDataBase(const bsoncxx::d
 
 	_cellDataID			= doc_view["cellDataID"].get_int64().value;
 	_cellDataVersion	= doc_view["cellDataVersion"].get_int64().value;
+
+	_tetMeshSnapshot = {};
+	if (doc_view.find("TetMeshSnapshot") != doc_view.end())
+	{
+		const auto snapshot = doc_view["TetMeshSnapshot"].get_document().view();
+		const auto reference = [](const bsoncxx::document::view& ref) -> TetMeshSnapshot::Reference {
+			return {ref["ID"].get_int64().value, ref["Version"].get_int64().value};
+		};
+		_tetMeshSnapshot.mesh = reference(snapshot["Mesh"].get_document().view());
+		_tetMeshSnapshot.nodes = reference(snapshot["Nodes"].get_document().view());
+		_tetMeshSnapshot.faces = reference(snapshot["Faces"].get_document().view());
+		for (const auto& item : snapshot["Items"].get_array().value)
+		{
+			const auto entry = item.get_document().view();
+			_tetMeshSnapshot.itemsByBody.emplace(entry["Body"].get_int64().value, reference(entry["Item"].get_document().view()));
+		}
+		if (snapshot.find("PECContactFaces") != snapshot.end())
+		{
+			auto& contacts = _tetMeshSnapshot.pecContactFaces.emplace();
+			for (const auto& face : snapshot["PECContactFaces"].get_array().value)
+				contacts.insert(face.get_int32().value);
+		}
+	}
 }
