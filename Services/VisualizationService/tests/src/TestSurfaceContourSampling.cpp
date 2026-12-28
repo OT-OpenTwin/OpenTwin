@@ -44,6 +44,9 @@
 #include <osg/LightModel>
 #include <osg/Material>
 #include <osg/Switch>
+#include <osg/Texture2D>
+#include <osgDB/Registry>
+#include <sstream>
 #include <vtkCellArray.h>
 #include <vtkCellData.h>
 #include <vtkCleanPolyData.h>
@@ -418,15 +421,91 @@ class SurfaceContourRenderer : public VtkDriverWithScaling
 public:
 	std::string buildSceneNode(DataSourceManagerItem*, std::string&) override { return {}; }
 
-	void draw(vtkAlgorithmOutput* input, osg::Switch& parent, double range[2])
+	void draw(vtkAlgorithmOutput* input, osg::Switch& parent, double range[2], bool isolines = true)
 	{
 		scalarRange = range;
 		const double isolineColor[3] = {};
-		AddSurfaceContourNode(input, &parent, true, isolineColor);
+		AddSurfaceContourNode(input, &parent, isolines, isolineColor);
 	}
 };
 
 } // namespace
+
+TEST(SurfaceContourTextureTest, PreservesIndexedMeshAndDiscreteBandsInScene)
+{
+	vtkNew<vtkPoints> points;
+	points->InsertNextPoint(0., 0., 0.);
+	points->InsertNextPoint(1., 0., 0.);
+	points->InsertNextPoint(1., 1., 0.);
+	points->InsertNextPoint(0., 1., 0.);
+	vtkNew<vtkCellArray> triangles;
+	const vtkIdType ids[] = {0, 1, 2, 0, 2, 3};
+	triangles->InsertNextCell(3, ids);
+	triangles->InsertNextCell(3, ids + 3);
+	vtkNew<vtkDoubleArray> scalars;
+	vtkNew<vtkFloatArray> normals;
+	normals->SetNumberOfComponents(3);
+	for (vtkIdType i = 0; i < 4; ++i)
+	{
+		scalars->InsertNextValue(points->GetPoint(i)[0]);
+		normals->InsertNextTuple3(0., 0., 1.);
+	}
+	vtkNew<vtkPolyData> surface;
+	surface->SetPoints(points);
+	surface->SetPolys(triangles);
+	surface->GetPointData()->SetScalars(scalars);
+	surface->GetPointData()->SetNormals(normals);
+	vtkNew<vtkTrivialProducer> field;
+	field->SetOutput(surface);
+
+	EntityVisVtkScalarVolume result;
+	result.createProperties();
+	SurfaceContourRenderer renderer;
+	renderer.setProperties(&result);
+	osg::ref_ptr<osg::Switch> parent = new osg::Switch;
+	double range[] = {0., 1.};
+	renderer.draw(field->GetOutputPort(), *parent, range, false);
+
+	auto* writer = osgDB::Registry::instance()->getReaderWriterForExtension("osgb");
+	ASSERT_NE(writer, nullptr);
+	std::stringstream buffer;
+	osg::ref_ptr<osgDB::Options> options = new osgDB::Options("Compressor=zlib");
+	ASSERT_TRUE(writer->writeNode(*parent, buffer, options).success());
+	auto scene = writer->readNode(buffer);
+	ASSERT_TRUE(scene.validNode());
+	auto* root = scene.getNode()->asGroup();
+	ASSERT_NE(root, nullptr);
+	ASSERT_EQ(root->getNumChildren(), 1);
+	auto* geode = root->getChild(0)->asGeode();
+	ASSERT_NE(geode, nullptr);
+	ASSERT_EQ(geode->getNumDrawables(), 1);
+	auto* geometry = geode->getDrawable(0)->asGeometry();
+	ASSERT_NE(geometry, nullptr);
+	ASSERT_EQ(geometry->getNumPrimitiveSets(), 1);
+	auto* mesh = geometry->getPrimitiveSet(0);
+	ASSERT_EQ(mesh->getNumIndices(), 6);
+	for (unsigned int i = 0; i < 6; ++i)
+	{
+		EXPECT_EQ(mesh->index(i), ids[i]);
+	}
+	ASSERT_EQ(geometry->getVertexArray()->getNumElements(), 4);
+	auto* coordinates = dynamic_cast<osg::Vec2Array*>(geometry->getTexCoordArray(0));
+	ASSERT_NE(coordinates, nullptr);
+	ASSERT_EQ(coordinates->size(), 4);
+	auto* texture = dynamic_cast<osg::Texture2D*>(geometry->getOrCreateStateSet()->getTextureAttribute(0, osg::StateAttribute::TEXTURE));
+	ASSERT_NE(texture, nullptr);
+	EXPECT_EQ(texture->getFilter(osg::Texture::MAG_FILTER), osg::Texture::NEAREST);
+	EXPECT_EQ(texture->getFilter(osg::Texture::MIN_FILTER), osg::Texture::NEAREST);
+	auto* image = texture->getImage();
+	ASSERT_NE(image, nullptr);
+	ASSERT_NE(image->data(), nullptr);
+	const int last = static_cast<int>((*coordinates)[1].x() * image->s());
+	ASSERT_GT(last, 0);
+	ASSERT_LT(last, image->s());
+	EXPECT_EQ((*coordinates)[0].x(), 0.f);
+	EXPECT_GT(image->data(0)[2], image->data(0)[0]);
+	EXPECT_GT(image->data(last)[0], image->data(last)[2]);
+}
 
 class SurfaceContourRenderingTest : public testing::TestWithParam<bool>
 {

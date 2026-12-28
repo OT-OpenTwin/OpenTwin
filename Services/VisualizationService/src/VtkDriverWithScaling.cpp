@@ -27,6 +27,7 @@
 #include <osg/LightModel>
 #include <osg/Material>
 #include <osg/Switch>
+#include <osg/Texture2D>
 
 #include <vtkAlgorithmOutput.h>
 #include <vtkCellArray.h>
@@ -41,6 +42,8 @@
 #include <vtkLookupTable.h>
 #include <vtkPolyDataMapper.h>
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <vector>
 
@@ -91,11 +94,128 @@ void VtkDriverWithScaling::getMinMaxScaling(double& minVal, double& maxVal)
 	}
 }
 
+namespace {
+
+void addContourGeometry(osg::Geometry* geometry, osg::Switch* parent)
+{
+	osg::ref_ptr<osg::Geode> geode = new osg::Geode;
+	geode->addDrawable(geometry);
+	auto* state = geode->getOrCreateStateSet();
+	state->setMode(GL_CULL_FACE, osg::StateAttribute::OFF | osg::StateAttribute::PROTECTED);
+	state->setMode(GL_LIGHTING, geometry->getNormalArray() != nullptr ? osg::StateAttribute::ON : osg::StateAttribute::OFF);
+	if (geometry->getNormalArray() != nullptr)
+	{
+		state->setMode(GL_NORMALIZE, osg::StateAttribute::ON);
+
+		osg::ref_ptr<osg::LightModel> lightModel = new osg::LightModel;
+		lightModel->setTwoSided(true);
+		state->setAttributeAndModes(lightModel);
+
+		osg::ref_ptr<osg::Material> material = new osg::Material;
+		material->setColorMode(osg::Material::AMBIENT_AND_DIFFUSE);
+		material->setSpecular(osg::Material::FRONT_AND_BACK, osg::Vec4(0.06f, 0.06f, 0.06f, 1.0f));
+		material->setShininess(osg::Material::FRONT_AND_BACK, 24.0f);
+		state->setAttributeAndModes(material);
+	}
+	state->setAttributeAndModes(new osg::Depth(osg::Depth::LEQUAL, 0.0, 1.0 - 1e-6));
+	parent->addChild(geode);
+}
+
+// Interpolate the scalar across each original triangle. Nearest filtering
+// preserves discrete bands without cutting the mesh at every contour level.
+bool drawTexturedContour(vtkPolyData& surface, osg::Switch* parent, vtkScalarsToColors& lut,
+	const double range[2], int levels)
+{
+	auto* values = surface.GetPointData()->GetScalars();
+	auto* normals = surface.GetPointData()->GetNormals();
+	const auto size = surface.GetNumberOfPoints();
+	if (!values || !normals || normals->GetNumberOfComponents() != 3 ||
+		values->GetNumberOfTuples() != size || normals->GetNumberOfTuples() != size ||
+		levels < 2 || levels > 4096 || size > std::numeric_limits<unsigned int>::max())
+	{
+		return false;
+	}
+
+	osg::ref_ptr<osg::DrawElementsUInt> indices = new osg::DrawElementsUInt(osg::PrimitiveSet::TRIANGLES);
+	auto* polygons = surface.GetPolys();
+	indices->reserve(3 * polygons->GetNumberOfCells());
+	vtkIdType count;
+	const vtkIdType* ids;
+	for (polygons->InitTraversal(); polygons->GetNextCell(count, ids);)
+	{
+		if (count != 3) return false;
+		for (int j = 0; j < 3; ++j)
+		{
+			indices->push_back(static_cast<unsigned int>(ids[j]));
+		}
+	}
+
+	// Pad to a power of two so OSG never resamples the lookup table.
+	int width = 1;
+	while (width < levels) width *= 2;
+	osg::ref_ptr<osg::Image> image = new osg::Image;
+	image->allocateImage(width, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE);
+	for (int i = 0; i < width; ++i)
+	{
+		const double value = std::lerp(range[0], range[1], std::min(i, levels - 1) / double(levels - 1));
+		std::copy_n(lut.MapValue(value), 4, image->data(i));
+	}
+	osg::ref_ptr<osg::Texture2D> texture = new osg::Texture2D(image);
+	texture->setFilter(osg::Texture::MIN_FILTER, osg::Texture::NEAREST);
+	texture->setFilter(osg::Texture::MAG_FILTER, osg::Texture::NEAREST);
+	texture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
+
+	osg::ref_ptr<osg::Vec3Array> vertices = new osg::Vec3Array;
+	osg::ref_ptr<osg::Vec3Array> directions = new osg::Vec3Array;
+	osg::ref_ptr<osg::Vec2Array> coordinates = new osg::Vec2Array;
+	vertices->reserve(size);
+	directions->reserve(size);
+	coordinates->reserve(size);
+	for (vtkIdType i = 0; i < size; ++i)
+	{
+		double point[3], n[3];
+		surface.GetPoint(i, point);
+		normals->GetTuple(i, n);
+		vertices->push_back(osg::Vec3(point[0], point[1], point[2]));
+		directions->push_back(osg::Vec3(n[0], n[1], n[2]));
+		const double fraction = (values->GetComponent(i, 0) - range[0]) / (range[1] - range[0]);
+		if (!std::isfinite(fraction)) return false;
+		coordinates->push_back(osg::Vec2(fraction * (levels - 1) / width, 0.5f));
+	}
+
+	osg::ref_ptr<osg::Vec4Array> color = new osg::Vec4Array;
+	color->push_back(osg::Vec4(0.58f, 0.58f, 0.58f, 1.0f));
+	osg::ref_ptr<osg::Geometry> geometry = new osg::Geometry;
+	geometry->setVertexArray(vertices);
+	geometry->setNormalArray(directions, osg::Array::BIND_PER_VERTEX);
+	geometry->setTexCoordArray(0, coordinates);
+	geometry->setColorArray(color, osg::Array::BIND_OVERALL);
+	geometry->getOrCreateStateSet()->setTextureAttributeAndModes(0, texture);
+	geometry->addPrimitiveSet(indices);
+	geometry->setUseDisplayList(false);
+	geometry->setUseVertexBufferObjects(true);
+	addContourGeometry(geometry, parent);
+	return true;
+}
+
+} // namespace
+
 void VtkDriverWithScaling::AddSurfaceContourNode(vtkAlgorithmOutput* scalar, osg::Node* parent, bool isolines, const double isolineColor[3],
 	const double contourRange[2])
 {
 	const double* range = contourRange ? contourRange : scalarRange;
 	const bool varyingField = range[0] < range[1];
+
+	auto* parentSwitch = dynamic_cast<osg::Switch*>(parent);
+	scalar->GetProducer()->Update();
+	auto* input = vtkPolyData::SafeDownCast(scalar->GetProducer()->GetOutputDataObject(scalar->GetIndex()));
+	vtkNew<vtkPolyDataMapper> mapper;
+	SetColouring(mapper);
+	if (!isolines && varyingField && !contourRange && input &&
+		drawTexturedContour(*input, parentSwitch, *mapper->GetLookupTable(), range, scalingData->GetColourResolution()))
+	{
+		return;
+	}
 
 	vtkNew<vtkBandedPolyDataContourFilter> bands;
 	bands->SetInputConnection(scalar);
@@ -103,7 +223,6 @@ void VtkDriverWithScaling::AddSurfaceContourNode(vtkAlgorithmOutput* scalar, osg
 	// Cached surfaces already carry normals. Compute them here for other
 	// callers before splitting by field value to avoid lighting seams.
 	vtkNew<vtkPolyDataNormals> surfaceNormals;
-	auto* input = vtkPolyData::SafeDownCast(scalar->GetProducer()->GetOutputDataObject(scalar->GetIndex()));
 	if (input == nullptr || input->GetPointData()->GetNormals() == nullptr)
 	{
 		surfaceNormals->SetInputConnection(scalar);
@@ -122,12 +241,10 @@ void VtkDriverWithScaling::AddSurfaceContourNode(vtkAlgorithmOutput* scalar, osg
 	triangles->PassVertsOff();
 	triangles->PassLinesOff();
 
-	vtkNew<vtkPolyDataMapper> mapper;
 	mapper->SetInputConnection(triangles->GetOutputPort());
 	mapper->SetScalarModeToUseCellData();
 	mapper->SetColorModeToMapScalars();
 	mapper->UseLookupTableScalarRangeOn();
-	SetColouring(mapper);
 	mapper->Update();
 
 	auto* surface = mapper->GetInput();
@@ -187,29 +304,11 @@ void VtkDriverWithScaling::AddSurfaceContourNode(vtkAlgorithmOutput* scalar, osg
 	geometry->setUseDisplayList(false);
 	geometry->setUseVertexBufferObjects(true);
 
-	osg::ref_ptr<osg::Geode> geode = new osg::Geode;
-	geode->addDrawable(geometry);
-	auto* state = geode->getOrCreateStateSet();
-	state->setMode(GL_CULL_FACE, osg::StateAttribute::OFF | osg::StateAttribute::PROTECTED);
-	state->setMode(GL_LIGHTING, hasNormals ? osg::StateAttribute::ON : osg::StateAttribute::OFF);
 	if (hasNormals)
 	{
 		geometry->setNormalArray(normals, osg::Array::BIND_PER_VERTEX);
-		state->setMode(GL_NORMALIZE, osg::StateAttribute::ON);
-
-		osg::ref_ptr<osg::LightModel> lightModel = new osg::LightModel;
-		lightModel->setTwoSided(true);
-		state->setAttributeAndModes(lightModel);
-
-		osg::ref_ptr<osg::Material> material = new osg::Material;
-		material->setColorMode(osg::Material::AMBIENT_AND_DIFFUSE);
-		material->setSpecular(osg::Material::FRONT_AND_BACK, osg::Vec4(0.06f, 0.06f, 0.06f, 1.0f));
-		material->setShininess(osg::Material::FRONT_AND_BACK, 24.0f);
-		state->setAttributeAndModes(material);
 	}
-	state->setAttributeAndModes(new osg::Depth(osg::Depth::LEQUAL, 0.0, 1.0 - 1e-6));
-	auto* parentSwitch = dynamic_cast<osg::Switch*>(parent);
-	parentSwitch->addChild(geode);
+	addContourGeometry(geometry, parentSwitch);
 
 	if (isolines && varyingField)
 	{
