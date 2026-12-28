@@ -53,6 +53,8 @@
 #include "OTViewer/Debugging/ViewerDebug.h"
 #include "OTViewer/ColorRamp.h"
 
+#include <cmath>
+
 // Qt header
 #include <QtCore/qobject.h>
 #include <QtGui/qevent.h>
@@ -928,7 +930,45 @@ void Viewer::wheelEvent(QWheelEvent* event)
 	if (graphicsWindow == nullptr) return;
 	if (middleButtonDown) return;
 
-	int delta = event->angleDelta().y();
+	const QPoint angle = event->angleDelta();
+	const QPoint pixels = event->pixelDelta();
+	if (angle.isNull() && pixels.isNull()) return;
+
+	bool touchpad = event->deviceType() == QInputDevice::DeviceType::TouchPad || !pixels.isNull();
+#ifdef Q_OS_WIN
+	// Windows can report precision touchpad scrolling as mouse wheel input.
+	// Keep full wheel steps within the same gesture from triggering a zoom.
+	const quint64 now = event->timestamp();
+	touchpad = touchpad || angle.x() != 0 || angle.y() % 120 != 0 ||
+		(lastTouchpadScrollTime != 0 && now - lastTouchpadScrollTime < 150);
+#endif
+
+	// Pinch zoom may arrive as Ctrl + wheel.
+	if (event->modifiers() & Qt::ControlModifier)
+	{
+		const int delta = angle.y() != 0 ? angle.y() : pixels.y();
+		if (osgCameraManipulator && delta != 0)
+		{
+			osgCameraManipulator->pinchZoom(std::pow(1.1, delta / 120.0));
+		}
+		return;
+	}
+
+	if (touchpad)
+	{
+#ifdef Q_OS_WIN
+		lastTouchpadScrollTime = now;
+#endif
+		if (width() <= 0 || height() <= 0) return;
+
+		// Approximate 60 logical pixels per wheel step when pixel deltas are unavailable.
+		const QPointF movement = pixels.isNull() ? QPointF(angle) * 0.5 : QPointF(pixels);
+		getEventQueue()->mouseScroll2D(2.0f * movement.x() / width(), -2.0f * movement.y() / height());
+		return;
+	}
+
+	const int delta = angle.y();
+	if (delta == 0) return;
 	osgGA::GUIEventAdapter::ScrollingMotion motion = delta > 0 ? osgGA::GUIEventAdapter::SCROLL_DOWN : osgGA::GUIEventAdapter::SCROLL_UP;
 
 	getEventQueue()->mouseScroll(motion);
@@ -1011,6 +1051,18 @@ bool Viewer::event(QEvent* e)
 	bool handled = false;
 
 	if (freezeViewFlag) return false;
+
+	if (e->type() == QEvent::NativeGesture && graphicsWindow && osgCameraManipulator)
+	{
+		QNativeGestureEvent* gesture = static_cast<QNativeGestureEvent*>(e);
+		if (gesture->gestureType() == Qt::ZoomNativeGesture)
+		{
+			osgCameraManipulator->pinchZoom(1.0 + gesture->value());
+			e->accept();
+			update();
+			return true;
+		}
+	}
 
 	// Usually the QOpenGLWidget has special treatment for QEvent::WindowChangeInternal, QEvent::ScreenChangeInternal and QEvent::Show
 	// The QEvent::WindowChangeInternal and QEvent::ScreenChangeInternal implementation change the rendering context which collides

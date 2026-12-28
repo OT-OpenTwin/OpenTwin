@@ -225,6 +225,14 @@ double ViewManipulator::getElevation() const
 }
 
 
+void ViewManipulator::pinchZoom(double scaleFactor)
+{
+	if (handleMouseMovement && scaleFactor > 0.0)
+	{
+		zoomModel(static_cast<float>(1.0 / scaleFactor - 1.0), true);
+	}
+}
+
 // doc in parent
 bool ViewManipulator::handleMouseWheel(const GUIEventAdapter& ea, GUIActionAdapter& us)
 {
@@ -258,6 +266,13 @@ bool ViewManipulator::handleMouseWheel(const GUIEventAdapter& ea, GUIActionAdapt
 
 	switch (sm)
 	{
+	case GUIEventAdapter::SCROLL_2D:
+	{
+		performMovementMiddleMouseButton(0.0, ea.getScrollingDeltaX(), ea.getScrollingDeltaY());
+		us.requestRedraw();
+		return true;
+	}
+
 		// mouse scroll up event
 	case GUIEventAdapter::SCROLL_UP:
 	{

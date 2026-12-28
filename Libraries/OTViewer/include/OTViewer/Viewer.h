@@ -213,6 +213,7 @@ private:
 	bool					           leftButtonDown;
 	bool					           middleButtonDown;
 	bool					           rightButtonDown;
+	quint64                            lastTouchpadScrollTime = 0;
 	ViewerObjectSelectionHandler      *selectionHandler;
 	osg::ref_ptr<osg::Group>		   rootNode;
 	osg::ref_ptr<osg::Group>		   cutplaneNode;
