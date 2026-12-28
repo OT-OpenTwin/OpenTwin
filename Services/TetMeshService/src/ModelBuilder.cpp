@@ -18,6 +18,8 @@
 // @otlicense-end
 
 #include "ModelBuilder.h"
+#include "MeshingRun.h"
+#include <Message_ProgressIndicator.hxx>
 
 #include "Properties.h"
 #include "StepWidthManager.h"
@@ -94,6 +96,15 @@
 #include <cmath>
 #include <limits>
 
+namespace
+{
+	class MeshProgress : public Message_ProgressIndicator
+	{
+		Standard_Boolean UserBreak() override { return MeshingRun::cancelled(); }
+		void Show(const Message_ProgressScope&, Standard_Boolean) override {}
+	};
+}
+
 ModelBuilder::~ModelBuilder()
 {
 	// Delete all the geometry entities
@@ -137,6 +148,7 @@ std::string ModelBuilder::checkMaterialAssignmentForShapes(std::list<EntityGeome
 
 	for (auto entity : geometryEntities)
 	{
+		MeshingRun::check();
 		EntityPropertiesEntityList *material = dynamic_cast<EntityPropertiesEntityList*>(entity->getProperties().getProperty("Material"));
 
 		bool materialError = (material == nullptr);
@@ -279,13 +291,17 @@ void ModelBuilder::buildNonManifoldModel(const std::string &meshName, std::list<
 	};
 
 	booleanOperation.SetArguments(inputs);
-	booleanOperation.Build();
+	Handle(Message_ProgressIndicator) progress = new MeshProgress;
+	MeshingRun::check();
+	booleanOperation.Build(progress->Start());
+	MeshingRun::check();
 	reportPhase("CAD boolean operation");
 
 	// Next, create geometry entities for all new (merged) shapes
 
 	for (auto ent : geometryEntities)
 	{
+		MeshingRun::check();
 		if (!booleanOperation.IsDeleted(ent->getBrep()))
 		{
 			// This shape still exists after the unite operation
@@ -357,6 +373,7 @@ void ModelBuilder::checkShapesForMeshing(const std::string& meshName, double min
 	std::string slowestName;
 	for (auto geometryEntity : modelEntities)
 	{
+		MeshingRun::check();
 		double minEdgeLength = 1.0e-9;
 		double minFaceArea = 1.0e-18;
 		double minVolume = 1.0e-27;
@@ -496,6 +513,7 @@ void ModelBuilder::createAllShapes(BRepAlgoAPI_BuilderAlgo &booleanOperation, co
 
 		for (auto body : allShapes)
 		{
+			MeshingRun::check();
 			std::string shapeName = meshName + "/" + entity->getName() + "/" + std::to_string(count);
 			count++;
 
@@ -545,6 +563,7 @@ void ModelBuilder::storeEntities(void)
 
 	for (auto geometryEntity : modelEntities)
 	{
+		MeshingRun::check();
 		application->getModelComponent()->facetAndStoreGeometryEntity(geometryEntity, false);
 	}
 
@@ -635,6 +654,7 @@ void ModelBuilder::resolveOverlaps(void)
 	// Delete the shapes
 	for (auto delShape : shapesToDelete)
 	{
+		MeshingRun::check();
 		for (auto entity : modelEntities)
 		{
 			if (entity->getName() == delShape)
@@ -714,6 +734,7 @@ void ModelBuilder::mergeShapesOfSameParent(void)
 
 	for (std::map<std::string, std::vector<std::string>>::iterator it = childrenList.begin(); it != childrenList.end(); it++)
 	{
+		MeshingRun::check();
 		std::vector<std::string> childList = it->second;
 
 		// Merge children pairwise as long as possible
@@ -730,6 +751,7 @@ void ModelBuilder::mergeShapesOfSameParent(void)
 
 	for (std::map<std::string, bool>::iterator it = shapeInvolvedInOverlap.begin(); it != shapeInvolvedInOverlap.end(); it++)
 	{
+		MeshingRun::check();
 		if (it->second)
 		{
 			remainingGeometryEntities.push_back(shapesInEntityList[it->first]);
@@ -750,6 +772,7 @@ bool ModelBuilder::mergeChildren(std::vector<std::string> &childList, std::map<s
 
 	for (auto child : childList)
 	{
+		MeshingRun::check();
 		EntityGeometry *entity = shapesInEntityList[child];
 
 		TopoDS_Shape &shape = entity->getBrep();
@@ -786,7 +809,9 @@ bool ModelBuilder::mergeChildren(std::vector<std::string> &childList, std::map<s
 		EntityGeometry *entity1 = shapesInEntityList[name1];
 		EntityGeometry *entity2 = shapesInEntityList[name2];
 
-		BRepAlgoAPI_Fuse fuseOperation(entity1->getBrep(), entity2->getBrep());
+		Handle(Message_ProgressIndicator) progress = new MeshProgress;
+		BRepAlgoAPI_Fuse fuseOperation(entity1->getBrep(), entity2->getBrep(), progress->Start());
+		MeshingRun::check();
 
 		entity1->setBrep(fuseOperation.Shape());
 
@@ -807,6 +832,8 @@ bool ModelBuilder::mergeChildren(std::vector<std::string> &childList, std::map<s
 			}
 		}
 
+		// The destructor must also see a valid list if a later fuse is cancelled.
+		modelEntities.remove(entity);
 		delete entity;
 		shapesInEntityList.erase(name2);
 	}
@@ -853,6 +880,7 @@ ModelBuilder::ShapeCheckReport ModelBuilder::checkShapeForVolumeMeshing(
 	double minimumMeshSize,
 	bool checkGeometry, CheckTimes* times) const
 {
+	MeshingRun::check();
 	ShapeCheckReport report;
 	auto start = std::chrono::steady_clock::now();
 	auto record = [&](double CheckTimes::* phase) {
@@ -862,14 +890,19 @@ ModelBuilder::ShapeCheckReport ModelBuilder::checkShapeForVolumeMeshing(
 	};
 
 	collectOccInvalidSubShapes(shape, report, checkGeometry);
+	MeshingRun::check();
 	if (times) record(&CheckTimes::validity);
 	checkEdgeIncidence(shape, report);
+	MeshingRun::check();
 	if (times) record(&CheckTimes::incidence);
 	checkDegeneratedAndSmallEdges(shape, report, minEdgeLength);
+	MeshingRun::check();
 	if (times) record(&CheckTimes::edges);
 	checkSmallFaces(shape, report, minFaceArea);
+	MeshingRun::check();
 	if (times) record(&CheckTimes::faces);
 	checkSolidsAndVolumes(shape, report, minVolume);
+	MeshingRun::check();
 	if (times) record(&CheckTimes::volumes);
 	checkCoincidentFaces(
 		shape,
@@ -879,6 +912,7 @@ ModelBuilder::ShapeCheckReport ModelBuilder::checkShapeForVolumeMeshing(
 		1e-16,    // area tolerance
 		5,        // samples per direction
 		4);       // required interior hits
+	MeshingRun::check();
 	if (times) record(&CheckTimes::coincident);
 	checkThinGaps(
 		shape,
@@ -891,6 +925,7 @@ ModelBuilder::ShapeCheckReport ModelBuilder::checkShapeForVolumeMeshing(
 		9,     // Samples per direction
 		0.30,  // Minimum hit ratio
 		0.50); // Maximum relative standard deviation
+	MeshingRun::check();
 	if (times) record(&CheckTimes::gaps);
 
 	report.meshable =
@@ -1137,8 +1172,9 @@ namespace
 		if (batch.empty()) return;
 		std::vector<std::optional<Result>> results(batch.size());
 		OSD_Parallel::For(0, static_cast<int>(batch.size()), [&](int index) {
-			check(batch[index], results[index]);
+			if (!MeshingRun::cancelled()) check(batch[index], results[index]);
 		}, batch.size() < 4);
+		MeshingRun::check();
 
 		for (auto& result : results)
 		{
@@ -1246,6 +1282,7 @@ void ModelBuilder::checkCoincidentFaces(
 
 	for (TopExp_Explorer solidEx(shape, TopAbs_SOLID); solidEx.More(); solidEx.Next())
 	{
+		MeshingRun::check();
 		const TopoDS_Solid solid = TopoDS::Solid(solidEx.Current());
 
 		std::vector<TopoDS_Face> faces;
@@ -1324,7 +1361,8 @@ void ModelBuilder::checkCoincidentFacesInList(
 		if (!pair.sharedVertex)
 		{
 			if (times) ++exactDistances;
-			BRepExtrema_DistShapeShape dist(a, b);
+			Handle(Message_ProgressIndicator) progress = new MeshProgress;
+			BRepExtrema_DistShapeShape dist(a, b, Extrema_ExtFlag_MINMAX, Extrema_ExtAlgo_Grad, progress->Start());
 			if (!dist.IsDone() || dist.Value() > distanceTolerance) return;
 			distance = dist.Value();
 		}
@@ -1334,6 +1372,7 @@ void ModelBuilder::checkCoincidentFacesInList(
 
 	for (std::size_t i = 0; i < faces.size(); ++i)
 	{
+		MeshingRun::check();
 		TopTools_IndexedMapOfShape vertices;
 		for (std::size_t j : pairs.overlapping(i))
 		{
@@ -1378,6 +1417,7 @@ bool ModelBuilder::areFacesCoincidentBySampling(
 
 	for (int iu = 1; iu <= samplesPerDirection; ++iu)
 	{
+		if (MeshingRun::cancelled()) return false;
 		const double u =
 			uMin + (uMax - uMin) * static_cast<double>(iu) /
 			static_cast<double>(samplesPerDirection + 1);
@@ -1751,6 +1791,7 @@ std::vector<ModelBuilder::GapSample> ModelBuilder::sampleGapFace(const TopoDS_Fa
 
 	for (int iu = 0; iu < samplesPerDirection; ++iu)
 	{
+		if (MeshingRun::cancelled()) return {};
 		const double tu =
 			innerMin +
 			(innerMax - innerMin) *
@@ -1833,6 +1874,7 @@ bool ModelBuilder::analyzeThinGapBySampling(
 	const double meanLimit = std::min(gapTolerance, maxRelativeGap * characteristicLength);
 	for (std::size_t i = 0; i < validSamples; ++i)
 	{
+		if (MeshingRun::cancelled()) return false;
 		// Stop if even all remaining samples cannot reach the required hit ratio.
 		const std::size_t possibleHits = distances.size() + validSamples - i;
 		if (static_cast<double>(possibleHits) / validSamples < minHitRatio) return false;
@@ -2019,7 +2061,9 @@ void ModelBuilder::checkThinGapsInList(
 		// extrema calculation when the sampled gap meets all other criteria.
 		checkFaceBatch(possibleGaps, report.thinGapFaces, [&](SampledPair& candidate, std::optional<ThinGapFacePair>& result) {
 			const auto& pair = candidate.pair;
-			BRepExtrema_DistShapeShape distanceCheck(faces[pair.first], faces[pair.second]);
+			Handle(Message_ProgressIndicator) progress = new MeshProgress;
+			BRepExtrema_DistShapeShape distanceCheck(faces[pair.first], faces[pair.second],
+				Extrema_ExtFlag_MINMAX, Extrema_ExtAlgo_Grad, progress->Start());
 			if (!distanceCheck.IsDone()) return;
 			const double minimum = distanceCheck.Value();
 			if (minimum > 0. && minimum <= gapTolerance) result = std::move(candidate.gap);
@@ -2033,6 +2077,7 @@ void ModelBuilder::checkThinGapsInList(
 		TopTools_IndexedMapOfShape vertices;
 		for (std::size_t j : pairs.overlapping(i))
 		{
+			MeshingRun::check();
 			if (areas[i] <= 0.0 || areas[j] <= 0.0) continue;
 			const double length = std::sqrt(std::min(areas[i], areas[j]));
 			if (length < minRelevantFaceSizeFactor * minimumMeshSize) continue;
@@ -2068,6 +2113,7 @@ void ModelBuilder::checkThinGaps(
 		solidEx.More();
 		solidEx.Next())
 	{
+		MeshingRun::check();
 		const TopoDS_Solid solid =
 			TopoDS::Solid(solidEx.Current());
 

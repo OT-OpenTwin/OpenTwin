@@ -381,8 +381,13 @@ void Application::runSingleSolver(ot::EntityInformation &solver, std::list<ot::E
 		return;
 	}
 
+	if (!getModelComponent()->updateTetMesh(mesh->getValueName()))
+	{
+		m_solverAborted = true;
+		getUiComponent()->displayMessage("GetDP solver skipped because the mesh update did not complete.\n");
+		return;
+	}
 	deleteSingleSolverResults(solverEntity);
-	getModelComponent()->updateTetMesh(mesh->getValueName());
 
 	GetDPLauncher getDPSolver(this);
 	getModelComponent()->clearNewEntityList();

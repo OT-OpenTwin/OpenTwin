@@ -18,6 +18,7 @@
 // @otlicense-end
 
 #include "MeshWriter.h"
+#include "MeshingRun.h"
 
 #include "Application.h"
 #include "FaceAnnotationsManager.h"
@@ -78,6 +79,7 @@ void MeshWriter::convertAndStoreNodes(void)
 
 	for (size_t i = 0; i < totalNumberNodes; i++)
 	{
+		if ((i & 4095) == 0) MeshingRun::check();
 		entityMesh->setNodeCoordX(i, nCoords[3 * i]);
 		entityMesh->setNodeCoordY(i, nCoords[3 * i + 1]);
 		entityMesh->setNodeCoordZ(i, nCoords[3 * i + 2]);
@@ -102,6 +104,7 @@ void MeshWriter::convertFaces(void)
 	// Loop though all faces tags, get the elements of the face and create a new EntityMeshTetFace data object for the face
 	for (auto faceTag : faceTags)
 	{
+		MeshingRun::check();
 		assert(faceTag.first >= 0);
 		assert(faceTag.second >= 0);
 
@@ -146,6 +149,7 @@ void MeshWriter::convertFaces(void)
 
 				for (size_t i = 0; i < numberTriangles; i++)
 				{
+					if ((i & 4095) == 0) MeshingRun::check();
 					meshFace->getTriangle(i).setNumberOfNodes(numberOfNodes);
 
 					for (int index = 0; index < numberOfNodes; index++)
@@ -261,6 +265,7 @@ void MeshWriter::storeMeshEntity(const std::string &entityName, EntityBase *enti
 
 				for (size_t i = 0; i < numberTets; i++)
 				{
+					if ((i & 4095) == 0) MeshingRun::check();
 					meshItem->setNumberOfTetNodes(i, numberOfNodes);
 
 					for (int index = 0; index < numberOfNodes; index++)

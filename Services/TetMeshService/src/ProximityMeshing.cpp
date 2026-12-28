@@ -23,6 +23,7 @@
 //////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "ProximityMeshing.h"
+#include "MeshingRun.h"
 
 #include "Application.h"
 #include "SelfIntersectionCheck.h"
@@ -53,10 +54,11 @@ bool ProximityMeshing::fixMeshIntersections(const std::string &meshName, int pro
 	std::vector < std::tuple<double, double, double, uint32_t, uint32_t> > IntersectingInfo;
 	loadSelfIntersectionObject(intersectionChecker);
 
-	application->getUiComponent()->setProgressInformation("Step 2/3: Check for self-intersections", true);
+	application->getUiComponent()->setProgressInformation("Step 2/3: Check for self-intersections", true, true);
 
 	hasSelfIntersections = checkSelfIntersection(intersectionChecker);
 
+	MeshingRun::check();
 	if (!hasSelfIntersections) 
 	{
 		application->getUiComponent()->displayMessage(" No self intersections found\n");
@@ -83,6 +85,7 @@ bool ProximityMeshing::fixMeshIntersections(const std::string &meshName, int pro
 
 			for (auto point : IntersectingInfo)
 			{
+				MeshingRun::check();
 				int firstFace = std::get<3>(point);
 				int secondFace = std::get<4>(point);
 
@@ -190,7 +193,7 @@ bool ProximityMeshing::fixMeshIntersections(const std::string &meshName, int pro
 
 			gmsh::model::mesh::clear();  // We do not need to clear the entire mesh, removing the affected faces and edges would be sufficient
 
-			application->getUiComponent()->setProgressInformation("Step 2/3: Regenerating surface mesh", false);
+			application->getUiComponent()->setProgressInformation("Step 2/3: Regenerating surface mesh", false, true);
 			application->getUiComponent()->setProgress(0);
 
 			logger->startLogger2D(verbose);
@@ -212,6 +215,7 @@ bool ProximityMeshing::fixMeshIntersections(const std::string &meshName, int pro
 				throw std::string("ERROR in surface mesh generation. Error code: unknown\n");
 			}
 
+			MeshingRun::check();
 			logger->stopLogger2D();
 
 			intersectionChecker.clear();
@@ -261,6 +265,7 @@ void ProximityMeshing::loadSelfIntersectionObject(SelfIntersectionCheck &interse
 	std::vector<std::vector<size_t>> nodeTags2;
 	for (auto faceTag : faceTags)
 	{
+		MeshingRun::check();
 		elementTypes2.clear();
 		elementTags2.clear();
 		nodeTags2.clear();

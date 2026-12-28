@@ -21,6 +21,7 @@
 #define _USE_MATH_DEFINES
 
 #include "GmshMeshCreation.h"
+#include "MeshingRun.h"
 #include "Properties.h"
 #include "StepWidthManager.h"
 #include "ModelBuilder.h"
@@ -103,6 +104,7 @@ GmshMeshCreation::~GmshMeshCreation()
 void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 {
 	setUILock(true, MODEL_CHANGE);
+	setProgressInformation("Preparing tetrahedral mesh", true);
 
 	assert(mesh != nullptr);
 	setEntityMesh(mesh);
@@ -133,6 +135,8 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 	DataBase::instance().setWritingQueueEnabled(true);
 	ot::ModelServiceAPI::enableMessageQueueing(true);
 
+	bool completed = false;
+	bool replaceMesh = false;
 	Properties properties;
 	ModelBuilder meshModelBuilder(application);		
 	StepWidthManager stepWidthManager(application);
@@ -165,6 +169,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 		meshModelBuilder.setStoreGeometry(properties.getStoreGeometry());
 
 		MaterialManager materialManager(application);
+		MeshingRun::check();
 		materialManager.loadNecessaryMaterials(geometryEntities, properties, inputDependencyList);
 
 		annotationsManager.loadAllFaceAnnotations(inputDependencyList);
@@ -176,7 +181,8 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 		inputDependencyList.sort();
 		inputDependencyList.unique();
 
-		if (!meshNeedsUpdating(mesh, inputDependencyList))
+		MeshingRun::check();
+		if (!meshNeedsUpdating(mesh, inputDependencyList) && MeshingRun::beginCommit())
 		{
 			// Nothing to do here. Stop the meshing process
 			displayMessage("____________________________________________________________\n\nThe mesh is already up-to-date.\n\n");
@@ -192,8 +198,10 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 			return;
 		}
 
-		// The mesh needs to be updated, so we delete the old mesh first.
-		deleteMesh();
+		// Detach only the local copy. Keep the published mesh until commit.
+		MeshingRun::check();
+		getEntityMesh()->deleteMeshData();
+		replaceMesh = true;
 
 		// Create a new emtpy mesh data entity
 		getEntityMesh()->setModified();
@@ -229,6 +237,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 
 		setProgressInformation("Step 1/3 : Building mesh model", true);
 
+		MeshingRun::check();
 		meshModelBuilder.buildModel(getEntityMesh()->getName(), geometryEntities, properties, stepWidthManager, materialManager);
 
 		reportTime("\tTime: Meshing geometry model build completed", timer, properties.getVerbose());
@@ -237,6 +246,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 
 		for (auto entity : meshModelBuilder.getModelEntities())
 		{
+			MeshingRun::check();
 			const TopoDS_Shape *shape = &((entity->getBrep()));
 			std::string entityName    = entity->getName().substr(getEntityMesh()->getName().size() + 1);
 
@@ -264,8 +274,10 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 		}
 
 		// Build the internal mesh model represenation in gmsh
+		MeshingRun::check();
 		gmsh::model::occ::synchronize();
 
+		MeshingRun::check();
 		groupsManager.applyGroups(getEntityMesh(), & meshModelBuilder, &objectManager, &materialManager, &annotationsManager);
 
 		reportTime("\tTime: Gmsh model build completed", timer, properties.getVerbose());
@@ -293,6 +305,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 		}
 
 		// Finally, we need to set all refinements for volumes, faces, edges and points in the mesh generator
+		MeshingRun::check();
 		stepWidthManager.apply2DRefinementsToMesher(properties.getRefinementStep(), properties.getRefinementRadius());
 		reportTime("\tTime: Gmsh mesh refinement settings completed", timer, properties.getVerbose());
 
@@ -325,6 +338,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 			throw std::string("ERROR in surface mesh generation. Error code: unknown\n");
 		}
 
+		MeshingRun::check();
 		logger.stopLogger2D();
 		reportTime("\tTime: Gmsh surface meshing completed", timer, properties.getVerbose());
 
@@ -340,6 +354,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 		if (surfaceMeshIsValid)
 		{
 			// Now we apply the volumetric refinements
+			MeshingRun::check();
 			stepWidthManager.apply3DRefinementsToMesher(properties.getUseDistanceForVolumeMeshRefinement(), properties.getRefinementStep(), properties.getRefinementRadius());
 
 			// Now we generate the volume mesh
@@ -363,6 +378,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 			{
 				gmsh::model::mesh::generate(3);
 
+				MeshingRun::check();
 				// Now we apply the element curvature
 				if (properties.getElementOrder() > 1)
 				{
@@ -370,6 +386,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 				}
 				volumeMeshGenerated = true;
 			}
+			catch (const MeshingRun::Cancelled&) { throw; }
 			catch (int ierr)
 			{
 				displayMessage("ERROR in volume mesh generation. Error code: " + std::to_string(ierr) + "\n");
@@ -388,6 +405,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 				logger.showLogMessages(false);
 			}
 
+			MeshingRun::check();
 			logger.stopLogger3D();
 
 			reportTime("\tTime: Gmsh volume meshing completed", timer, properties.getVerbose());
@@ -430,9 +448,11 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 
 		// We now convert the mesh data from gmsh into internal data structures
 		// First we convert the nodes and store them in the mesh entity
+		MeshingRun::check();
 		meshWriter.convertAndStoreNodes();
 
 		// In a next step, we convert all mesh faces and store them as triangle lists in the mesh entity
+		MeshingRun::check();
 		meshWriter.convertFaces();
 
 		reportTime("\tTime: Mesh nodes and faces converted", timer, properties.getVerbose());
@@ -441,10 +461,12 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 		objectManager.writeMeshEntities(&meshWriter, &annotationsManager, &logger, entityMesh, materialsFolder, materialsFolderID);
 
 		// Now store all mesh face entities
+		MeshingRun::check();
 		meshWriter.storeFaces();
 		reportTime("\tTime: Entity mesh information converted (face lists and volume meshes)", timer, properties.getVerbose());
 
 		// Next we write the gmsh mesh file into the database
+		MeshingRun::check();
 		meshWriter.storeMeshFile();
 
 		// Now store potential error annotations from proximity meshing
@@ -460,31 +482,45 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 		}
 
 		// Now we analyze the error points and determine which faces they belong to
+		MeshingRun::check();
 		meshWriter.analyzeErrorPoints(&boundingBox);
-
-		displayMessage("\nTetrahedral mesh generation completed.\n\n"
-					   "Mesh statistics:\n"
-					   "  Number of nodes       :\t" + std::to_string(meshWriter.getNumberOfNodes()) + "\n"
-					   "  Number of triangles   :\t" + std::to_string(meshWriter.getNumberOfTriangles()) + "\n"
-					   "  Number of tetrahedrons:\t" + std::to_string(meshWriter.getNumberOfTets()) + "\n\n");
-
-		meshWriter.displayShapesWithoutTets();
 
 		entityMesh->setMeshValid(true);
 
-		hideAllOtherEntities(getEntityMesh());
+		completed = true;
+	}
+	catch (const MeshingRun::Cancelled&)
+	{
+		// The progress logger has joined its worker before Gmsh is finalized.
 	}
 	catch (std::string &error)
 	{
-		displayMessage(error);
+		if (!MeshingRun::cancelled()) displayMessage(error);
 	}
 	catch (...)
 	{
-		displayMessage("ERROR: Unknown error occurred\n");
+		if (!MeshingRun::cancelled()) displayMessage("ERROR: Unknown error occurred\n");
 	}
 
 	// Terminate the gmsh component
 	gmsh::finalize();
+
+	auto discardMesh = [&]() {
+		application->getModelComponent()->clearNewEntityList();
+		DataBase::instance().setWritingQueueEnabled(false);
+		ot::ModelServiceAPI::enableMessageQueueing(false);
+		if (replaceMesh && getEntityMesh()->hasMeshDataLoaded())
+		{
+			// deleteMeshData only detaches the pointer. This unpublished copy is ours.
+			auto* data = getEntityMesh()->getMeshData();
+			getEntityMesh()->deleteMeshData();
+			delete data;
+		}
+		displayMessage("\nTetrahedral meshing aborted by user.\n");
+		closeProgressInformation();
+		setUILock(false, MODEL_CHANGE);
+	};
+	if (MeshingRun::cancelled()) return discardMesh();
 
 	if (getEntityMesh()->hasMeshDataLoaded())
 	{
@@ -519,7 +555,24 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 
 	// Turn off the write queue (this will store all entities in the data base)
 	DataBase::instance().setWritingQueueEnabled(false);
+	if (!MeshingRun::beginCommit()) return discardMesh();
+
+	// From here on the model service must finish replacing the old hierarchy.
+	if (application->getUiComponent()) application->getUiComponent()->setProgressInformation("Publishing tetrahedral mesh", true);
+	if (replaceMesh) deleteMesh();
 	ot::ModelServiceAPI::enableMessageQueueing(false);
+	if (completed)
+	{
+		displayMessage("\nTetrahedral mesh generation completed.\n\n"
+					   "Mesh statistics:\n"
+					   "  Number of nodes       :\t" + std::to_string(meshWriter.getNumberOfNodes()) + "\n"
+					   "  Number of triangles   :\t" + std::to_string(meshWriter.getNumberOfTriangles()) + "\n"
+					   "  Number of tetrahedrons:\t" + std::to_string(meshWriter.getNumberOfTets()) + "\n\n");
+
+		meshWriter.displayShapesWithoutTets();
+
+		hideAllOtherEntities(getEntityMesh());
+	}
 
 	reportTime("\tTime: Mesh items stored to data base", timer, properties.getVerbose());
 
@@ -569,6 +622,7 @@ std::vector<size_t> GmshMeshCreation::findNegativeJacobians(int dimension)
 	gmsh::model::getEntities(entities, dimension);
 	for (const auto& entity : entities)
 	{
+		MeshingRun::check();
 		std::vector<int> types;
 		std::vector<std::vector<size_t>> elements, nodes;
 		gmsh::model::mesh::getElements(types, elements, nodes, dimension, entity.second);
@@ -658,6 +712,7 @@ namespace
 		gmsh::model::getEntities(entities);
 		for (const auto& [dim, tag] : entities)
 		{
+			MeshingRun::check();
 			if (dim != 2 && dim != 3) continue;
 			std::vector<int> types;
 			std::vector<std::vector<size_t>> elements, nodes;
@@ -758,6 +813,7 @@ namespace
 		CurvedNodes extra;
 		for (size_t element : elements)
 		{
+			MeshingRun::check();
 			for (size_t id : collectCurvedNodes(element, extra, &candidates))
 			{
 				auto existing = candidates.find(id);
@@ -862,6 +918,7 @@ int GmshMeshCreation::reduceCurvature(std::vector<size_t>& triangles, std::vecto
 		std::sort(pending.begin(), pending.end());
 		for (size_t tag : pending)
 		{
+			MeshingRun::check();
 			int reduction = correctElement(tag, candidates, false);
 			if (!reduction) reduction = correctElement(tag, candidates, true);
 			maximum = std::max(maximum, reduction);
@@ -901,6 +958,7 @@ void GmshMeshCreation::storeJacobianErrors(int dimension, const std::vector<size
 
 	for (size_t element : elements)
 	{
+		MeshingRun::check();
 		int type, dim, tag;
 		std::vector<size_t> nodes;
 		gmsh::model::mesh::getElement(element, type, nodes, dim, tag);
@@ -937,10 +995,10 @@ void GmshMeshCreation::deleteMesh(void)
 	entityNameList.push_back(getEntityMesh()->getName() + "/Geometry");
 	entityNameList.push_back(getEntityMesh()->getName() + "/Mesh");
 	entityNameList.push_back(getEntityMesh()->getName() + "/Mesh Errors");
+	entityNameList.push_back(getEntityMesh()->getName() + "/Mesh Warnings");
 
 	ot::ModelServiceAPI::deleteEntitiesFromModel(entityNameList, false);
 
-	getEntityMesh()->deleteMeshData();
 }
 
 std::list<ot::UID> GmshMeshCreation::getAllGeometryEntitiesForMeshing(void)
@@ -988,6 +1046,7 @@ std::list<EntityGeometry *> GmshMeshCreation::loadGeometryEntitiesAndBreps(std::
 
 	for (auto entityID : geometryEntitiesID)
 	{
+		MeshingRun::check();
 		ot::UID entityVersion = application->getPrefetchedEntityVersion(entityID);
 		EntityGeometry *geom = dynamic_cast<EntityGeometry *>(ot::EntityAPI::readEntityFromEntityIDandVersion(entityID, entityVersion));
 
@@ -1011,6 +1070,7 @@ std::list<EntityGeometry *> GmshMeshCreation::loadGeometryEntitiesAndBreps(std::
 
 	for (EntityGeometry *geomEntity : geometryEntities)
 	{
+		MeshingRun::check();
 		geomEntity->addPrefetchingRequirementsForBrep(prefetchIds);
 		allEntities.push_back(geomEntity);
 	}
@@ -1020,6 +1080,7 @@ std::list<EntityGeometry *> GmshMeshCreation::loadGeometryEntitiesAndBreps(std::
 	// Now load the breps and assign them to the geometry entities
 	for (EntityGeometry *geomEntity : geometryEntities)
 	{
+		MeshingRun::check();
 		ot::UID brepID = geomEntity->getBrepStorageObjectID();
 		ot::UID brepVersion = application->getPrefetchedEntityVersion(brepID);
 
@@ -1059,7 +1120,7 @@ void GmshMeshCreation::setProgressInformation(std::string message, bool continuo
 
 	if (application->getUiComponent())
 	{
-		application->getUiComponent()->setProgressInformation(message, continuous);
+		application->getUiComponent()->setProgressInformation(message, continuous, true);
 	}
 }
 

@@ -18,6 +18,7 @@
 // @otlicense-end
 
 #include "ProgressLogger.h"
+#include "MeshingRun.h"
 
 #include "Application.h"
 
@@ -169,7 +170,9 @@ void ProgressLogger::readLogInformation2D(bool verbose, size_t edges, size_t fac
 	while (loggerRunning)
 	{
 		using namespace std::chrono_literals;
-		std::this_thread::sleep_for(1000ms);
+		for (int i = 0; i < 20 && loggerRunning && !MeshingRun::cancelled(); ++i)
+			std::this_thread::sleep_for(50ms);
+		if (!loggerRunning || MeshingRun::cancelled()) return;
 
 		std::vector<std::string> messages;
 		gmsh::logger::get(messages);
@@ -243,7 +246,9 @@ void ProgressLogger::readLogInformation3D(bool verbose)
 	while (loggerRunning)
 	{
 		using namespace std::chrono_literals;
-		std::this_thread::sleep_for(1000ms);
+		for (int i = 0; i < 20 && loggerRunning && !MeshingRun::cancelled(); ++i)
+			std::this_thread::sleep_for(50ms);
+		if (!loggerRunning || MeshingRun::cancelled()) return;
 
 		std::vector<std::string> messages;
 		gmsh::logger::get(messages);
@@ -281,7 +286,7 @@ void ProgressLogger::readLogInformation3D(bool verbose)
 						if (messages[i] == "Info: Optimizing mesh..." || messages[i].find("Info: Improving") != std::string::npos)
 						{
 							application->getUiComponent()->setProgress(100);
-							application->getUiComponent()->setProgressInformation("Optimizing mesh", true);
+							application->getUiComponent()->setProgressInformation("Optimizing mesh", true, true);
 							meshOptimization = true;
 						}
 					}

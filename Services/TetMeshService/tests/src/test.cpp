@@ -19,6 +19,8 @@
 
 #include "Properties.h"
 #include "ModelBuilder.h"
+#include "MeshingRun.h"
+#include <thread>
 #include "GmshMeshCreation.h"
 #include "OTModelEntities/EntityMeshTet.h"
 
@@ -362,6 +364,63 @@ protected:
 		gmsh::finalize();
 	}
 };
+
+TEST(TetMeshService, AbortDuringModelBuildingStopsSelection)
+{
+	ModelBuilder builder(nullptr);
+	const TopoDS_Shape shape = BRepPrimAPI_MakeBox(1., 1., 1.);
+	{
+		MeshingRun run;
+		ASSERT_TRUE(run.acquired());
+		MeshingRun busy;
+		EXPECT_FALSE(busy.acquired());
+		std::thread abort([] { MeshingRun::requestAbort(); });
+		abort.join();
+		EXPECT_THROW(builder.checkShapeForVolumeMeshing(shape), MeshingRun::Cancelled);
+		EXPECT_FALSE(MeshingRun::beginCommit());
+		EXPECT_FALSE(MeshingRun::nextMesh());
+	}
+
+	MeshingRun run;
+	ASSERT_TRUE(run.acquired());
+	EXPECT_NO_THROW(builder.checkShapeForVolumeMeshing(shape));
+	ASSERT_TRUE(MeshingRun::beginCommit());
+	MeshingRun::requestAbort();
+	EXPECT_FALSE(MeshingRun::cancelled());
+	EXPECT_TRUE(MeshingRun::nextMesh());
+}
+
+TEST_F(GmshTest, AbortDuringEdgeMeshingAndRestart)
+{
+	std::vector<int> types;
+	{
+		MeshingRun run;
+		ASSERT_TRUE(run.acquired());
+		gmsh::model::occ::addBox(0., 0., 0., 1., 1., 1.);
+		gmsh::model::occ::synchronize();
+		int error = 0;
+		gmshModelMeshSetSizeCallback([](int dim, int, double, double, double, double size, void*) {
+			if (dim == 1) MeshingRun::requestAbort();
+			return size;
+		}, nullptr, &error);
+		ASSERT_EQ(error, 0);
+		gmsh::model::mesh::generate(2);
+		gmshModelMeshRemoveSizeCallback(&error);
+		EXPECT_EQ(error, 0);
+		EXPECT_TRUE(MeshingRun::cancelled());
+		gmsh::model::mesh::getElementTypes(types, 2);
+		EXPECT_TRUE(types.empty());
+	}
+
+	MeshingRun run;
+	ASSERT_TRUE(run.acquired());
+	gmsh::clear();
+	gmsh::model::occ::addBox(0., 0., 0., 1., 1., 1.);
+	gmsh::model::occ::synchronize();
+	gmsh::model::mesh::generate(3);
+	gmsh::model::mesh::getElementTypes(types, 3);
+	EXPECT_FALSE(types.empty());
+}
 
 class JacobianErrors : public GmshTest {};
 
