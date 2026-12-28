@@ -32,7 +32,7 @@ Properties::Properties() :
 	meshAlg3D(-1),
 	elementOrder(1),
 	maximumEdgeLengthValue(0.0),
-	meshOptimization(false),
+	meshOptimization(true),
 	proximityMeshing(-1),
 	curvatureRefinement(false),
 	numberOfStepsPerCircle(-1),

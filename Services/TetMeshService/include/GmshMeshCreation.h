@@ -47,7 +47,7 @@ public:
 	virtual ~GmshMeshCreation();
 
 	void updateMesh(EntityMeshTet *mesh);
-	static std::vector<size_t> findNegativeJacobians(int dimension);
+	static std::vector<size_t> findNegativeJacobians(int dimension, std::vector<size_t>* degenerate = nullptr);
 	using PassReporter = std::function<void(int pass, size_t corrected, size_t remaining)>;
 	static int reduceCurvature(std::vector<size_t>& triangles, std::vector<size_t>& tetrahedra,
 		const PassReporter& report = {}, int maxRings = 4);
@@ -60,7 +60,7 @@ private:
 		std::vector<double> volumeList;
 	};
 
-	void storeJacobianErrors(int dimension, const std::vector<size_t>& elements);
+	void storeJacobianErrors(int dimension, const std::vector<size_t>& elements, const std::string& reason = "Negative Jacobian");
 	void deleteMesh(void);
 	EntityMeshTet *getEntityMesh(void) { return entityMesh; }
 	void setEntityMesh(EntityMeshTet *mesh) { entityMesh = mesh; }

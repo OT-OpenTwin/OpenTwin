@@ -291,6 +291,15 @@ TEST(TetMeshService, VolumeAlgorithmSelection)
 	EXPECT_EQ(settings.getMeshAlg3D(), 11);
 }
 
+TEST(TetMeshService, OptimizationEnabledByDefault)
+{
+	EntityMeshTet mesh;
+	mesh.createProperties("Materials", 1);
+	auto optimization = dynamic_cast<EntityPropertiesBoolean*>(mesh.getProperties().getProperty("Optimization"));
+	ASSERT_NE(optimization, nullptr);
+	EXPECT_TRUE(optimization->getValue());
+}
+
 TEST(TetMeshService, CurvedMeshesAlwaysUseOptimization)
 {
 	EntityMeshTet mesh;
@@ -420,6 +429,26 @@ TEST_F(GmshTest, AbortDuringEdgeMeshingAndRestart)
 	gmsh::model::mesh::generate(3);
 	gmsh::model::mesh::getElementTypes(types, 3);
 	EXPECT_FALSE(types.empty());
+}
+
+TEST_F(GmshTest, DetectDegenerateElementsWithoutOptimization)
+{
+	gmsh::option::setNumber("Mesh.Optimize", 0);
+	const int volume = gmsh::model::addDiscreteEntity(3);
+	gmsh::model::mesh::addNodes(3, volume, { 1, 2, 3, 4, 5, 6, 7, 8, 9 }, {
+		0., 0., 0.,  1., 0., 0.,  0., 1., 0.,  1., 1., 0.,  0., 0., 1.e-16,
+		1.e-8, 0., 0.,  0., 1.e-8, 0.,  0., 0., 1.e-8,  0., 0., -1. });
+	// Flat, nearly flat, small but well-shaped, and inverted.
+	gmsh::model::mesh::addElementsByType(volume, 4, { 1, 2, 3, 4 }, {
+		1, 2, 3, 4,  1, 2, 3, 5,  1, 6, 7, 8,  1, 2, 3, 9 });
+	std::vector<size_t> degenerate;
+	EXPECT_EQ(GmshMeshCreation::findNegativeJacobians(3, &degenerate), std::vector<size_t>({ 4 }));
+	EXPECT_EQ(degenerate, std::vector<size_t>({ 1, 2 }));
+
+	const int surface = gmsh::model::addDiscreteEntity(2);
+	gmsh::model::mesh::addElementsByType(surface, 2, { 5, 6 }, { 1, 2, 6,  1, 6, 7 });
+	EXPECT_TRUE(GmshMeshCreation::findNegativeJacobians(2, &degenerate).empty());
+	EXPECT_EQ(degenerate, std::vector<size_t>({ 5 }));
 }
 
 class JacobianErrors : public GmshTest {};

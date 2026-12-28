@@ -418,11 +418,11 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 		setProgressInformation("Checking and storing mesh", true);
 
 		// Correct the Gmsh nodes before copying coordinates or exporting the mesh.
-		std::vector<size_t> triangles, tetrahedra;
+		std::vector<size_t> triangles, tetrahedra, degenerateTriangles, degenerateTetrahedra;
 		if (volumeMeshGenerated)
 		{
-			triangles = findNegativeJacobians(2);
-			tetrahedra = findNegativeJacobians(3);
+			triangles = findNegativeJacobians(2, &degenerateTriangles);
+			tetrahedra = findNegativeJacobians(3, &degenerateTetrahedra);
 			const size_t initialErrors = triangles.size() + tetrahedra.size();
 			if (initialErrors && properties.getElementOrder() > 1)
 			{
@@ -443,6 +443,9 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 				}
 				displayMessage("  Maximum curvature reduction: " + std::to_string(reduction) + "%.\n");
 				setProgressInformation("Checking and storing mesh", true);
+				// Moving shared nodes can also change the quality of adjacent elements.
+				triangles = findNegativeJacobians(2, &degenerateTriangles);
+				tetrahedra = findNegativeJacobians(3, &degenerateTetrahedra);
 			}
 		}
 
@@ -479,6 +482,15 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 				" tetrahedra. See Mesh Errors for their locations.\n");
 			storeJacobianErrors(2, triangles);
 			storeJacobianErrors(3, tetrahedra);
+		}
+		if (!degenerateTriangles.empty() || !degenerateTetrahedra.empty())
+		{
+			displayMessage("WARNING: Degenerate or nearly degenerate elements detected: " +
+				std::to_string(degenerateTriangles.size()) + " triangles and " +
+				std::to_string(degenerateTetrahedra.size()) + " tetrahedra. The solver may fail. "
+				"See Mesh Errors for their locations.\n");
+			storeJacobianErrors(2, degenerateTriangles, "Degenerate");
+			storeJacobianErrors(3, degenerateTetrahedra, "Degenerate");
 		}
 
 		// Now we analyze the error points and determine which faces they belong to
@@ -614,9 +626,10 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 	setUILock(false, MODEL_CHANGE);
 }
 
-std::vector<size_t> GmshMeshCreation::findNegativeJacobians(int dimension)
+std::vector<size_t> GmshMeshCreation::findNegativeJacobians(int dimension, std::vector<size_t>* degenerate)
 {
 	std::vector<size_t> invalid;
+	if (degenerate) degenerate->clear();
 	// Limit temporary connectivity data to one CAD face or volume at a time.
 	gmsh::vectorpair entities;
 	gmsh::model::getEntities(entities, dimension);
@@ -630,9 +643,23 @@ std::vector<size_t> GmshMeshCreation::findNegativeJacobians(int dimension)
 		{
 			std::vector<double> determinants;
 			gmsh::model::mesh::getElementQualities(tags, determinants, "minDetJac");
+			std::vector<double> lengths;
+			if (degenerate) gmsh::model::mesh::getElementQualities(tags, lengths, "maxEdge");
 			for (size_t i = 0; i < determinants.size(); ++i)
 			{
 				if (determinants[i] < 0.) invalid.push_back(tags[i]);
+				else if (degenerate)
+				{
+					// Scale the roundoff tolerance by the local area or volume, independent of model units.
+					const double length = lengths[i];
+					const double scale = length * length * (dimension == 3 ? length : 1.);
+					const double tolerance = 64. * std::numeric_limits<double>::epsilon() * scale;
+					// Gmsh returns DBL_MAX for a collapsed triangle without a defined normal.
+					if (!std::isfinite(determinants[i]) || determinants[i] == std::numeric_limits<double>::max() || determinants[i] <= tolerance)
+					{
+						degenerate->push_back(tags[i]);
+					}
+				}
 			}
 		}
 	}
@@ -946,13 +973,13 @@ int GmshMeshCreation::reduceCurvature(std::vector<size_t>& triangles, std::vecto
 	return maximum;
 }
 
-void GmshMeshCreation::storeJacobianErrors(int dimension, const std::vector<size_t>& elements)
+void GmshMeshCreation::storeJacobianErrors(int dimension, const std::vector<size_t>& elements, const std::string& reason)
 {
 	if (elements.empty()) return;
 
 	auto model = application->getModelComponent();
 	EntityAnnotation annotation(model->createEntityUID(), nullptr, nullptr, nullptr);
-	annotation.setName(entityMesh->getName() + "/Mesh Errors/Negative Jacobian " +
+	annotation.setName(entityMesh->getName() + "/Mesh Errors/" + reason + " " +
 		(dimension == 2 ? "triangles" : "tetrahedra"));
 	annotation.setInitiallyHidden(true);
 

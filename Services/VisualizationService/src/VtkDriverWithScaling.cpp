@@ -91,9 +91,11 @@ void VtkDriverWithScaling::getMinMaxScaling(double& minVal, double& maxVal)
 	}
 }
 
-void VtkDriverWithScaling::AddSurfaceContourNode(vtkAlgorithmOutput* scalar, osg::Node* parent, bool isolines, const double isolineColor[3])
+void VtkDriverWithScaling::AddSurfaceContourNode(vtkAlgorithmOutput* scalar, osg::Node* parent, bool isolines, const double isolineColor[3],
+	const double contourRange[2])
 {
-	const bool varyingField = scalarRange[0] < scalarRange[1];
+	const double* range = contourRange ? contourRange : scalarRange;
+	const bool varyingField = range[0] < range[1];
 
 	vtkNew<vtkBandedPolyDataContourFilter> bands;
 	bands->SetInputConnection(scalar);
@@ -112,7 +114,7 @@ void VtkDriverWithScaling::AddSurfaceContourNode(vtkAlgorithmOutput* scalar, osg
 		bands->SetInputConnection(surfaceNormals->GetOutputPort());
 	}
 	bands->SetScalarModeToValue();
-	bands->GenerateValues(varyingField ? scalingData->GetColourResolution() : 1, scalarRange);
+	bands->GenerateValues(varyingField ? scalingData->GetColourResolution() : 1, range[0], range[1]);
 	bands->SetGenerateContourEdges(isolines && varyingField);
 
 	vtkNew<vtkTriangleFilter> triangles;
