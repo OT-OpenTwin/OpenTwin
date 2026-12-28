@@ -18,6 +18,8 @@
 // @otlicense-end
 
 #include <gtest/gtest.h>
+#include "OTModelEntities/Properties/Items/EntityPropertiesSelection.h"
+#include "OTModelEntities/Properties/PropertiesVisCartesianVector.h"
 #include "OTModelEntities/EntityVisUnstructuredScalarSurface.h"
 #include "OTModelEntities/EntityVisUnstructuredScalarVolume.h"
 #include "OTModelEntities/EntityVisUnstructuredVectorVolume.h"
@@ -50,4 +52,39 @@ TEST(ContourPlot, IsolinesDefaultOffAndCanBeEnabled)
 	checkIsolines<EntityVisVtkScalarVolume>(EntityResultBase::CARTESIAN_NODE);
 	checkIsolines<EntityVisVtkVectorVolumeComplex>(EntityResultBase::CARTESIAN_CELL);
 	checkIsolines<EntityVisVtkVectorVolumeTime>(EntityResultBase::CARTESIAN_CELL);
+}
+
+TEST(ContourPlot, SmoothingOnlyForCartesianSurfaceContours)
+{
+	PropertiesVisCartesianVector names;
+	auto check = [&](auto& view)
+	{
+		view.setResultType(EntityResultBase::CARTESIAN_NODE);
+		view.createProperties();
+		auto* mode = dynamic_cast<EntityPropertiesSelection*>(view.getProperties().getProperty(names.GetNameVisType()));
+		auto* smoothing = dynamic_cast<EntityPropertiesSelection*>(view.getProperties().getProperty("Smoothing", "Contour"));
+		ASSERT_NE(mode, nullptr);
+		ASSERT_NE(smoothing, nullptr);
+		EXPECT_EQ(smoothing->getOptions().size(), 4);
+		EXPECT_EQ(smoothing->getValue(), "Low");
+		mode->setValue(names.GetValueContour3D());
+		view.updatePropertyVisibilities();
+		EXPECT_TRUE(smoothing->getVisible());
+		smoothing->setValue("High");
+		mode->setValue(names.GetValueContour2D());
+		view.updatePropertyVisibilities();
+		EXPECT_FALSE(smoothing->getVisible());
+		mode->setValue(names.GetValueContour3D());
+		view.updatePropertyVisibilities();
+		EXPECT_EQ(smoothing->getValue(), "High");
+	};
+	EntityVisVtkVectorVolumeTime time;
+	check(time);
+	EntityVisVtkVectorVolumeComplex field;
+	check(field);
+	auto* quantity = dynamic_cast<EntityPropertiesSelection*>(field.getProperties().getProperty(names.GetNameVisQuantity()));
+	ASSERT_NE(quantity, nullptr);
+	quantity->setValue(names.GetValueQuantityPhase());
+	field.updatePropertyVisibilities();
+	EXPECT_FALSE(field.getProperties().getProperty("Smoothing", "Contour")->getVisible());
 }

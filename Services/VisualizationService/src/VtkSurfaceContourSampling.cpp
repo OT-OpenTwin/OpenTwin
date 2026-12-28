@@ -607,13 +607,17 @@ vtkSmartPointer<vtkPolyData> SurfaceContourCache::getSamples(ot::ApplicationBase
 	}
 	auto facetVersions = getVersions(facetInfo);
 	const auto meshInfo = getSolverMeshInfo(visEntity);
+	// Separate bodies even for legacy vector dumps, so display smoothing
+	// cannot cross contacts with coincident vertices.
+	const bool vectorContour = sampling == SurfaceContourSampling::InsideBodyPointVectors;
 	// At an openEMS solid boundary the external stencil can contain PEC
 	// zeros. Use the same one-sided stencil for all complex field arrays.
-	if (sampling == SurfaceContourSampling::InsideBodyPointVectors && meshInfo.getEntityID() == ot::invalidUID)
+	if (vectorContour && meshInfo.getEntityID() == ot::invalidUID)
 	{
 		sampling = SurfaceContourSampling::Interpolated;
 	}
-	const bool perBody = sampling != SurfaceContourSampling::Interpolated;
+	const bool perBody = sampling != SurfaceContourSampling::Interpolated ||
+		(vectorContour && getSurfaceContourSmoothingRadius(visEntity) > 0.);
 	if (m_facetVersions != facetVersions)
 	{
 		m_surface = nullptr;
@@ -636,7 +640,7 @@ vtkSmartPointer<vtkPolyData> SurfaceContourCache::getSamples(ot::ApplicationBase
 	}
 
 	const auto meshVersion = std::make_pair(meshInfo.getEntityID(), meshInfo.getEntityVersion());
-	if (m_samples != nullptr && m_meshVersion == meshVersion)
+	if (m_samples != nullptr && m_meshVersion == meshVersion && m_sampledPerBody == perBody)
 	{
 		return m_samples;
 	}
@@ -699,6 +703,7 @@ vtkSmartPointer<vtkPolyData> SurfaceContourCache::getSamples(ot::ApplicationBase
 		samples = normals->GetOutput();
 	}
 	m_meshVersion = meshVersion;
+	m_sampledPerBody = perBody;
 	m_samples = samples;
 	return samples;
 }

@@ -32,6 +32,9 @@
 #include "OTModelEntities/EntityResultUnstructuredMesh.h"
 #include "OTModelEntities/EntityResultUnstructuredMeshData.h"
 #include "OTModelEntities/EntityVisVtkScalarVolume.h"
+#include "OTModelEntities/EntityVisVtkVectorVolumeComplex.h"
+#include "OTModelEntities/Properties/PropertiesVisCartesianVector.h"
+#include "OTModelEntities/Properties/Items/EntityPropertiesSelection.h"
 #include "OTModelEntities/EntityVisUnstructuredScalarVolume.h"
 #include "OTModelEntities/Properties/Items/EntityPropertiesDouble.h"
 #include "OTModelEntities/Properties/Items/EntityPropertiesEntityList.h"
@@ -65,6 +68,147 @@
 #include <vtkTrivialProducer.h>
 #include <vtkTriangle.h>
 #include <vtkTriangleFilter.h>
+
+class SurfaceContourSmoothingTest : public testing::Test
+{
+protected:
+	void SetUp() override
+	{
+		view.setResultType(EntityResultBase::CARTESIAN_NODE);
+		view.createProperties();
+		PropertiesVisCartesianVector names;
+		auto* mode = dynamic_cast<EntityPropertiesSelection*>(view.getProperties().getProperty(names.GetNameVisType()));
+		ASSERT_NE(mode, nullptr);
+		mode->setValue(names.GetValueContour3D());
+		view.updatePropertyVisibilities();
+		smoothing = dynamic_cast<EntityPropertiesSelection*>(view.getProperties().getProperty("Smoothing", "Contour"));
+		ASSERT_NE(smoothing, nullptr);
+
+		vtkNew<vtkDoubleArray> axis;
+		for (double x : {0., 0.5, 1.5}) axis->InsertNextValue(x);
+		grid->SetDimensions(3, 3, 3);
+		grid->SetXCoordinates(axis);
+		grid->SetYCoordinates(axis);
+		grid->SetZCoordinates(axis);
+		surface->SetPoints(points);
+		surface->SetPolys(faces);
+		normals->SetNumberOfComponents(3);
+		surface->GetPointData()->SetNormals(normals);
+		surface->GetPointData()->SetScalars(values);
+	}
+
+	void addPoint(double x, double y, double value)
+	{
+		points->InsertNextPoint(x, y, 0.);
+		values->InsertNextValue(value);
+		normals->InsertNextTuple3(0., 0., 1.);
+	}
+
+	vtkSmartPointer<vtkPolyData> display(const std::string& level)
+	{
+		smoothing->setValue(level);
+		return smoothSurfaceContour(*surface, *grid, 2., view);
+	}
+
+	EntityVisVtkVectorVolumeComplex view;
+	EntityPropertiesSelection* smoothing = nullptr;
+	vtkNew<vtkRectilinearGrid> grid;
+	vtkNew<vtkPolyData> surface;
+	vtkNew<vtkPoints> points;
+	vtkNew<vtkDoubleArray> values;
+	vtkNew<vtkFloatArray> normals;
+	vtkNew<vtkCellArray> faces;
+};
+
+TEST_F(SurfaceContourSmoothingTest, FiltersWithinEachPatchAndPreservesSourceAndPeaks)
+{
+	// Two separate triangles sharing the same positions, as at a contact.
+	for (double value : {0., 0.06})
+	{
+		const auto first = points->GetNumberOfPoints();
+		addPoint(0., 0., value);
+		addPoint(0.5, 0., 0.06);
+		addPoint(0., 0.5, 0.06);
+		const vtkIdType ids[] = {first, first + 1, first + 2};
+		faces->InsertNextCell(3, ids);
+	}
+	addPoint(1., 1., 1.);
+	addPoint(2., 1., 0.);
+	addPoint(1., 2., 0.);
+	const vtkIdType peak[] = {6, 7, 8};
+	faces->InsertNextCell(3, peak);
+
+	double previous = 0.;
+	for (auto level : {"Low", "Medium", "High"})
+	{
+		auto result = display(level);
+		ASSERT_EQ(result->GetNumberOfPoints(), 9);
+		auto* filtered = result->GetPointData()->GetScalars();
+		EXPECT_GT(filtered->GetTuple1(0), previous);
+		previous = filtered->GetTuple1(0);
+		EXPECT_LT(previous, 0.06);
+		EXPECT_DOUBLE_EQ(filtered->GetTuple1(3), 0.06);
+		EXPECT_NEAR(filtered->GetTuple1(6), 1., 1.e-6);
+	}
+	EXPECT_EQ(display("Off").GetPointer(), surface.GetPointer());
+	EXPECT_EQ(values->GetTuple1(0), 0.);
+}
+
+TEST_F(SurfaceContourSmoothingTest, UsesLocalSpacingInModelUnits)
+{
+	// The second cell is twice as wide. Both triangles cover half a cell.
+	for (double x : {0., 1.})
+	{
+		const auto first = points->GetNumberOfPoints();
+		addPoint(x, 0., 0.);
+		addPoint(x == 0. ? 0.5 : 2., 0., 0.04);
+		addPoint(x, 0.5, 1.);
+		const vtkIdType ids[] = {first, first + 1, first + 2};
+		faces->InsertNextCell(3, ids);
+	}
+	auto result = display("Low");
+	auto* filtered = result->GetPointData()->GetScalars();
+	EXPECT_GT(filtered->GetTuple1(0), 0.);
+	EXPECT_DOUBLE_EQ(filtered->GetTuple1(0), filtered->GetTuple1(3));
+}
+
+TEST_F(SurfaceContourSmoothingTest, ReducesFlatRegionsWithoutHolesOrInvertedFaces)
+{
+	constexpr int width = 13;
+	for (int y = 0; y < width; ++y)
+	{
+		for (int x = 0; x < width; ++x)
+		{
+			addPoint(x * 0.25, y * 0.25, x == 6 && y == 6 ? 1. : 0.);
+			if (x == 0 || y == 0) continue;
+			const vtkIdType i = y * width + x;
+			const vtkIdType ids[] = {i - width - 1, i - width, i, i - width - 1, i, i - 1};
+			faces->InsertNextCell(3, ids);
+			faces->InsertNextCell(3, ids + 3);
+		}
+	}
+	auto result = display("Low");
+	EXPECT_LT(result->GetNumberOfPolys(), faces->GetNumberOfCells() / 2);
+	EXPECT_NEAR(result->GetScalarRange()[1], 1., 1.e-6);
+	EXPECT_EQ(result->GetPointData()->GetNormals()->GetNumberOfTuples(), result->GetNumberOfPoints());
+	auto* polys = result->GetPolys();
+	vtkIdType count;
+	const vtkIdType* ids;
+	double area = 0.;
+	for (polys->InitTraversal(); polys->GetNextCell(count, ids);)
+	{
+		ASSERT_EQ(count, 3);
+		double a[3], b[3], c[3];
+		result->GetPoint(ids[0], a);
+		result->GetPoint(ids[1], b);
+		result->GetPoint(ids[2], c);
+		const double twiceArea = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+		EXPECT_GT(twiceArea, 0.);
+		area += 0.5 * twiceArea;
+	}
+	EXPECT_DOUBLE_EQ(area, 9.);
+	EXPECT_EQ(display("Off")->GetNumberOfPolys(), 288);
+}
 
 class SurfaceContourSamplingTest : public testing::TestWithParam<double>
 {
