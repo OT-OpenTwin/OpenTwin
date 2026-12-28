@@ -29,6 +29,7 @@
 #include "OTWidgets/Graphics/GraphicsConnectionItem.h"
 #include "OTWidgets/Graphics/GraphicsItemPreviewDrag.h"
 #include "OTWidgets/Graphics/GraphicsConnectionConnectorItem.h"
+#include "../TouchpadNavigationFilter.h"
 
 // Qt header
 #include <QtGui/qevent.h>
@@ -71,6 +72,28 @@ ot::GraphicsView::GraphicsView(GraphicsScene* _scene, QWidget* _parent) :
 	pasteShortcut->setKey(QKeySequence("Ctrl+V"));
 	pasteShortcut->setContext(Qt::WidgetWithChildrenShortcut);
 	this->connect(pasteShortcut, &QShortcut::activated, this, &GraphicsView::slotPaste);
+
+	new TouchpadNavigationFilter(viewport(),
+		[this](const QPoint& _offset) {
+			if ((m_viewStateFlags & MiddleMousePressedState) || !m_wheelEnabled) return;
+			horizontalScrollBar()->setValue(horizontalScrollBar()->value() - _offset.x());
+			verticalScrollBar()->setValue(verticalScrollBar()->value() - _offset.y());
+		},
+		[this](const QPointF& _position, double _scale) {
+			if ((m_viewStateFlags & MiddleMousePressedState) || !m_wheelEnabled) return;
+
+			// Use the gesture position even when the mouse hasn't moved since the last zoom.
+			const QPointF scenePoint = viewportTransform().inverted().map(_position);
+			const ViewportAnchor anchor = transformationAnchor();
+			setTransformationAnchor(QGraphicsView::NoAnchor);
+			scale(_scale, _scale);
+			setTransformationAnchor(anchor);
+
+			const QPoint offset = (viewportTransform().map(scenePoint) - _position).toPoint();
+			horizontalScrollBar()->setValue(horizontalScrollBar()->value() + offset.x());
+			verticalScrollBar()->setValue(verticalScrollBar()->value() + offset.y());
+			ensureViewInBounds();
+		});
 }
 
 ot::GraphicsView::~GraphicsView()

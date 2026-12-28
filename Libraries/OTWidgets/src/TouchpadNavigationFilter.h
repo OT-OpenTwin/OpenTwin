@@ -1,5 +1,5 @@
 // @otlicense
-// File: PlotTouchpadFilter.h
+// File: TouchpadNavigationFilter.h
 //
 // License:
 // Copyright 2025 by OpenTwin
@@ -25,12 +25,12 @@
 #include <functional>
 
 namespace ot {
-	class PlotTouchpadFilter : public QObject {
+	class TouchpadNavigationFilter : public QObject {
 	public:
 		using Pan = std::function<void(const QPoint&)>;
 		using Zoom = std::function<void(const QPointF&, double)>;
 
-		PlotTouchpadFilter(QWidget* _canvas, Pan _pan, Zoom _zoom)
+		TouchpadNavigationFilter(QWidget* _canvas, Pan _pan, Zoom _zoom)
 			: QObject(_canvas), m_pan(std::move(_pan)), m_zoom(std::move(_zoom))
 		{
 			_canvas->installEventFilter(this);
@@ -52,7 +52,7 @@ namespace ot {
 					zoom(wheel->position(), gesture.scale);
 				}
 				else if (gesture.type == TouchpadGesture::Pan) {
-					// Qwt panners take whole pixels. Preserve fractional scroll steps.
+					// Scroll bars and Qwt panners take whole pixels. Preserve fractional steps.
 					m_remainder += gesture.movement;
 					const QPoint offset(static_cast<int>(m_remainder.x()), static_cast<int>(m_remainder.y()));
 					m_remainder -= offset;
@@ -75,8 +75,7 @@ namespace ot {
 	private:
 		void zoom(const QPointF& _position, double _scale) {
 			if (_scale > 0.0 && _scale != 1.0) {
-				// Qwt rescales the visible range, so zooming in reduces the factor.
-				m_zoom(_position, 1.0 / _scale);
+				m_zoom(_position, _scale);
 			}
 		}
 

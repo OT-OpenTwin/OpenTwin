@@ -1,5 +1,5 @@
 // @otlicense
-// File: TestPlotTouchpad.cpp
+// File: TestTouchpadNavigation.cpp
 //
 // License:
 // Copyright 2025 by OpenTwin
@@ -18,6 +18,8 @@
 // @otlicense-end
 
 #include "gtest/gtest.h"
+#include "OTWidgets/Graphics/GraphicsView.h"
+#include "OTWidgets/Version/VersionGraph.h"
 #include "OTWidgets/Plot/Plot.h"
 #include "OTWidgets/Plot/Cartesian/CartesianPlot.h"
 #include "OTWidgets/Plot/Polar/PolarPlot.h"
@@ -26,9 +28,10 @@
 #include <qwt_scale_map.h>
 #include <QtGui/qevent.h>
 #include <QtWidgets/qapplication.h>
+#include <QtWidgets/qgraphicsscene.h>
 
 namespace {
-	class PlotTouchpadTest : public ::testing::Test {
+	class TouchpadNavigationTest : public ::testing::Test {
 	protected:
 		static void SetUpTestSuite() {
 			if (!QApplication::instance()) {
@@ -49,6 +52,38 @@ namespace {
 			QApplication::sendEvent(_canvas, &event);
 		}
 
+		void checkGraphicsNavigation(ot::GraphicsView& _view) {
+			_view.scene()->addRect(-1000, -1000, 2000, 2000);
+			_view.resize(640, 480);
+			_view.setAttribute(Qt::WA_DontShowOnScreen);
+			_view.show();
+			_view.ensureViewInBounds();
+			_view.centerOn(0, 0);
+
+			QWidget* canvas = _view.viewport();
+			const QPoint cursor(100, 80);
+			const QPointF point = _view.mapToScene(cursor);
+			pinch(canvas, 0.25);
+			EXPECT_NEAR(_view.transform().m11(), 1.25, 1.e-6);
+			EXPECT_EQ(_view.mapFromScene(point), cursor);
+
+			const QPoint offset(12, -8);
+			wheel(canvas, offset, 0);
+			EXPECT_EQ(_view.mapFromScene(point), cursor + offset);
+			EXPECT_NEAR(_view.transform().m11(), 1.25, 1.e-6);
+
+			const QPointF afterPan = _view.mapToScene(cursor);
+			wheel(canvas, {}, -120, Qt::ControlModifier);
+			EXPECT_NEAR(_view.transform().m11(), 1.25 / 1.1, 1.e-6);
+			EXPECT_EQ(_view.mapFromScene(afterPan), cursor);
+
+			_view.setMouseWheelEnabled(false);
+			const QTransform before = _view.viewportTransform();
+			pinch(canvas, 0.2);
+			wheel(canvas, offset, 0);
+			EXPECT_TRUE(_view.viewportTransform() == before);
+		}
+
 		void wheel(QWidget* _canvas, QPoint _pixels, int _angle, Qt::KeyboardModifiers _modifiers = Qt::NoModifier) {
 			const QPointF pos(100, 80);
 			QWheelEvent event(pos, pos, _pixels, QPoint(0, _angle), Qt::NoButton, _modifiers, Qt::NoScrollPhase, false);
@@ -57,7 +92,19 @@ namespace {
 	};
 }
 
-TEST_F(PlotTouchpadTest, CartesianPanAndZoom) {
+TEST_F(TouchpadNavigationTest, BlockEditorPanAndZoom) {
+	ot::GraphicsView editor(nullptr);
+	editor.setGraphicsViewFlag(ot::GraphicsView::ViewManagesSceneRect);
+	editor.setSceneMargins(QMarginsF(200, 200, 200, 200));
+	checkGraphicsNavigation(editor);
+}
+
+TEST_F(TouchpadNavigationTest, VersionGraphPanAndZoom) {
+	ot::VersionGraph graph(nullptr);
+	checkGraphicsNavigation(graph);
+}
+
+TEST_F(TouchpadNavigationTest, CartesianPanAndZoom) {
 	ot::Plot owner(nullptr);
 	auto* plot = dynamic_cast<ot::CartesianPlot*>(owner.getCurrentPlot());
 	ASSERT_NE(plot, nullptr);
@@ -88,7 +135,7 @@ TEST_F(PlotTouchpadTest, CartesianPanAndZoom) {
 	EXPECT_LT(plot->canvasMap(QwtPlot::xBottom).sDist(), 55);
 }
 
-TEST_F(PlotTouchpadTest, PolarPanAndZoom) {
+TEST_F(TouchpadNavigationTest, PolarPanAndZoom) {
 	ot::Plot owner(nullptr);
 	owner.setPlotType(ot::Plot1DCfg::Polar);
 	auto* plot = dynamic_cast<ot::PolarPlot*>(owner.getCurrentPlot());

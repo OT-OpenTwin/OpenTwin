@@ -28,7 +28,7 @@
 #include "OTWidgets/Plot/Polar/PolarPlotAxis.h"
 #include "OTWidgets/Plot/Polar/PolarPlotPanner.h"
 #include "OTWidgets/Plot/Polar/PolarPlotMagnifier.h"
-#include "../PlotTouchpadFilter.h"
+#include "../../TouchpadNavigationFilter.h"
 #include "OTWidgets/Style/GlobalColorStyle.h"
 #include "OTWidgets/Widgets/Label.h"
 
@@ -47,15 +47,15 @@ ot::PolarPlot::PolarPlot(PlotBase* _owner, QWidget* _parent)
 	m_magnifier = new PolarPlotMagnifier(this);
 	m_panner = new PolarPlotPanner(this);
 
-	new PlotTouchpadFilter(canvas(),
+	new TouchpadNavigationFilter(canvas(),
 		[this](const QPoint& _offset) {
 			// Match QwtPolarPanner's middle-button behavior at full extent.
 			if (zoomFactor() < 1.0) {
 				m_panner->movePlot(_offset.x(), _offset.y());
 			}
 		},
-		[this](const QPointF& _position, double _factor) {
-			m_magnifier->rescaleAt(_position, _factor);
+		[this](const QPointF& _position, double _scale) {
+			m_magnifier->rescaleAt(_position, 1.0 / _scale);
 		});
 
 	this->setPlotAxis(new PolarPlotAxis(AbstractPlotAxis::xBottom, this), nullptr, new PolarPlotAxis(AbstractPlotAxis::yLeft, this), nullptr);
