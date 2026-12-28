@@ -40,6 +40,7 @@
 #include <vtkDoubleArray.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
+#include <vtkPolyDataNormals.h>
 #include <vtkStaticPointLocator.h>
 #include <vtkTriangle.h>
 #include <vtkUnsignedCharArray.h>
@@ -48,8 +49,10 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <set>
 #include <unordered_map>
+#include <vector>
 
 namespace {
 
@@ -245,31 +248,63 @@ vtkSmartPointer<vtkPolyData> sampleGetDPSurface(vtkUnstructuredGrid& grid, vtkPo
 	return vtkPolyData::SafeDownCast(toPoints->GetOutput());
 }
 
+bool collectGetDPGeometryItems(const std::string& meshName, const std::list<ot::EntityInformation>& children,
+	TetMeshSnapshot& snapshot)
+{
+	const auto prefix = meshName + "/";
+	bool hasBackground = false;
+	for (const auto& child : children)
+	{
+		if (child.getEntityType() != "EntityMeshTetItem" || !child.getEntityName().starts_with(prefix)) continue;
+		const auto path = child.getEntityName().substr(prefix.size());
+		if (path == "Background" || path.starts_with("Background/"))
+		{
+			hasBackground = true;
+			continue;
+		}
+		// Only the item references are needed for the combined boundary.
+		snapshot.itemsByBody.emplace(child.getEntityID(), ot::UIDVersionPair{child.getEntityID(), child.getEntityVersion()});
+	}
+	return hasBackground && !snapshot.itemsByBody.empty();
+}
+
 namespace {
 
-// Only files written before the result mesh carried version references need
-// to resolve the solver's current mesh by name.
+// Thermal and older electrostatic results have no stored mesh references.
 bool resolveLegacyMesh(ot::ApplicationBase& application, EntityVis2D3D& result, TetMeshSnapshot& snapshot)
 {
 	const auto& name = result.getName();
-	if (!name.ends_with("/Results/Potential/Volume") && !name.ends_with("/Results/E-Field")) return false;
-	ot::EntityInformation solverInfo, bodyInfo;
+	const auto bodyID = getSurfaceContourBody(result);
+	const bool thermal = name.ends_with("/Results/Temperature/Volume") || name.ends_with("/Results/Heat Flow Density");
+	if (!name.ends_with("/Results/Potential/Volume") && !name.ends_with("/Results/E-Field") &&
+		!(thermal && bodyID == ot::invalidUID)) return false;
+	ot::EntityInformation solverInfo;
 	if (!ot::ModelServiceAPI::getEntityInformation(name.substr(0, name.rfind("/Results/")), solverInfo) ||
-		solverInfo.getEntityType() != "EntitySolverGetDP" ||
-		!ot::ModelServiceAPI::getEntityInformation(getSurfaceContourBody(result), bodyInfo)) return false;
+		solverInfo.getEntityType() != "EntitySolverGetDP") return false;
 
 	std::unique_ptr<EntityBase> solver(ot::EntityAPI::readEntityFromEntityIDandVersion(solverInfo));
 	if (!solver) return false;
 	auto* mesh = dynamic_cast<EntityPropertiesEntityList*>(solver->getProperties().getProperty("Mesh"));
-	const auto& bodyName = bodyInfo.getEntityName();
-	if (!mesh || !bodyName.starts_with("Geometry/")) return false;
+	if (!mesh) return false;
 
 	const auto meshName = mesh->getValueName() + "/Mesh";
-	ot::EntityInformation meshInfo, itemInfo;
-	if (!ot::ModelServiceAPI::getEntityInformation(meshName, meshInfo) ||
-		!ot::ModelServiceAPI::getEntityInformation(meshName + bodyName.substr(8), itemInfo)) return false;
+	ot::EntityInformation meshInfo;
+	if (!ot::ModelServiceAPI::getEntityInformation(meshName, meshInfo)) return false;
 	snapshot.mesh = {meshInfo.getEntityID(), meshInfo.getEntityVersion()};
-	snapshot.itemsByBody.emplace(bodyInfo.getEntityID(), ot::UIDVersionPair{itemInfo.getEntityID(), itemInfo.getEntityVersion()});
+	if (bodyID == ot::invalidUID)
+	{
+		std::list<ot::EntityInformation> children;
+		ot::ModelServiceAPI::getEntityChildInformation(snapshot.mesh.first, children, true);
+		if (!collectGetDPGeometryItems(meshName, children, snapshot)) return false;
+	}
+	else
+	{
+		ot::EntityInformation bodyInfo, itemInfo;
+		if (!ot::ModelServiceAPI::getEntityInformation(bodyID, bodyInfo) ||
+			!bodyInfo.getEntityName().starts_with("Geometry/") ||
+			!ot::ModelServiceAPI::getEntityInformation(meshName + bodyInfo.getEntityName().substr(8), itemInfo)) return false;
+		snapshot.itemsByBody.emplace(bodyID, ot::UIDVersionPair{itemInfo.getEntityID(), itemInfo.getEntityVersion()});
+	}
 	std::unique_ptr<EntityBase> meshEntity(ot::EntityAPI::readEntityFromEntityIDandVersion(meshInfo));
 	auto* data = dynamic_cast<EntityMeshTetData*>(meshEntity.get());
 	if (!data) return false;
@@ -289,19 +324,53 @@ vtkSmartPointer<vtkPolyData> loadGetDPBody(const TetMeshSnapshot& snapshot, ot::
 	const std::function<void(const ot::UIDVersionPairList&)>& prefetch,
 	const ot::UIDVersionPairList& otherItems)
 {
-	const auto found = snapshot.itemsByBody.find(bodyID);
-	if (found == snapshot.itemsByBody.end()) return nullptr;
+	// The GetDP snapshot contains geometry items only. For the root selection
+	// use their union, excluding shared interfaces by unsigned mesh face ID.
+	const bool allBodies = bodyID == ot::invalidUID;
+	ot::UIDVersionPairList items;
+	if (allBodies)
+	{
+		for (const auto& [id, ref] : snapshot.itemsByBody) items.push_back(ref);
+	}
+	else if (const auto found = snapshot.itemsByBody.find(bodyID); found != snapshot.itemsByBody.end())
+	{
+		items.push_back(found->second);
+	}
+	if (items.empty()) return nullptr;
 
-	prefetch({found->second, snapshot.nodes, snapshot.faces});
-	auto itemEntity = read(found->second);
+	auto refs = items;
+	refs.push_back(snapshot.nodes);
+	refs.push_back(snapshot.faces);
+	prefetch(refs);
+	std::vector<int> faceIDs;
+	std::map<int, int> exterior;
+	std::optional<double> potential;
+	for (const auto& ref : items)
+	{
+		auto entity = read(ref);
+		auto* item = dynamic_cast<EntityMeshTetItem*>(entity.get());
+		if (!item) return nullptr;
+		if (!allBodies)
+		{
+			auto* value = dynamic_cast<EntityPropertiesDouble*>(item->getProperties().getProperty(prescribedPotential, "Solver"));
+			if (value) potential = value->getValue();
+		}
+		for (size_t i = 0; i < item->getNumberFaces(); ++i)
+		{
+			const int face = item->getFaceId(i);
+			if (!allBodies) faceIDs.push_back(face);
+			else if (!exterior.emplace(std::abs(face), face).second) exterior[std::abs(face)] = 0;
+		}
+	}
+	for (const auto& [id, face] : exterior)
+		if (face != 0) faceIDs.push_back(face);
+
 	auto nodeEntity = read(snapshot.nodes);
 	auto faceEntity = read(snapshot.faces);
-	auto* item = dynamic_cast<EntityMeshTetItem*>(itemEntity.get());
 	auto* nodes = dynamic_cast<EntityMeshTetNodes*>(nodeEntity.get());
 	auto* faces = dynamic_cast<EntityMeshTetFaceData*>(faceEntity.get());
-	if (!item || !nodes || !faces) return nullptr;
+	if (!nodes || !faces) return nullptr;
 
-	auto* potential = dynamic_cast<EntityPropertiesDouble*>(item->getProperties().getProperty(prescribedPotential, "Solver"));
 	// Older results have no stored contact list. Only those need a neighbour lookup.
 	std::set<int> legacyContacts;
 	if (!snapshot.pecContactFaces && potential && !otherItems.empty())
@@ -315,7 +384,7 @@ vtkSmartPointer<vtkPolyData> loadGetDPBody(const TetMeshSnapshot& snapshot, ot::
 			auto* other = dynamic_cast<EntityMeshTetItem*>(entity.get());
 			if (!other) continue;
 			auto* value = dynamic_cast<EntityPropertiesDouble*>(other->getProperties().getProperty(prescribedPotential, "Solver"));
-			if (!value || value->getValue() != potential->getValue()) continue;
+			if (!value || value->getValue() != *potential) continue;
 			for (size_t j = 0; j < other->getNumberFaces(); ++j)
 				legacyContacts.insert(std::abs(other->getFaceId(j)));
 		}
@@ -325,9 +394,9 @@ vtkSmartPointer<vtkPolyData> loadGetDPBody(const TetMeshSnapshot& snapshot, ot::
 	// Fetch only the faces of the selected mesh item, using their stored versions.
 	const auto& index = faces->getMeshFaceStorageIds();
 	ot::UIDVersionPairList selected;
-	for (size_t i = 0; i < item->getNumberFaces(); ++i)
+	for (int face : faceIDs)
 	{
-		auto it = index.find(std::abs(item->getFaceId(i)));
+		auto it = index.find(std::abs(face));
 		if (it == index.end()) return nullptr;
 		selected.push_back(it->second);
 	}
@@ -346,8 +415,8 @@ vtkSmartPointer<vtkPolyData> loadGetDPBody(const TetMeshSnapshot& snapshot, ot::
 		auto entity = read({id, version});
 		auto* face = dynamic_cast<EntityMeshTetFace*>(entity.get());
 		if (!face) return nullptr;
-		const bool reverse = !item->getFaceOrientation(i);
-		const bool contact = contactFaces.contains(std::abs(item->getFaceId(i)));
+		const bool reverse = faceIDs[i] < 0;
+		const bool contact = contactFaces.contains(std::abs(faceIDs[i]));
 		++i;
 		for (size_t j = 0; j < face->getNumberTriangles(); ++j)
 			appendGetDPFace(*body, face->getTriangle(j), *nodes, reverse);
@@ -360,13 +429,13 @@ vtkSmartPointer<vtkPolyData> loadGetDPBody(const TetMeshSnapshot& snapshot, ot::
 	{
 		vtkNew<vtkDoubleArray> value;
 		value->SetName(prescribedPotential);
-		value->InsertNextValue(potential->getValue());
+		value->InsertNextValue(*potential);
 		body->GetFieldData()->AddArray(value);
 	}
 	return body;
 }
 
-vtkPolyData* DataSourceUnstructuredMesh::GetElectrostaticSurface(ot::ApplicationBase& application, EntityVis2D3D& result)
+vtkPolyData* DataSourceUnstructuredMesh::GetSolverSurface(ot::ApplicationBase& application, EntityVis2D3D& result)
 {
 	const auto bodyID = getSurfaceContourBody(result);
 	TetMeshSnapshot legacy;
@@ -378,9 +447,13 @@ vtkPolyData* DataSourceUnstructuredMesh::GetElectrostaticSurface(ot::Application
 	}
 
 	const auto item = snapshot->itemsByBody.find(bodyID);
-	if (item != snapshot->itemsByBody.end() && electrostaticSurface &&
-		snapshot->mesh == electrostaticMeshVersion && item->second == electrostaticItemVersion)
-		return electrostaticSurface;
+	const bool allBodies = bodyID == ot::invalidUID;
+	if (allBodies && snapshot->itemsByBody.empty()) return nullptr;
+	const auto version = allBodies ? snapshot->mesh :
+		(item == snapshot->itemsByBody.end() ? ot::invalidUIDVersion : item->second);
+	if (version != ot::invalidUIDVersion && solverSurface &&
+		snapshot->mesh == solverMeshVersion && version == solverSelectionVersion)
+		return solverSurface;
 
 	ot::UIDVersionPairList otherItems;
 	if (hasCellVector && !snapshot->pecContactFaces && item != snapshot->itemsByBody.end())
@@ -410,13 +483,30 @@ vtkPolyData* DataSourceUnstructuredMesh::GetElectrostaticSurface(ot::Application
 		// An empty surface prevents the drivers from falling back to current geometry.
 		if (auto* ui = application.getUiComponent())
 			ui->displayMessage("3D Contour: the selected body is unavailable in the original result mesh.\n");
-		electrostaticSurface = vtkSmartPointer<vtkPolyData>::New();
-		electrostaticItemVersion = ot::invalidUIDVersion;
-		return electrostaticSurface;
+		solverSurface = vtkSmartPointer<vtkPolyData>::New();
+		solverSelectionVersion = ot::invalidUIDVersion;
+		return solverSurface;
 	}
 
-	electrostaticSurface = sampleGetDPSurface(*vtkGrid, *body);
-	electrostaticMeshVersion = snapshot->mesh;
-	electrostaticItemVersion = item->second;
-	return electrostaticSurface;
+	solverSurface = sampleGetDPSurface(*vtkGrid, *body);
+	if (snapshot == &legacy && allBodies && !solverSurface->GetNumberOfPolys())
+	{
+		solverSurface = nullptr;
+		return nullptr;
+	}
+	if (allBodies && solverSurface->GetNumberOfPolys() > 0)
+	{
+		// Keep the indexed contour renderer available for the combined surface.
+		vtkNew<vtkPolyDataNormals> normals;
+		normals->SetInputData(solverSurface);
+		normals->ComputePointNormalsOn();
+		normals->SplittingOn();
+		normals->SetFeatureAngle(30.);
+		normals->ConsistencyOff();
+		normals->Update();
+		solverSurface = normals->GetOutput();
+	}
+	solverMeshVersion = snapshot->mesh;
+	solverSelectionVersion = version;
+	return solverSurface;
 }

@@ -23,6 +23,7 @@
 #include "VtkDriverUnstructuredScalarVolume.h"
 #include "VtkDriverUnstructuredVectorVolume.h"
 
+#include "OTModelEntities/EntityInformation.h"
 #include "OTModelEntities/EntityMeshCartesianData.h"
 #include "OTModelEntities/EntityMeshTetFace.h"
 #include "OTModelEntities/EntityMeshTetFaceData.h"
@@ -1073,6 +1074,33 @@ TEST(TetrahedralContourTest, SubdividesCurvedFacesAtGetDPOutputDepth)
 	}
 }
 
+TEST(TetrahedralContourTest, GeometryOmitsOnlyTheBackgroundBranchOfTheSelectedMesh)
+{
+	const std::string mesh = "Meshes/Tet 1/Mesh";
+	std::list<ot::EntityInformation> children;
+	auto add = [&](ot::UID id, const std::string& name)
+	{
+		auto& item = children.emplace_back();
+		item.setEntityType("EntityMeshTetItem");
+		item.setEntityName(name);
+		item.setEntityID(id);
+		item.setEntityVersion(id + 10);
+	};
+	add(1, mesh + "/Parts/Insulator");
+	add(2, mesh + "/BackgroundPlate");
+	add(3, "Meshes/Tet 2/Mesh/Part");
+	TetMeshSnapshot withoutBackground;
+	EXPECT_FALSE(collectGetDPGeometryItems(mesh, children, withoutBackground));
+
+	add(4, mesh + "/Background");
+	add(5, mesh + "/Background/Sphere");
+	TetMeshSnapshot geometry;
+	ASSERT_TRUE(collectGetDPGeometryItems(mesh, children, geometry));
+	ASSERT_EQ(geometry.itemsByBody.size(), 2);
+	EXPECT_EQ(geometry.itemsByBody.at(1), ot::UIDVersionPair(1, 11));
+	EXPECT_EQ(geometry.itemsByBody.at(2), ot::UIDVersionPair(2, 12));
+}
+
 TEST(TetrahedralContourTest, ReloadsOriginalPotentialAndFieldBoundaryAfterRemeshing)
 {
 	// Start with an older volume document containing only the result connectivity.
@@ -1228,6 +1256,29 @@ TEST(TetrahedralContourTest, ReloadsOriginalPotentialAndFieldBoundaryAfterRemesh
 	field->SetNumberOfComponents(3);
 	field->InsertNextTuple3(3., 4., 5.);
 	grid->GetCellData()->SetVectors(field);
+	// Geometry uses both original items. Face 9 is internal and must not
+	// be fetched. Only exterior face 7 is in the stored face index.
+	auto readAssembly = [&](ot::UIDVersionPair ref) -> std::unique_ptr<EntityBase> {
+		auto entity = read(ref);
+		if (auto* item = dynamic_cast<EntityMeshTetItem*>(entity.get()))
+		{
+			item->setNumberFaces(ref.first == 13 ? 2 : 1);
+			item->setFace(0, ref.first == 13 ? 9 : -9);
+			if (ref.first == 13) item->setFace(1, 7);
+		}
+		return entity;
+	};
+	auto assembly = loadGetDPBody(snapshot, ot::invalidUID, readAssembly, prefetch);
+	ASSERT_NE(assembly, nullptr);
+	EXPECT_EQ(assembly->GetNumberOfPolys(), 1);
+	EXPECT_EQ(assembly->GetFieldData()->GetArray("Electrostatic Potential"), nullptr);
+	auto combined = sampleGetDPSurface(*grid, *assembly);
+	ASSERT_EQ(combined->GetNumberOfPolys(), 1);
+	ASSERT_NE(combined->GetPointData()->GetScalars(), nullptr);
+	ASSERT_NE(combined->GetPointData()->GetVectors(), nullptr);
+	EXPECT_EQ(combined->GetPointData()->GetScalars()->GetTuple1(0), 110000.);
+	EXPECT_EQ(combined->GetPointData()->GetVectors()->GetComponent(0, 2), 5.);
+
 	auto surface = sampleGetDPSurface(*grid, *body);
 	ASSERT_EQ(surface->GetNumberOfPolys(), 1);
 	for (int i = 0; i < 3; ++i)

@@ -155,9 +155,9 @@ std::string VtkDriverUnstructuredVectorVolume::buildSceneNode(DataSourceManagerI
 				}
 			}
 			if (surface != nullptr && surface->GetNumberOfPolys() == 0) surface = nullptr;
-			if (surface == nullptr && contourBody != ot::invalidUID && m_application != nullptr && vectorResult != nullptr)
+			if (surface == nullptr && m_application != nullptr && vectorResult != nullptr)
 			{
-				surface = dataSource->GetElectrostaticSurface(*m_application, *vectorResult);
+				surface = dataSource->GetSolverSurface(*m_application, *vectorResult);
 			}
 			if (surface == nullptr)
 			{

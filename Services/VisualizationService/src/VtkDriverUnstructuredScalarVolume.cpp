@@ -190,10 +190,10 @@ std::string VtkDriverUnstructuredScalarVolume::buildSceneNode(DataSourceManagerI
 			vtkSmartPointer<vtkPolyData> surface;
 			if (dataSource != nullptr)
 			{
-				if (contourBody != ot::invalidUID && m_application != nullptr && contourEntity != nullptr)
+				if (m_application != nullptr && contourEntity != nullptr)
 				{
-					surface = dataSource->GetElectrostaticSurface(*m_application, *contourEntity);
-					if (surface == nullptr) surface = loadPotentialSurface(*m_application, *contourEntity);
+					surface = dataSource->GetSolverSurface(*m_application, *contourEntity);
+					if (surface == nullptr && contourBody != ot::invalidUID) surface = loadPotentialSurface(*m_application, *contourEntity);
 				}
 				if (surface == nullptr)
 				{

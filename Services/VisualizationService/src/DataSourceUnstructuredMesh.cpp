@@ -563,7 +563,7 @@ vtkPolyData* DataSourceUnstructuredMesh::GetSurfaceField()
 void DataSourceUnstructuredMesh::FreeMemory(void)
 {
 	contourSurface = nullptr;
-	electrostaticSurface = nullptr;
+	solverSurface = nullptr;
 	tetMeshSnapshot = {};
 	surfaceField = nullptr;
 	vtkGrid->Reset();

@@ -31,6 +31,7 @@
 #include <string>
 #include <functional>
 #include <memory>
+#include <list>
 #include <utility>
 
 class vtkPolyData;
@@ -39,7 +40,9 @@ class EntityMeshTetTriangle;
 class EntityMeshTetNodes;
 void appendGetDPFace(vtkPolyData& body, EntityMeshTetTriangle& triangle, EntityMeshTetNodes& nodes, bool reverse);
 vtkSmartPointer<vtkPolyData> sampleGetDPSurface(vtkUnstructuredGrid& grid, vtkPolyData& body);
-namespace ot { class ApplicationBase; }
+namespace ot { class ApplicationBase; class EntityInformation; }
+bool collectGetDPGeometryItems(const std::string& meshName, const std::list<ot::EntityInformation>& children,
+	TetMeshSnapshot& snapshot);
 vtkSmartPointer<vtkPolyData> buildTetrahedralContourSurface(vtkUnstructuredGrid& grid, bool cellData, vtkPolyData* body = nullptr);
 vtkSmartPointer<vtkPolyData> loadGetDPBody(const TetMeshSnapshot& snapshot, ot::UID bodyID,
 	const std::function<std::unique_ptr<EntityBase>(ot::UIDVersionPair)>& read,
@@ -61,7 +64,7 @@ public:
 	vtkPolyData* GetContourSurface(ot::ApplicationBase* application = nullptr, ot::UID bodyID = ot::invalidUID);
 
 	vtkPolyData* GetSurfaceField();
-	vtkPolyData* GetElectrostaticSurface(ot::ApplicationBase& application, EntityVis2D3D& result);
+	vtkPolyData* GetSolverSurface(ot::ApplicationBase& application, EntityVis2D3D& result);
 
 	double GetXMinCoordinate();
 	double GetYMinCoordinate();
@@ -88,10 +91,10 @@ private:
 	vtkUnstructuredGrid *vtkGrid;
 	vtkSmartPointer<vtkPolyData> contourSurface;
 	vtkSmartPointer<vtkPolyData> surfaceField;
-	vtkSmartPointer<vtkPolyData> electrostaticSurface;
+	vtkSmartPointer<vtkPolyData> solverSurface;
 	TetMeshSnapshot tetMeshSnapshot;
-	std::pair<ot::UID, ot::UID> electrostaticItemVersion = {ot::invalidUID, ot::invalidUID};
-	std::pair<ot::UID, ot::UID> electrostaticMeshVersion = {ot::invalidUID, ot::invalidUID};
+	std::pair<ot::UID, ot::UID> solverSelectionVersion = {ot::invalidUID, ot::invalidUID};
+	std::pair<ot::UID, ot::UID> solverMeshVersion = {ot::invalidUID, ot::invalidUID};
 	std::pair<ot::UID, ot::UID> contourBodyVersion = {ot::invalidUID, ot::invalidUID};
 
 	bool hasPointScalar = false;
