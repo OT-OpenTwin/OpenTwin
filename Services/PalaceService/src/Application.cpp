@@ -20,6 +20,7 @@
 #include "Application.h"
 #include "ModelNotifier.h"
 #include "PalaceLauncher.h"
+#include "PalaceResultManager.h"
 #include "UiNotifier.h"
 
 // OpenTwin headers
@@ -30,7 +31,6 @@
 #include "OTModelEntities/DataBase.h"
 #include "OTModelEntities/EntityAPI.h"
 #include "OTModelEntities/EntityInformation.h"
-#include "OTModelEntities/EntityResultText.h"
 #include "OTModelEntities/EntitySolverPalace.h"
 #include "OTModelEntities/Properties/EntityProperties.h"
 #include "OTServiceFoundation/ModelComponent.h"
@@ -328,6 +328,9 @@ void Application::runSingleSolver(
 		}
 	} progressGuard{ this->getUiComponent() };
 
+	PalaceResultManager resultManager(this);
+	PalaceStoredResultsSummary storedSummary;
+
 	std::atomic<int> lastReportedPercent{ -1 };
 	PalaceRunCallbacks callbacks;
 	callbacks.onUiMessage = [this](const std::string& _msg) {
@@ -342,6 +345,9 @@ void Application::runSingleSolver(
 		{
 			this->getUiComponent()->setProgress(_percent);
 		}
+	};
+	callbacks.onBeforeCleanup = [&](const PalacePreparedRun&, const PalaceExecutionResult& _res) {
+		resultManager.storeTabularResults(_solver.getEntityName(), _res.postproWinDir, storedSummary);
 	};
 
 	PalaceLauncher launcher(this);
@@ -358,15 +364,16 @@ void Application::runSingleSolver(
 		? "\nAWS Palace solver completed successfully.\n"
 		: ("\nERROR: AWS Palace solver failed (" + runResult.errorMessage + ")\n");
 	this->getUiComponent()->displayMessage(statusMessage);
-
-	const std::string fullLog = runResult.rawConsoleLog + statusMessage;
-	EntityResultText* logEntity = this->getModelComponent()->addResultTextEntity(_solver.getEntityName() + "/Output", fullLog);
-	if (logEntity != nullptr)
+	if (storedSummary.tablesStored > 0)
 	{
-		this->getModelComponent()->addNewTopologyEntity(logEntity->getEntityID(), logEntity->getEntityStorageVersion(), false);
-		this->getModelComponent()->addNewDataEntity(logEntity->getTextDataStorageId(), logEntity->getTextDataStorageVersion(), logEntity->getEntityID());
-		this->getModelComponent()->storeNewEntities("added palace solver output");
+		this->getUiComponent()->displayMessage(
+			"Stored " + std::to_string(storedSummary.tablesStored) + " result table(s) under " +
+			_solver.getEntityName() + "/Results.\n"
+		);
 	}
+
+	resultManager.storeSolverOutputLog(_solver.getEntityName(), runResult, storedSummary);
+	resultManager.finalizeStoredEntities("added palace solver results");
 }
 
 void Application::deleteSingleSolverResults(EntityBase* _solverEntity)
