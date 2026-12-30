@@ -58,9 +58,10 @@ void EntitySolverPalace::createProperties(std::string& _meshFolderName, ot::UID&
 		->setToolTip("Finite element basis order p (1..4).");
 
 	// WSL2 & parallel execution configuration
-	EntityPropertiesSelection::createProperty("WSL & Execution", "WSL Distribution", { "FedoraLinux-44", "Ubuntu" }, "FedoraLinux-44", kCategory, getProperties());
-	EntityPropertiesString::createProperty("WSL & Execution", "Palace Binary Path", "/home/serkan/palace_install/bin/palace", kCategory, getProperties())
-		->setToolTip("Absolute path to the AWS Palace executable inside the selected WSL2 distribution.");
+	EntityPropertiesString::createProperty("WSL & Execution", "WSL Distribution", "Auto", kCategory, getProperties())
+		->setToolTip("WSL2 distribution name (e.g. Ubuntu, FedoraLinux-44). Leave as 'Auto' to detect via OT_PALACE_WSL_DISTRO or the first WSL2 distribution with AWS Palace installed.");
+	EntityPropertiesString::createProperty("WSL & Execution", "Palace Binary Path", "auto", kCategory, getProperties())
+		->setToolTip("Path to the AWS Palace executable inside WSL2 (supports ~ / $HOME). Leave as 'auto' to resolve via OT_PALACE_BIN / PALACE_BIN, PATH ('palace'), $HOME/palace_install/bin/palace, or /opt/palace/bin/palace.");
 	EntityPropertiesInteger::createProperty("WSL & Execution", "MPI Processes", 2, 1, 128, kCategory, getProperties())
 		->setToolTip("Number of OpenMPI ranks (-np).");
 	EntityPropertiesSelection::createProperty("WSL & Execution", "Device", { "CPU", "GPU" }, "CPU", kCategory, getProperties());

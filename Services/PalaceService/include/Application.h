@@ -21,7 +21,16 @@
 
 // OpenTwin headers
 #include "OTGuiAPI/ButtonHandler.h"
+#include "OTModelEntities/EntityInformation.h"
 #include "OTServiceFoundation/ApplicationBase.h"
+
+// C++ headers
+#include <list>
+#include <map>
+#include <string>
+
+class EntityBase;
+class EntityProperties;
 
 class Application : public ot::ApplicationBase, public ot::ButtonHandler
 {
@@ -35,7 +44,27 @@ public:
 private:
 	void handleAddSolver(void);
 	void handleRunSolver(void);
+	void handleDefinePecBoundary(void);
+	void handleDefineLumpedPort(void);
+	void handleDefineTerminal(void);
+
+	void solverThread(
+		std::list<ot::EntityInformation> _solverInfo,
+		std::list<ot::EntityInformation> _meshInfo,
+		std::map<std::string, EntityBase*> _solverMap
+	);
+	void runSingleSolver(
+		const ot::EntityInformation& _solver,
+		const std::list<ot::EntityInformation>& _meshInfo,
+		EntityBase* _solverEntity
+	);
+	void deleteSingleSolverResults(EntityBase* _solverEntity);
+
+	void applyPropertiesToSelectedGeometryOrMesh(EntityProperties& _properties, const std::string& _changeDescription);
 
 	ot::ToolBarButtonCfg m_addSolverButton;
 	ot::ToolBarButtonCfg m_runSolverButton;
+	ot::ToolBarButtonCfg m_definePecButton;
+	ot::ToolBarButtonCfg m_defineLumpedPortButton;
+	ot::ToolBarButtonCfg m_defineTerminalButton;
 };
