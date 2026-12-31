@@ -23,6 +23,7 @@ ot_add_dependency(GetDPService
     BOOST
     ZLIB
     WINLIB:Advapi32
+    VTK
 )
 
 ot_finalize_lib(GetDPService)

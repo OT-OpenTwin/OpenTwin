@@ -19,6 +19,7 @@
 
 #include <sstream>
 #include "SolverThermalStationary.h"
+#include "VTRFieldReader.h"
 #include "gtest/gtest.h"
 
 TEST(GetDPService, TestName) {
@@ -48,4 +49,11 @@ TEST(GetDPService, AveragesAdjacentNormalFluxOnFixedTemperatureFaces)
     EXPECT_EQ(nodes, (std::list<std::string>{"0 0 0", "0 1 0", "1 0 0"}));
     ASSERT_EQ(vectors.size(), 1);
     EXPECT_EQ(vectors.front(), (std::array<double, 3>{0.0, 0.0, -6.0}));
+}
+
+TEST(VTRFieldReader, ReadFile)
+{
+	auto grid = VTRFieldReader::readFile();
+	ASSERT_NE(grid.GetPointer(), nullptr);
+	EXPECT_GT(grid->GetNumberOfPoints(), 0);
 }
