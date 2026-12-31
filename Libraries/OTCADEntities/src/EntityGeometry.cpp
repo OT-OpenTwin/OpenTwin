@@ -1126,7 +1126,7 @@ std::string EntityGeometry::serialiseAsJSON()
 	ot::JsonDocument serialisedBrep;
 	std::map<ot::UID, EntityBase*> entityMap;
 	EntityBrep* brepEntity = dynamic_cast<EntityBrep*>(readEntityFromEntityID(this, getBrepStorageObjectID(), entityMap));
-	if (brep != nullptr)
+	if (brepEntity != nullptr)
 	{
 		auto docBrep = brepEntity->serialiseAsJSON();
 		serialisedBrep.fromJson(docBrep);
