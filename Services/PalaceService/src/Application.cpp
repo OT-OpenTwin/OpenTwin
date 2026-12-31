@@ -25,6 +25,7 @@
 
 // OpenTwin headers
 #include "OTCommunication/ActionTypes.h"
+#include "OTCore/FolderNames.h"
 #include "OTCore/Logging/Logger.h"
 #include "OTGui/Properties/PropertyGridCfg.h"
 #include "OTModelAPI/ModelServiceAPI.h"
@@ -348,6 +349,7 @@ void Application::runSingleSolver(
 	};
 	callbacks.onBeforeCleanup = [&](const PalacePreparedRun&, const PalaceExecutionResult& _res) {
 		resultManager.storeTabularResults(_solver.getEntityName(), _res.postproWinDir, storedSummary);
+		resultManager.store1DResults(_solver.getEntityName(), _res.postproWinDir, storedSummary);
 	};
 
 	PalaceLauncher launcher(this);
@@ -371,6 +373,13 @@ void Application::runSingleSolver(
 			_solver.getEntityName() + "/Results.\n"
 		);
 	}
+	if (storedSummary.curvesStored > 0)
+	{
+		this->getUiComponent()->displayMessage(
+			"Stored " + std::to_string(storedSummary.curvesStored) + " 1D result curve(s) under " +
+			_solver.getEntityName() + "/1D Results.\n"
+		);
+	}
 
 	resultManager.storeSolverOutputLog(_solver.getEntityName(), runResult, storedSummary);
 	resultManager.finalizeStoredEntities("added palace solver results");
@@ -382,9 +391,16 @@ void Application::deleteSingleSolverResults(EntityBase* _solverEntity)
 	{
 		return;
 	}
+	std::string shortSolverName = _solverEntity->getName();
+	if (shortSolverName.rfind("Solvers/", 0) == 0)
+	{
+		shortSolverName = shortSolverName.substr(8);
+	}
 	const std::list<std::string> entityNameList = {
 		_solverEntity->getName() + "/Results",
-		_solverEntity->getName() + "/Output"
+		_solverEntity->getName() + "/1D Results",
+		_solverEntity->getName() + "/Output",
+		ot::FolderNames::DatasetFolder + "/" + shortSolverName
 	};
 	ot::ModelServiceAPI::deleteEntitiesFromModel(entityNameList, false);
 }

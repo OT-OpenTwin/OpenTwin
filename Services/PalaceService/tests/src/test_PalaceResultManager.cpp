@@ -22,7 +22,9 @@
 #include "OTCore/TextEncoding.h"
 #include "OTGui/Widgets/TableCfg.h"
 #include "OTModelEntities/EntityFileCSV.h"
+#include "OTResultDataAccess/SerialisationInterfaces/QuantityDescriptionCurve.h"
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -158,4 +160,143 @@ TEST(PalaceResultManagerTest, BuildsOutputLogDocumentWithPersistedEntitiesAndWar
 	runFail.errorMessage = "Exit code 1";
 	const std::string docFail = PalaceResultManager::buildSolverOutputLogDocument(runFail, {});
 	EXPECT_NE(docFail.find("ERROR: AWS Palace solver failed (Exit code 1)"), std::string::npos);
+}
+
+TEST(PalaceResultManagerTest, BuildsComplexSParameterCurvesFromPairedDbAndDegColumns) {
+	SParameterTable sparam;
+	sparam.frequenciesGHz = { 1.0, 2.0 };
+	sparam.series = {
+		{ "|S[1][1]| (dB)", { -20.0, 0.0 } },
+		{ "arg(S[1][1]) (deg.)", { 0.0, 90.0 } },
+		{ "|S[2][1]| (dB)", { -6.020599913279624, -20.0 } },
+		{ "arg(S[2][1]) (deg.)", { 180.0, -90.0 } }
+	};
+
+	const auto curves = PalaceResultManager::buildSParameterCurves(sparam);
+	ASSERT_EQ(curves.size(), 2u);
+
+	EXPECT_EQ(curves[0].curveLabel, "S1,1");
+	EXPECT_EQ(curves[0].plotCategory, "S-Parameter");
+	EXPECT_TRUE(curves[0].isComplex);
+	EXPECT_EQ(curves[0].unit, "");
+	ASSERT_EQ(curves[0].values.size(), 2u);
+	EXPECT_NEAR(curves[0].values[0].real(), 0.1, 1e-9);
+	EXPECT_NEAR(curves[0].values[0].imag(), 0.0, 1e-9);
+	EXPECT_NEAR(curves[0].values[1].real(), 0.0, 1e-9);
+	EXPECT_NEAR(curves[0].values[1].imag(), 1.0, 1e-9);
+
+	EXPECT_EQ(curves[1].curveLabel, "S2,1");
+	EXPECT_EQ(curves[1].plotCategory, "S-Parameter");
+	EXPECT_TRUE(curves[1].isComplex);
+	EXPECT_EQ(curves[1].unit, "");
+	ASSERT_EQ(curves[1].values.size(), 2u);
+	EXPECT_NEAR(curves[1].values[0].real(), -0.5, 1e-9);
+	EXPECT_NEAR(curves[1].values[0].imag(), 0.0, 1e-9);
+	EXPECT_NEAR(curves[1].values[1].real(), 0.0, 1e-9);
+	EXPECT_NEAR(curves[1].values[1].imag(), -0.1, 1e-9);
+}
+
+TEST(PalaceResultManagerTest, FallsBackToScalarCurveForUnpairedSParameterColumn) {
+	SParameterTable sparam;
+	sparam.frequenciesGHz = { 1.0, 2.0, 3.0 };
+	sparam.series = {
+		{ "|S[1][1]| (dB)", { -15.0, -25.0, -18.0 } }
+	};
+
+	const auto curves = PalaceResultManager::buildSParameterCurves(sparam);
+	ASSERT_EQ(curves.size(), 1u);
+	EXPECT_FALSE(curves[0].isComplex);
+	EXPECT_EQ(curves[0].unit, "dB");
+	EXPECT_EQ(curves[0].plotCategory, "S-Parameter");
+	ASSERT_EQ(curves[0].values.size(), 3u);
+	EXPECT_DOUBLE_EQ(curves[0].values[0].real(), -15.0);
+	EXPECT_DOUBLE_EQ(curves[0].values[1].real(), -25.0);
+	EXPECT_DOUBLE_EQ(curves[0].values[2].real(), -18.0);
+}
+
+TEST(PalaceResultManagerTest, BuildsOTResultDataAccessDatasetDescriptionsForCurves) {
+	PalaceSParameterCurve complexCurve;
+	complexCurve.curveLabel = "S1,1";
+	complexCurve.plotCategory = "S-Parameter";
+	complexCurve.isComplex = true;
+	complexCurve.frequenciesGHz = { 1.0, 2.0 };
+	complexCurve.values = { { 0.1, 0.0 }, { 0.0, 1.0 } };
+
+	PalaceSParameterCurve scalarCurve;
+	scalarCurve.curveLabel = "|S[2][1]| (dB)";
+	scalarCurve.plotCategory = "S-Parameter";
+	scalarCurve.unit = "dB";
+	scalarCurve.isComplex = false;
+	scalarCurve.frequenciesGHz = { 1.0, 2.0 };
+	scalarCurve.values = { { -0.5, 0.0 }, { -0.8, 0.0 } };
+
+	const std::map<std::string, double> sweepParams = { { "Length", 12.5 } };
+	auto descriptions = PalaceResultManager::buildDatasetDescriptionsForCurves({ complexCurve, scalarCurve }, sweepParams);
+	ASSERT_EQ(descriptions.size(), 2u);
+
+	auto it = descriptions.begin();
+	{
+		QuantityDescription* q = it->getQuantityDescription();
+		ASSERT_NE(q, nullptr);
+		EXPECT_EQ(q->getName(), "S-Parameter/S1,1");
+		auto* qCurve = dynamic_cast<QuantityDescriptionCurve*>(q);
+		ASSERT_NE(qCurve, nullptr);
+		EXPECT_EQ(qCurve->getDataPoints().size(), 2u);
+
+		const auto& params = it->getParameters();
+		ASSERT_EQ(params.size(), 2u);
+		auto pIt = params.begin();
+		EXPECT_EQ((*pIt)->getMetadataParameter().parameterName, "Frequency");
+		EXPECT_EQ((*pIt)->getMetadataParameter().unit, "GHz");
+		EXPECT_FALSE((*pIt)->getParameterConstantForDataset());
+		EXPECT_EQ((*pIt)->getMetadataParameter().values.size(), 2u);
+
+		++pIt;
+		EXPECT_EQ((*pIt)->getMetadataParameter().parameterName, "Length");
+		EXPECT_TRUE((*pIt)->getParameterConstantForDataset());
+		ASSERT_EQ((*pIt)->getMetadataParameter().values.size(), 1u);
+		EXPECT_DOUBLE_EQ((*pIt)->getMetadataParameter().values.front().getDouble(), 12.5);
+	}
+
+	++it;
+	{
+		QuantityDescription* q = it->getQuantityDescription();
+		ASSERT_NE(q, nullptr);
+		EXPECT_EQ(q->getName(), "S-Parameter/|S[2][1]| (dB)");
+		auto* qCurve = dynamic_cast<QuantityDescriptionCurve*>(q);
+		ASSERT_NE(qCurve, nullptr);
+		EXPECT_EQ(qCurve->getDataPoints().size(), 2u);
+	}
+}
+
+TEST(PalaceResultManagerTest, CollectsSParameterCurvesFromPostproDirectory) {
+	namespace fs = std::filesystem;
+	const fs::path tempDir = fs::temp_directory_path() / ("ot_palace_sparam_test_" + WslPathMapper::makeUniqueRunId());
+	fs::create_directories(tempDir / "driven");
+
+	struct CleanupGuard {
+		fs::path dir;
+		~CleanupGuard() { WslPathMapper::removeStagingDir(dir); }
+	} guard{ tempDir };
+
+	{
+		std::ofstream out(tempDir / "driven" / "port-S.csv");
+		out << "f (GHz), |S[1][1]| (dB), arg(S[1][1]) (deg.), |S[2][1]| (dB), arg(S[2][1]) (deg.)\n"
+		    << "1.0, -20.0, 0.0, 0.0, 90.0\n"
+		    << "2.0, -14.0, -90.0, -6.020599913279624, 180.0\n";
+	}
+
+	const auto curves = PalaceResultManager::collectSParameterCurvesFromPostpro(tempDir);
+	ASSERT_EQ(curves.size(), 2u);
+	EXPECT_EQ(curves[0].curveLabel, "S1,1");
+	EXPECT_TRUE(curves[0].isComplex);
+	EXPECT_NEAR(curves[0].values[0].real(), 0.1, 1e-9);
+	EXPECT_NEAR(curves[0].values[0].imag(), 0.0, 1e-9);
+
+	EXPECT_EQ(curves[1].curveLabel, "S2,1");
+	EXPECT_TRUE(curves[1].isComplex);
+	EXPECT_NEAR(curves[1].values[0].real(), 0.0, 1e-9);
+	EXPECT_NEAR(curves[1].values[0].imag(), 1.0, 1e-9);
+	EXPECT_NEAR(curves[1].values[1].real(), -0.5, 1e-9);
+	EXPECT_NEAR(curves[1].values[1].imag(), 0.0, 1e-9);
 }

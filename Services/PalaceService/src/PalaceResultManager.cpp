@@ -21,20 +21,42 @@
 #include "Application.h"
 
 // OpenTwin headers
+#include "OTCore/FolderNames.h"
 #include "OTCore/Logging/Logger.h"
+#include "OTCore/MetadataHandle/MetadataParameter.h"
+#include "OTCore/MetadataHandle/MetadataSeries.h"
 #include "OTCore/TextEncoding.h"
+#include "OTCore/TypeNames.h"
+#include "OTGui/Painter/PainterRainbowIterator.h"
+#include "OTGui/Plot/Plot1DCfg.h"
+#include "OTGui/Plot/Plot1DCurveCfg.h"
+#include "OTModelAPI/ModelServiceAPI.h"
+#include "OTModelEntities/DataBase.h"
+#include "OTModelEntities/EntityAPI.h"
 #include "OTModelEntities/EntityBinaryData.h"
 #include "OTModelEntities/EntityFileCSV.h"
+#include "OTModelEntities/EntityParameter.h"
+#include "OTModelEntities/EntityResult1DCurve.h"
+#include "OTModelEntities/EntityResult1DPlot.h"
 #include "OTModelEntities/EntityResultText.h"
 #include "OTModelEntities/Properties/EntityProperties.h"
+#include "OTResultDataAccess/CurveFactory.h"
+#include "OTResultDataAccess/ResultCollection/ResultCollectionExtender.h"
+#include "OTResultDataAccess/SerialisationInterfaces/ParameterDescription.h"
+#include "OTResultDataAccess/SerialisationInterfaces/QuantityDescription.h"
+#include "OTResultDataAccess/SerialisationInterfaces/QuantityDescriptionCurve.h"
 #include "OTServiceFoundation/ModelComponent.h"
 
 // C++ headers
 #include <algorithm>
+#include <cmath>
 #include <iomanip>
 #include <locale>
+#include <regex>
+#include <set>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -77,6 +99,33 @@ std::string serializeTableToCsv(
 	}
 
 	return oss.str();
+}
+
+std::string stripLeadingSolversPrefix(const std::string& _entityName) {
+	constexpr const char* kPrefix = "Solvers/";
+	if (_entityName.rfind(kPrefix, 0) == 0) {
+		return _entityName.substr(8);
+	}
+	return _entityName;
+}
+
+std::string sanitizeCurveLeafName(std::string _name) {
+	for (char& ch : _name) {
+		if (ch == '/' || ch == '\\' || ch == '\r' || ch == '\n') {
+			ch = '_';
+		}
+	}
+	return _name;
+}
+
+std::string inferScalarUnitFromColumnName(const std::string& _colName) {
+	if (_colName.find("(dB)") != std::string::npos) {
+		return "dB";
+	}
+	if (_colName.find("(deg") != std::string::npos) {
+		return "deg.";
+	}
+	return "";
 }
 
 } // namespace
@@ -169,6 +218,181 @@ PalaceTabularDataset PalaceResultManager::buildSParametersTable(const SParameter
 
 	ds.normalizedCsvText = serializeTableToCsv(ds.headers, ds.rows, 9);
 	return ds;
+}
+
+std::vector<PalaceSParameterCurve> PalaceResultManager::buildSParameterCurves(const SParameterTable& _sparam) {
+	std::vector<PalaceSParameterCurve> curves;
+	if (_sparam.frequenciesGHz.empty() || _sparam.series.empty()) {
+		return curves;
+	}
+
+	static const std::regex kMagDbRegex(R"(^\s*\|S\[(\d+)\]\[(\d+)\]\|\s*\(dB\)\s*$)");
+	static const std::regex kPhaseDegRegex(R"(^\s*arg\(S\[(\d+)\]\[(\d+)\]\)\s*\(deg\.?\)\s*$)");
+	constexpr double kPi = 3.14159265358979323846;
+
+	struct SParamPair {
+		int magSeriesIndex = -1;
+		int phaseSeriesIndex = -1;
+	};
+
+	std::map<std::pair<int, int>, SParamPair> pairMap;
+	for (std::size_t idx = 0; idx < _sparam.series.size(); ++idx) {
+		const std::string& colName = _sparam.series[idx].columnName;
+		std::smatch match;
+		if (std::regex_match(colName, match, kMagDbRegex)) {
+			const auto key = std::make_pair(std::stoi(match[1].str()), std::stoi(match[2].str()));
+			pairMap[key].magSeriesIndex = static_cast<int>(idx);
+		} else if (std::regex_match(colName, match, kPhaseDegRegex)) {
+			const auto key = std::make_pair(std::stoi(match[1].str()), std::stoi(match[2].str()));
+			pairMap[key].phaseSeriesIndex = static_cast<int>(idx);
+		}
+	}
+
+	std::set<std::size_t> consumedIndices;
+	for (const auto& [portPair, indices] : pairMap) {
+		if (indices.magSeriesIndex < 0 || indices.phaseSeriesIndex < 0) {
+			continue;
+		}
+		const auto magIdx = static_cast<std::size_t>(indices.magSeriesIndex);
+		const auto phaseIdx = static_cast<std::size_t>(indices.phaseSeriesIndex);
+		const auto& magValues = _sparam.series[magIdx].values;
+		const auto& phaseValues = _sparam.series[phaseIdx].values;
+		const std::size_t count = std::min({ _sparam.frequenciesGHz.size(), magValues.size(), phaseValues.size() });
+		if (count == 0) {
+			continue;
+		}
+
+		PalaceSParameterCurve curve;
+		curve.curveLabel = "S" + std::to_string(portPair.first) + "," + std::to_string(portPair.second);
+		curve.plotCategory = "S-Parameter";
+		curve.unit = "";
+		curve.isComplex = true;
+		curve.frequenciesGHz.assign(_sparam.frequenciesGHz.begin(), _sparam.frequenciesGHz.begin() + count);
+		curve.values.reserve(count);
+		for (std::size_t k = 0; k < count; ++k) {
+			const double magnitude = std::pow(10.0, magValues[k] / 20.0);
+			const double phaseRad = phaseValues[k] * (kPi / 180.0);
+			curve.values.emplace_back(magnitude * std::cos(phaseRad), magnitude * std::sin(phaseRad));
+		}
+
+		curves.push_back(std::move(curve));
+		consumedIndices.insert(magIdx);
+		consumedIndices.insert(phaseIdx);
+	}
+
+	// Fallback for any unpaired columns (e.g. magnitude-only CSV exports)
+	for (std::size_t idx = 0; idx < _sparam.series.size(); ++idx) {
+		if (consumedIndices.count(idx) != 0) {
+			continue;
+		}
+		const auto& s = _sparam.series[idx];
+		const std::size_t count = std::min(_sparam.frequenciesGHz.size(), s.values.size());
+		if (count == 0) {
+			continue;
+		}
+
+		PalaceSParameterCurve curve;
+		curve.curveLabel = sanitizeCurveLeafName(s.columnName);
+		curve.plotCategory = "S-Parameter";
+		curve.unit = inferScalarUnitFromColumnName(s.columnName);
+		curve.isComplex = false;
+		curve.frequenciesGHz.assign(_sparam.frequenciesGHz.begin(), _sparam.frequenciesGHz.begin() + count);
+		curve.values.reserve(count);
+		for (std::size_t k = 0; k < count; ++k) {
+			curve.values.emplace_back(s.values[k], 0.0);
+		}
+		curves.push_back(std::move(curve));
+	}
+
+	return curves;
+}
+
+std::vector<PalaceSParameterCurve> PalaceResultManager::collectSParameterCurvesFromPostpro(const fs::path& _postproDir) {
+	std::vector<PalaceSParameterCurve> allCurves;
+	if (_postproDir.empty() || !fs::exists(_postproDir)) {
+		return allCurves;
+	}
+
+	std::vector<fs::path> portSFiles;
+	std::error_code ec;
+	for (const auto& entry : fs::recursive_directory_iterator(_postproDir, ec)) {
+		if (ec || !entry.is_regular_file()) {
+			continue;
+		}
+		if (entry.path().filename().string() == "port-S.csv") {
+			portSFiles.push_back(entry.path());
+		}
+	}
+	std::sort(portSFiles.begin(), portSFiles.end());
+
+	for (std::size_t idx = 0; idx < portSFiles.size(); ++idx) {
+		const SParameterTable sparam = PalaceResultParser::parseSParametersCsv(portSFiles[idx]);
+		auto curves = buildSParameterCurves(sparam);
+		for (auto& curve : curves) {
+			if (portSFiles.size() > 1U) {
+				curve.plotCategory += " (" + std::to_string(idx + 1U) + ")";
+			}
+			allCurves.push_back(std::move(curve));
+		}
+	}
+
+	return allCurves;
+}
+
+std::list<DatasetDescription> PalaceResultManager::buildDatasetDescriptionsForCurves(
+	const std::vector<PalaceSParameterCurve>& _curves,
+	const std::map<std::string, double>& _sweepParameters
+) {
+	std::list<DatasetDescription> descriptions;
+
+	for (const auto& curve : _curves) {
+		if (curve.frequenciesGHz.empty() || curve.values.empty()) {
+			continue;
+		}
+
+		std::list<std::shared_ptr<ParameterDescription>> parameterDescriptions;
+
+		MetadataParameter freqParam;
+		freqParam.parameterName = "Frequency";
+		freqParam.unit = "GHz";
+		freqParam.typeName = ot::TypeNames::getDoubleTypeName();
+		for (double freqGHz : curve.frequenciesGHz) {
+			freqParam.values.push_back(ot::Variable(freqGHz));
+		}
+		parameterDescriptions.push_back(std::make_shared<ParameterDescription>(freqParam, false));
+
+		for (const auto& [paramName, paramValue] : _sweepParameters) {
+			MetadataParameter sweepParam;
+			sweepParam.parameterName = paramName;
+			sweepParam.typeName = ot::TypeNames::getDoubleTypeName();
+			sweepParam.values = { ot::Variable(paramValue) };
+			parameterDescriptions.push_back(std::make_shared<ParameterDescription>(sweepParam, true));
+		}
+
+		auto quantity = std::make_unique<QuantityDescriptionCurve>();
+		if (curve.isComplex) {
+			quantity->defineQuantityAsComplex(ot::ComplexNumberFormat::Cartesian, ot::TypeNames::getDoubleTypeName(), "", "");
+			quantity->reserveDatapointSize(curve.values.size());
+			for (const auto& sample : curve.values) {
+				ot::Variable entry(sample);
+				quantity->addDatapoint(std::move(entry));
+			}
+		} else {
+			quantity->defineQuantityAsSingle(ot::TypeNames::getDoubleTypeName(), curve.unit);
+			quantity->reserveDatapointSize(curve.values.size());
+			for (const auto& sample : curve.values) {
+				quantity->addDatapoint(ot::Variable(sample.real()));
+			}
+		}
+		quantity->setName(curve.plotCategory + "/" + curve.curveLabel);
+
+		DatasetDescription desc;
+		desc.addParameterDescriptions(parameterDescriptions);
+		desc.setQuantityDescription(quantity.release());
+		descriptions.push_back(std::move(desc));
+	}
+
+	return descriptions;
 }
 
 std::vector<PalaceTabularDataset> PalaceResultManager::collectTabularResultsFromPostpro(const fs::path& _postproDir) {
@@ -337,6 +561,172 @@ void PalaceResultManager::storeTabularResults(
 			OT_LOG_E(msg);
 			_summary.warnings.push_back(msg);
 		}
+	}
+}
+
+std::map<std::string, double> PalaceResultManager::loadProjectNumericParameters() const {
+	std::map<std::string, double> numericParams;
+	const ot::UIDList paramIds = ot::ModelServiceAPI::getIDsOfFolderItemsOfType("Parameters", "EntityParameter", true);
+	if (paramIds.empty()) {
+		return numericParams;
+	}
+
+	std::list<ot::EntityInformation> paramInfos;
+	ot::ModelServiceAPI::getEntityInformation(paramIds, paramInfos);
+	DataBase::instance().prefetchDocumentsFromStorage(paramInfos);
+
+	for (const auto& info : paramInfos) {
+		std::unique_ptr<EntityBase> rawEntity(ot::EntityAPI::readEntityFromEntityIDandVersion(info.getEntityID(), info.getEntityVersion()));
+		auto* paramEntity = dynamic_cast<EntityParameter*>(rawEntity.get());
+		if (paramEntity == nullptr) {
+			continue;
+		}
+		const std::string& fullName = paramEntity->getName();
+		const std::string shortName = (fullName.rfind("Parameters/", 0) == 0)
+			? fullName.substr(std::string("Parameters/").size())
+			: fullName;
+		numericParams[shortName] = paramEntity->getNumericValue();
+	}
+
+	return numericParams;
+}
+
+std::string PalaceResultManager::createUniqueSeriesName(const std::string& _baseSeriesName) const {
+	const std::list<std::string> existing = ot::ModelServiceAPI::getListOfFolderItems(ot::FolderNames::DatasetFolder);
+	std::string candidate = ot::FolderNames::DatasetFolder + "/" + _baseSeriesName;
+	if (std::find(existing.begin(), existing.end(), candidate) == existing.end()) {
+		return candidate;
+	}
+
+	int suffix = 1;
+	do {
+		candidate = ot::FolderNames::DatasetFolder + "/" + _baseSeriesName + " (" + std::to_string(suffix++) + ")";
+	} while (std::find(existing.begin(), existing.end(), candidate) != existing.end());
+	return candidate;
+}
+
+void PalaceResultManager::store1DResults(
+	const std::string& _solverEntityName,
+	const fs::path& _postproDir,
+	PalaceStoredResultsSummary& _summary
+) {
+	std::vector<PalaceSParameterCurve> curves;
+	try {
+		curves = collectSParameterCurvesFromPostpro(_postproDir);
+	} catch (const std::exception& _e) {
+		const std::string msg = std::string("Failed to collect 1D S-parameter curves: ") + _e.what();
+		OT_LOG_W(msg);
+		_summary.warnings.push_back(msg);
+		return;
+	}
+
+	if (curves.empty()) {
+		return;
+	}
+
+	if (m_application == nullptr || m_application->getModelComponent() == nullptr) {
+		const std::string msg = "PalaceResultManager::store1DResults: Model component is not connected.";
+		OT_LOG_E(msg);
+		_summary.warnings.push_back(msg);
+		return;
+	}
+
+	auto* modelComp = m_application->getModelComponent();
+	std::list<DatasetDescription> datasetDescriptions = buildDatasetDescriptionsForCurves(curves, loadProjectNumericParameters());
+	if (datasetDescriptions.empty()) {
+		return;
+	}
+
+	try {
+		const std::string collectionName = DataBase::instance().getCollectionName();
+		ResultCollectionExtender resultCollectionExtender(collectionName, *modelComp);
+		resultCollectionExtender.registerCallbacks(
+			ot::EntityCallbackBase::Callback::Properties |
+			ot::EntityCallbackBase::Callback::Selection |
+			ot::EntityCallbackBase::Callback::DataNotify,
+			m_application->getServiceName()
+		);
+		resultCollectionExtender.setSaveModel(false);
+
+		const std::string shortSolverName = stripLeadingSolversPrefix(_solverEntityName);
+		const std::string seriesName = createUniqueSeriesName(shortSolverName);
+		const uint64_t seriesMetadataIndex = resultCollectionExtender.buildSeriesMetadata(datasetDescriptions, seriesName);
+		resultCollectionExtender.storeCampaignChanges();
+
+		const MetadataSeries* series = resultCollectionExtender.findMetadataSeries(seriesMetadataIndex);
+		if (series == nullptr) {
+			const std::string msg = "Failed to locate newly created metadata series '" + seriesName + "'.";
+			OT_LOG_W(msg);
+			_summary.warnings.push_back(msg);
+			return;
+		}
+
+		// Create one EntityResult1DPlot container per unique plot category
+		std::map<std::string, ot::PainterRainbowIterator> rainbowIterators;
+		for (const auto& curve : curves) {
+			if (rainbowIterators.find(curve.plotCategory) != rainbowIterators.end()) {
+				continue;
+			}
+
+			const std::string plotEntityName = _solverEntityName + "/1D Results/" + curve.plotCategory;
+			EntityResult1DPlot newPlot(modelComp->createEntityUID(), nullptr, nullptr, nullptr);
+			newPlot.setName(plotEntityName);
+			newPlot.createProperties();
+
+			ot::Plot1DCfg plotCfg;
+			plotCfg.setTitle(curve.plotCategory);
+			plotCfg.setXAxisParameter("Frequency");
+			newPlot.setStaticCurveQueryOptions(plotCfg);
+			newPlot.storeToDataBase();
+			modelComp->addNewTopologyEntity(newPlot.getEntityID(), newPlot.getEntityStorageVersion(), false);
+
+			rainbowIterators.emplace(curve.plotCategory, ot::PainterRainbowIterator{});
+			_summary.createdEntityNames.push_back(plotEntityName);
+		}
+
+		// Store data points and create corresponding EntityResult1DCurve items
+		for (DatasetDescription& desc : datasetDescriptions) {
+			if (desc.getQuantityDescription() == nullptr) {
+				continue;
+			}
+			const std::string fullName = desc.getQuantityDescription()->getName();
+			try {
+				resultCollectionExtender.processDataPoints(&desc, seriesMetadataIndex);
+
+				const std::size_t slashPos = fullName.find_last_of('/');
+				const std::string plotCategory = (slashPos != std::string::npos) ? fullName.substr(0, slashPos) : "S-Parameter";
+				auto painterIt = rainbowIterators.find(plotCategory);
+				if (painterIt == rainbowIterators.end()) {
+					continue;
+				}
+
+				ot::Plot1DCurveCfg curveCfg;
+				auto painter = painterIt->second.getNextPainter();
+				curveCfg.setLinePenPainter(painter.release());
+				curveCfg.setLinePenWidth(2.0);
+
+				CurveFactory::addToConfig(*series, desc.getQuantityDescription()->getMetadataQuantity(), curveCfg, m_application, &resultCollectionExtender);
+
+				const std::string curveEntityName = _solverEntityName + "/1D Results/" + fullName;
+				EntityResult1DCurve newCurve(modelComp->createEntityUID(), nullptr, nullptr, nullptr);
+				newCurve.setName(curveEntityName);
+				newCurve.createProperties();
+				newCurve.setStaticCurveQueryOptions(curveCfg);
+				newCurve.storeToDataBase();
+
+				modelComp->addNewTopologyEntity(newCurve.getEntityID(), newCurve.getEntityStorageVersion(), false);
+				++_summary.curvesStored;
+				_summary.createdEntityNames.push_back(curveEntityName);
+			} catch (const std::exception& _e) {
+				const std::string msg = "Failed to store 1D curve '" + fullName + "': " + _e.what();
+				OT_LOG_E(msg);
+				_summary.warnings.push_back(msg);
+			}
+		}
+	} catch (const std::exception& _e) {
+		const std::string msg = std::string("Failed to persist 1D S-parameter results: ") + _e.what();
+		OT_LOG_E(msg);
+		_summary.warnings.push_back(msg);
 	}
 }
 

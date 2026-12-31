@@ -22,9 +22,15 @@
 #include "PalaceLauncher.h"
 #include "PalaceResultParser.h"
 
+// OpenTwin headers
+#include "OTResultDataAccess/SerialisationInterfaces/DatasetDescription.h"
+
 // C++ headers
+#include <complex>
 #include <cstddef>
 #include <filesystem>
+#include <list>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -40,6 +46,18 @@ struct PalaceTabularDataset {
 	std::vector<std::string> headers;      ///< Column header labels
 	std::vector<std::vector<double>> rows; ///< Numeric row values
 	std::string normalizedCsvText;         ///< Clean UTF-8, comma-separated, C-locale ('.') CSV payload
+};
+
+/**
+ * @brief Normalized 1D S-parameter curve ready for OpenTwin OTResultDataAccess (ResultCollectionExtender) storage.
+ */
+struct PalaceSParameterCurve {
+	std::string curveLabel;                  ///< Leaf curve label (e.g. "S1,1", "S2,1")
+	std::string plotCategory = "S-Parameter";///< Plot container name under 1D Results/
+	std::string unit;                        ///< Empty for complex S-parameters; "dB"/"deg." for scalar fallback
+	bool isComplex = false;                  ///< True when reconstructed from paired magnitude (dB) + phase (deg.)
+	std::vector<double> frequenciesGHz;      ///< Frequency axis in GHz
+	std::vector<std::complex<double>> values;///< Complex Cartesian (or real-only) values
 };
 
 /**
@@ -79,6 +97,28 @@ public:
 	static PalaceTabularDataset buildSParametersTable(const SParameterTable& _sparam);
 
 	/**
+	 * @brief Converts parsed AWS Palace S-parameters (port-S.csv) into normalized 1D curves.
+	 *
+	 * Paired |S[i][j]| (dB) and arg(S[i][j]) (deg.) columns are reconstructed into complex
+	 * Cartesian S_ij(f) curves compatible with OpenEMSService; unpaired columns fall back
+	 * to scalar curves.
+	 */
+	static std::vector<PalaceSParameterCurve> buildSParameterCurves(const SParameterTable& _sparam);
+
+	/**
+	 * @brief Discovers and parses all port-S.csv files below _postproDir into 1D S-parameter curves.
+	 */
+	static std::vector<PalaceSParameterCurve> collectSParameterCurvesFromPostpro(const std::filesystem::path& _postproDir);
+
+	/**
+	 * @brief Converts normalized 1D curves into OTResultDataAccess DatasetDescription objects.
+	 */
+	static std::list<DatasetDescription> buildDatasetDescriptionsForCurves(
+		const std::vector<PalaceSParameterCurve>& _curves,
+		const std::map<std::string, double>& _sweepParameters = {}
+	);
+
+	/**
 	 * @brief Discovers and parses eig.csv, terminal-C.csv, and port-S.csv below _postproDir
 	 *        into normalized tabular datasets.
 	 */
@@ -113,6 +153,16 @@ public:
 	);
 
 	/**
+	 * @brief Persists all discovered 1D S-parameter curves from port-S.csv via OTResultDataAccess
+	 *        (ResultCollectionExtender / CurveFactory) under <solverEntityName>/1D Results/...
+	 */
+	void store1DResults(
+		const std::string& _solverEntityName,
+		const std::filesystem::path& _postproDir,
+		PalaceStoredResultsSummary& _summary
+	);
+
+	/**
 	 * @brief Persists the complete unfiltered solver log as EntityResultText under <solverEntityName>/Output.
 	 */
 	void storeSolverOutputLog(
@@ -132,6 +182,8 @@ private:
 		const PalaceTabularDataset& _dataset,
 		PalaceStoredResultsSummary& _summary
 	);
+	std::map<std::string, double> loadProjectNumericParameters() const;
+	std::string createUniqueSeriesName(const std::string& _baseSeriesName) const;
 
 	Application* m_application = nullptr;
 };
