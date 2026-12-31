@@ -20,7 +20,6 @@
 #pragma once
 
 #include <vtkRectilinearGrid.h>
-#include <vtkSmartPointer.h>
 
 class VTRFieldReader
 {
@@ -28,5 +27,5 @@ public:
 	VTRFieldReader() {}
 	~VTRFieldReader() {}
 
-	static vtkSmartPointer<vtkRectilinearGrid> readFile();
+	const static vtkRectilinearGrid* readFile();
 };

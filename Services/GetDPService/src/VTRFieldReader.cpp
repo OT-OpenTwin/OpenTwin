@@ -26,15 +26,16 @@
 
 #include <iostream>
 
-vtkSmartPointer<vtkRectilinearGrid> VTRFieldReader::readFile()
+const vtkRectilinearGrid* VTRFieldReader::readFile()
 {
 	vtkNew<vtkXMLRectilinearGridReader> reader;
 	reader->SetFileName("C:/Users/Jatender Jossan/AppData/Local/Temp/OPENEMS_WORK26/run_1/local power loss density_f=2450000000.000000.vtr");
 	reader->Update();
 
-	auto grid = reader->GetOutput();
+	vtkRectilinearGrid* grid = reader->GetOutput();
 
-	if (reader->GetErrorCode() != 0 || !grid || grid->GetNumberOfPoints() == 0) return nullptr;
+	if (reader->GetErrorCode() != 0 || !grid || grid->GetNumberOfPoints() == 0)
+		return nullptr;
 
 	return grid;
 }
