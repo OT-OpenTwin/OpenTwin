@@ -615,6 +615,19 @@ PalacePreparedRun PalaceLauncher::buildPreparedConfig(
 		EntityProperties props;
 	};
 	std::vector<SurfaceBoundaryTarget> surfaceTargets;
+	std::vector<std::string> unmatchedLumpedPortLabels;
+	std::vector<std::string> unmatchedTerminalLabels;
+
+	auto joinLabels = [](const std::vector<std::string>& _labels) {
+		std::ostringstream oss;
+		for (std::size_t i = 0; i < _labels.size(); ++i) {
+			if (i > 0) {
+				oss << ", ";
+			}
+			oss << "'" << _labels[i] << "'";
+		}
+		return oss.str();
+	};
 
 	std::set<std::string> allObjectRelNames;
 	for (const auto& [relName, _] : _snapshot.geometryPropertiesByRelName) {
@@ -646,6 +659,13 @@ PalacePreparedRun PalaceLauncher::buildPreparedConfig(
 
 		const auto surfTag = findSurfaceTagForRelName(_snapshot.meshInfo, relName, boundaryDim);
 		if (!surfTag.has_value()) {
+			if (merged.getProperty("Port Index", "Palace Lumped Port") != nullptr) {
+				unmatchedLumpedPortLabels.push_back(relName);
+			}
+			if (merged.getProperty("Terminal Index", "Palace Electrostatic") != nullptr &&
+			    !getBoolProp(merged, "Ground", "Palace Electrostatic", false)) {
+				unmatchedTerminalLabels.push_back(relName);
+			}
 			prepared.warnings.push_back(
 				"Object '" + relName + "' carries Palace boundary/port properties, but no matching 2D surface physical group ('#" +
 				relName + "') was found in model.msh."
@@ -668,6 +688,13 @@ PalacePreparedRun PalaceLauncher::buildPreparedConfig(
 
 		const auto annTag = findAnnotationTagForName(_snapshot.meshInfo, annName, boundaryDim);
 		if (!annTag.has_value()) {
+			if (annProps.getProperty("Port Index", "Palace Lumped Port") != nullptr) {
+				unmatchedLumpedPortLabels.push_back(annName);
+			}
+			if (annProps.getProperty("Terminal Index", "Palace Electrostatic") != nullptr &&
+			    !getBoolProp(annProps, "Ground", "Palace Electrostatic", false)) {
+				unmatchedTerminalLabels.push_back(annName);
+			}
 			prepared.warnings.push_back(
 				"Face annotation '" + annName + "' carries Palace boundary/port properties, but no matching '%" +
 				annName + "' physical group was found in model.msh (regenerate the tetrahedral mesh if the annotation was added recently)."
@@ -725,6 +752,14 @@ PalacePreparedRun PalaceLauncher::buildPreparedConfig(
 
 		if (cfg.problemType == PalaceProblemType::Driven) {
 			if (cfg.lumpedPorts.empty()) {
+				if (!unmatchedLumpedPortLabels.empty()) {
+					throw std::runtime_error(
+						"Driven frequency-domain simulation found Lumped Port definition(s) on " +
+						joinLabels(unmatchedLumpedPortLabels) +
+						", but no matching physical group was found in model.msh. "
+						"Regenerate the tetrahedral mesh so these boundary physical groups are exported."
+					);
+				}
 				throw std::runtime_error(
 					"Driven frequency-domain simulation requires at least one Lumped Port. "
 					"Select a port face/object and click 'Define Lumped Port' on the Palace ribbon."
@@ -827,6 +862,14 @@ PalacePreparedRun PalaceLauncher::buildPreparedConfig(
 	}
 
 	if (cfg.problemType == PalaceProblemType::Electrostatic && cfg.terminals.empty()) {
+		if (!unmatchedTerminalLabels.empty()) {
+			throw std::runtime_error(
+				"Electrostatic simulation found active Terminal definition(s) on " +
+				joinLabels(unmatchedTerminalLabels) +
+				", but no matching physical group was found in model.msh. "
+				"Regenerate the tetrahedral mesh so these boundary physical groups are exported."
+			);
+		}
 		throw std::runtime_error(
 			"Electrostatic simulation requires at least one active Terminal ('Define Electrostatic Terminal' with Ground = false)."
 		);
@@ -1100,7 +1143,16 @@ PalaceModelSnapshot PalaceLauncher::extractModelSnapshotFromDatabase(
 
 	ot::UID meshDataID = 0;
 	snapshot.localMeshFile = extractGmshMeshToDisk(snapshot.meshName, _localWorkDir, meshDataID, snapshot.meshDataName);
+	if (GmshMeshInspector::normalizeMsh42To41(snapshot.localMeshFile)) {
+		OT_LOG_I("Normalized Gmsh MSH 4.2 mesh to MSH 4.1 for AWS Palace compatibility.");
+	}
 	snapshot.meshInfo = GmshMeshInspector::inspectFile(snapshot.localMeshFile);
+	if (snapshot.meshInfo.versionString != "2.2" && snapshot.meshInfo.versionString != "4.1") {
+		throw std::runtime_error(
+			"Unsupported Gmsh MSH format version '" + snapshot.meshInfo.versionString +
+			"' (AWS Palace requires MSH 2.2 or 4.1). Please regenerate the tetrahedral mesh."
+		);
+	}
 
 	// 3. Load Materials, Mesh Items, Geometry Items, and Face Annotations from MongoDB
 	loadMaterialsFromDatabase(snapshot);

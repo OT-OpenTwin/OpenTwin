@@ -539,3 +539,152 @@ GmshMeshInfo GmshMeshInspector::inspectFile(const fs::path& meshFile) {
 
     return info;
 }
+
+bool GmshMeshInspector::normalizeMsh42To41(const fs::path& meshFile) {
+    if (!fs::exists(meshFile) || !fs::is_regular_file(meshFile)) {
+        return false;
+    }
+
+    std::ifstream in(meshFile, std::ios::binary);
+    if (!in.is_open()) {
+        return false;
+    }
+
+    std::vector<std::string> lines;
+    std::string line;
+    bool isAsciiMsh42 = false;
+    bool foundMeshFormat = false;
+
+    while (readAsciiLine(in, line)) {
+        if (!foundMeshFormat && trimLine(line) == "$MeshFormat") {
+            lines.push_back(line);
+            foundMeshFormat = true;
+            std::string fmtLine;
+            if (!readAsciiLine(in, fmtLine)) {
+                return false;
+            }
+            std::istringstream iss(fmtLine);
+            std::string versionStr;
+            int fileType = 0;
+            int dataSize = 8;
+            if (!(iss >> versionStr >> fileType >> dataSize)) {
+                return false;
+            }
+            if (versionStr != "4.2" || fileType != 0) {
+                return false;
+            }
+            isAsciiMsh42 = true;
+            lines.push_back("4.1 " + std::to_string(fileType) + " " + std::to_string(dataSize));
+            continue;
+        }
+        lines.push_back(std::move(line));
+    }
+    in.close();
+
+    if (!isAsciiMsh42) {
+        return false;
+    }
+
+    auto stripMsh42EmbeddedSuffix = [](const std::string& rawLine) -> std::string {
+        std::istringstream iss(rawLine);
+        std::vector<std::string> tokens;
+        std::string tok;
+        while (iss >> tok) {
+            tokens.push_back(std::move(tok));
+        }
+        if (tokens.size() < 9) {
+            return rawLine;
+        }
+
+        std::size_t numPhysicalTags = 0;
+        {
+            std::istringstream tss(tokens[7]);
+            if (!(tss >> numPhysicalTags) || !tss.eof()) {
+                return rawLine;
+            }
+        }
+        const std::size_t numBoundIdx = 8 + numPhysicalTags;
+        if (numBoundIdx >= tokens.size()) {
+            return rawLine;
+        }
+
+        std::size_t numBoundingEntities = 0;
+        {
+            std::istringstream tss(tokens[numBoundIdx]);
+            if (!(tss >> numBoundingEntities) || !tss.eof()) {
+                return rawLine;
+            }
+        }
+        const std::size_t keepCount = numBoundIdx + 1 + numBoundingEntities;
+        if (tokens.size() <= keepCount) {
+            return rawLine;
+        }
+
+        std::ostringstream oss;
+        for (std::size_t i = 0; i < keepCount; ++i) {
+            if (i > 0) {
+                oss << ' ';
+            }
+            oss << tokens[i];
+        }
+        return oss.str();
+    };
+
+    bool inEntities = false;
+    bool entitiesHeaderParsed = false;
+    std::uint64_t remainingPoints = 0;
+    std::uint64_t remainingHigherDim = 0;
+
+    for (std::string& curLine : lines) {
+        const std::string trimmed = trimLine(curLine);
+        if (trimmed == "$Entities") {
+            inEntities = true;
+            entitiesHeaderParsed = false;
+            remainingPoints = 0;
+            remainingHigherDim = 0;
+            continue;
+        }
+        if (trimmed == "$EndEntities") {
+            inEntities = false;
+            continue;
+        }
+        if (!inEntities) {
+            continue;
+        }
+        if (!entitiesHeaderParsed) {
+            std::istringstream hiss(trimmed);
+            std::uint64_t numPoints = 0;
+            std::uint64_t numCurves = 0;
+            std::uint64_t numSurfaces = 0;
+            std::uint64_t numVolumes = 0;
+            if (hiss >> numPoints >> numCurves >> numSurfaces >> numVolumes) {
+                remainingPoints = numPoints;
+                remainingHigherDim = numCurves + numSurfaces + numVolumes;
+                entitiesHeaderParsed = true;
+            }
+            continue;
+        }
+        if (trimmed.empty()) {
+            continue;
+        }
+        if (remainingPoints > 0) {
+            --remainingPoints;
+            continue;
+        }
+        if (remainingHigherDim > 0) {
+            curLine = stripMsh42EmbeddedSuffix(curLine);
+            --remainingHigherDim;
+        }
+    }
+
+    std::ofstream out(meshFile, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) {
+        throw std::runtime_error("GmshMeshInspector: Failed to write normalized MSH 4.1 file: " + meshFile.string());
+    }
+    for (const std::string& outLine : lines) {
+        out << outLine << '\n';
+    }
+    out.close();
+
+    return true;
+}

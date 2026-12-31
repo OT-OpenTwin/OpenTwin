@@ -128,6 +128,16 @@ public:
     static GmshMeshInfo inspectFile(const std::filesystem::path& meshFile);
 
     /**
+     * @brief Normalizes an ASCII Gmsh MSH 4.2 file in-place to MSH 4.1 for AWS Palace (MFEM) compatibility.
+     *
+     * Gmsh 5.0 defaults to MSH 4.2, which appends embedded-entity counts to curve/surface/volume lines
+     * in `$Entities`, whereas AWS Palace (MFEM) strictly accepts MSH 2.2 or 4.1.
+     *
+     * @return true if the file was ASCII MSH 4.2 and was normalized to 4.1; false otherwise (file untouched).
+     */
+    static bool normalizeMsh42To41(const std::filesystem::path& meshFile);
+
+    /**
      * @brief Klassifiziert einen Physical-Group-Namen anhand von Dimension und OpenTwin-Präfix.
      */
     static PhysicalGroupKind classifyPhysicalGroup(int dimension, const std::string& rawName, std::string& outCleanName);
