@@ -19,10 +19,14 @@
 
 #pragma once
 
+// Standard libraries
 #include <array>
+#include <optional>
 
+// ThirdParty Libraries
 #include <vtkRectilinearGrid.h>
 
+// OT
 #include "OTModelEntities/EntityMeshTetItem.h"
 #include "OTModelEntities/EntityMeshTetData.h"
 
@@ -31,7 +35,8 @@ public:
 	PowerLossInterpolator(vtkRectilinearGrid* _hexGrid);
 	~PowerLossInterpolator() {}
 
-	void interpolate();
+	void interpolate(EntityMeshTetItem *_item, EntityMeshTetData *_meshData, const size_t &_tetIndex);
+	std::optional<double> interpolateAt(const std::array<double, 3>& _position) const;
 	std::array<double, 3> getTetCenter(EntityMeshTetItem* item, EntityMeshTetData* meshData, const size_t& tetIndex) const;
 
 private:

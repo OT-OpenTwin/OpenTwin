@@ -19,13 +19,16 @@
 
 #include "PowerLossInterpolator.h"
 
+#include <vtkPointData.h>
+#include <vtkDataArray.h>
+#include <vtkGenericCell.h>
+
 PowerLossInterpolator::PowerLossInterpolator(vtkRectilinearGrid* _grid)
     : m_hexGrid(_grid) {}
 
-PowerLossInterpolator::~PowerLossInterpolator() {}
-
 std::array<double, 3> PowerLossInterpolator::getTetCenter(EntityMeshTetItem* _item, EntityMeshTetData* _meshData, const size_t &_tetIndex) const
 {
+
 	std::array<double, 3> center = {0.0, 0.0, 0.0};
 
 	 for (int i = 0; i < 4; ++i)
@@ -40,4 +43,63 @@ std::array<double, 3> PowerLossInterpolator::getTetCenter(EntityMeshTetItem* _it
 	}
 
 	 return center;
+}
+
+std::optional<double> PowerLossInterpolator::interpolateAt(const std::array<double, 3>& _position) const
+{
+	if (!m_hexGrid)
+		return std::nullopt;
+
+	int dimensions[3];
+	m_hexGrid->GetDimensions(dimensions);
+
+	// Check if its a three dimensional grid
+	if (dimensions[0] < 2 || dimensions[1] < 2 || dimensions[2] < 2)
+		return std::nullopt;
+
+	// Get the power loss density values
+	auto *sar = m_hexGrid->GetPointData()->GetArray("SAR-local");
+	if (!sar || sar->GetNumberOfComponents() != 1 || sar->GetNumberOfTuples() != m_hexGrid->GetNumberOfPoints())
+		return std::nullopt;
+
+	// Check if the point we want interpolate is valid
+	double point[3] = {_position[0], _position[1], _position[2]};
+	for (double coordinate : point)
+		if (!std::isfinite(coordinate))
+			return std::nullopt;
+
+	// 
+	vtkNew<vtkGenericCell> cell;
+	int subId;
+	double pcoords[3];
+	double weights[8];
+	vtkIdType cellId = m_hexGrid->FindCell(point, nullptr, cell, -1, 0.0, subId, pcoords, weights);
+	if (cellId < 0)
+		return std::nullopt;
+
+	m_hexGrid->GetCell(cellId, cell);
+
+	// Calculate the power loss value at the given position and return it
+	double value = 0.0;
+	for (int i = 0; i < 8; ++i)
+	{
+		vtkIdType pointId = cell->GetPointId(i);
+		value += weights[i] * sar->GetTuple1(pointId);
+	}
+
+	return value;
+}
+
+void PowerLossInterpolator::interpolate(EntityMeshTetItem *_item, EntityMeshTetData *_meshData, const size_t &_tetIndex)
+{
+	for (int i = 0; i < _item->getNumberTets(); i++)
+	{
+		auto center = getTetCenter(_item, _meshData, _tetIndex);
+		std::optional<double> interpolatedValue = interpolateAt(center);
+		if (!interpolatedValue.has_value())
+			return;
+
+		double powerLossValue = interpolatedValue.value();	
+	}
+	
 }
