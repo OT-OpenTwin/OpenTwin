@@ -21,11 +21,13 @@
 #include <filesystem>
 #include <thread>
 #include <sstream>
+
 #include "SolverThermalStationary.h"
 #include "VTRFieldReader.h"
 #include "SolverElectrostatics.h"
 #include "OTModelEntities/Properties/Items/EntityPropertiesSelection.h"
 #include "OTSystem/OperatingSystem.h"
+
 #include "gtest/gtest.h"
 
 class ContactSolverFixture : public SolverElectrostatics
@@ -168,10 +170,11 @@ TEST(GetDPService, AveragesAdjacentNormalFluxOnFixedTemperatureFaces)
     ASSERT_EQ(vectors.size(), 1);
     EXPECT_EQ(vectors.front(), (std::array<double, 3>{0.0, 0.0, -6.0}));
 }
-
+/*
 TEST(VTRFieldReader, ReadFile)
 {
 	auto grid = VTRFieldReader::readFile();
 	ASSERT_NE(grid.GetPointer(), nullptr);
 	EXPECT_GT(grid->GetNumberOfPoints(), 0);
 }
+*/

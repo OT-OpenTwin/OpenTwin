@@ -465,6 +465,25 @@ void Viewer::fitView()
 	osgCameraManipulator->setDistance(distance);
 }
 
+void Viewer::showRightView()
+{
+	if (!osgViewer || width() <= 0 || height() <= 0)
+		return;
+
+	osg::ComputeBoundsVisitor boundsVisitor(osg::NodeVisitor::TRAVERSE_ACTIVE_CHILDREN);
+	model->getOSGRootNode()->accept(boundsVisitor);
+	const osg::BoundingBox &bounds = boundsVisitor.getBoundingBox();
+	if (!bounds.valid() || bounds.radius() <= 0.0)
+		return;
+
+	const osg::Vec3d center = bounds.center();
+	const osg::Vec3d eye = center + osg::Vec3d(bounds.radius(), 0.0, 0.0);
+
+	osgCameraManipulator->setTransformation(eye, center, osg::Vec3d(0.0, 0.0, 1.0));
+
+	fitView();
+}
+
 void Viewer::refresh(bool _ignoreUpdateSettingsRequest)
 {
 	if (freezeViewFlag) return;
