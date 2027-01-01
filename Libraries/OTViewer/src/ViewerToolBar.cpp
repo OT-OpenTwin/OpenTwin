@@ -36,6 +36,7 @@ ViewerToolBar::ButtonType ViewerToolBar::getButtonTypeFromUID(ot::UID _uid) cons
 	if (_uid == m_resetView3DButtonID) return ButtonType::Reset3DViewButton;
 	else if (_uid == m_fitView3DButtonID) return ButtonType::Fit3DViewButton;
 	else if (_uid == m_rightView3DButtonID) return ButtonType::Right3DViewButton;
+	else if (_uid == m_leftView3DButtonID) return ButtonType::Left3DViewButton;
 	else if (_uid == m_showGeometryButtonID) return ButtonType::ShowGeometryButton;
 	else if (_uid == m_showMeshButtonID) return ButtonType::ShowMeshButton;
 	else if (_uid == m_showSelectedButtonID) return ButtonType::ShowSelectedButton;
@@ -109,6 +110,8 @@ void ViewerToolBar::setupUIControls3D(Model *model) {
 	m_removeItemIDList.push_front(m_resetView3DButtonID = FrontendAPI::instance()->addMenuPushButton(m_operationsGroupID, "Reset View", "ResetView", "Space"));
 	m_removeItemIDList.push_front(m_fitView3DButtonID = FrontendAPI::instance()->addMenuPushButton(m_operationsGroupID, "Fit View", "FitView", "F"));
 	m_removeItemIDList.push_front(m_rightView3DButtonID = FrontendAPI::instance()->addMenuPushButton(m_operationsGroupID, "Right View", "RightView", "R"));
+	m_removeItemIDList.push_front(m_rightView3DButtonID = FrontendAPI::instance()->addMenuPushButton(m_operationsGroupID, "Right View", "RightView", "6"));
+	m_removeItemIDList.push_front(m_leftView3DButtonID = FrontendAPI::instance()->addMenuPushButton(m_operationsGroupID, "Left View", "LeftView", "4"));
 
 	m_removeItemIDList.push_front(m_showSelectedButtonID = FrontendAPI::instance()->addMenuPushButton(m_visiblityGroupID, "Show Selected", "ShowSelected", "Ctrl+S"));
 	m_removeItemIDList.push_front(m_hideSelectedButtonID = FrontendAPI::instance()->addMenuPushButton(m_visiblityGroupID, "Hide Selected", "HideSelected", "Ctrl+H"));
@@ -323,6 +326,7 @@ void ViewerToolBar::resetControlsData() {
 	m_resetView3DButtonID = 0;
 	m_fitView3DButtonID = 0;
 	m_rightView3DButtonID = 0;
+	m_leftView3DButtonID = 0;
 	m_showGeometryButtonID = 0;
 	m_showMeshButtonID = 0;
 	m_showSelectedButtonID = 0;

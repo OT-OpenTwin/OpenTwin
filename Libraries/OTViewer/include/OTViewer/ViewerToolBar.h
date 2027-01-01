@@ -33,6 +33,7 @@ public:
 		Reset3DViewButton,
 		Fit3DViewButton,
 		Right3DViewButton,
+		Left3DViewButton,
 		ShowGeometryButton,
 		ShowMeshButton,
 		ShowSelectedButton,
@@ -100,6 +101,7 @@ private:
 	ot::UID m_resetView3DButtonID;
 	ot::UID m_fitView3DButtonID;
 	ot::UID m_rightView3DButtonID;
+	ot::UID m_leftView3DButtonID;
 	ot::UID m_showGeometryButtonID;
 	ot::UID m_showMeshButtonID;
 	ot::UID m_showSelectedButtonID;

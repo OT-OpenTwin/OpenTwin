@@ -75,6 +75,7 @@ public:
 	void reset();
 	void fitView();
 	void showRightView();
+	void showLeftView();
 	void refresh(bool _ignoreUpdateSettingsRequest = true);
 	void setClearColorAutomatic(int backgroundR, int backgroundG, int backgroundB, int foregroundR, int foregroundG, int foregroundB);
 

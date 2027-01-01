@@ -2829,6 +2829,13 @@ void Model::executeAction(ot::UID _buttonID) {
 			viewer->refresh();
 		}
 		break;
+	case ViewerToolBar::Left3DViewButton:
+		for (auto viewer : m_viewerList)
+		{
+			viewer->showLeftView();
+			viewer->refresh();
+		}
+		break;
 	case ViewerToolBar::ShowGeometryButton: showGeometrySceneNodesAction(); break;
 	case ViewerToolBar::ShowMeshButton: showMeshSceneNodesAction(); break;
 
