@@ -55,6 +55,11 @@ ot::CartesianPlotMagnifier::~CartesianPlotMagnifier() {
 	disconnect(&GlobalColorStyle::instance(), &GlobalColorStyle::currentStyleChanged, this, &CartesianPlotMagnifier::slotColorStyleChanged);
 }
 
+void ot::CartesianPlotMagnifier::rescaleAt(const QPointF& _position, double _factor) {
+	m_cursorPos = _position;
+	rescale(_factor);
+}
+
 void ot::CartesianPlotMagnifier::rescale(double _factor) {
 	QwtPlot* plt = this->plot();
 
@@ -191,8 +196,9 @@ void ot::CartesianPlotMagnifier::widgetKeyPressEvent(QKeyEvent* _event) {
 
 void ot::CartesianPlotMagnifier::slotColorStyleChanged() {
 	const auto& style = GlobalColorStyle::instance().getCurrentStyle();
-	const auto& lineVal = style.getValue(ColorStyleValueEntry::PlotMarkerLine, ColorStyleValue());
-	const auto& textVal = style.getValue(ColorStyleValueEntry::PlotMarkerText, ColorStyleValue());
+	const ColorStyleValue fallback;
+	const auto& lineVal = style.getValue(ColorStyleValueEntry::PlotMarkerLine, fallback);
+	const auto& textVal = style.getValue(ColorStyleValueEntry::PlotMarkerText, fallback);
 	
 	m_crossMarker->setLinePen(QPen(lineVal.toBrush(), 0.0, Qt::DashDotDotLine));
 	m_textMarker->setLinePen(QPen(textVal.toBrush(), 0.0, Qt::SolidLine));

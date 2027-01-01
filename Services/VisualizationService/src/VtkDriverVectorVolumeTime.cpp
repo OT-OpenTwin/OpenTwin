@@ -18,6 +18,7 @@
 // @otlicense-end
 
 #include "VtkDriverVectorVolumeTime.h"
+#include "VtkSurfaceContourSampling.h"
 #include "DataSourceManager.h"
 #include "DataSourceManagerItem.h"
 #include "DataSourceUnstructuredMesh.h"
@@ -466,7 +467,11 @@ void VtkDriverVectorVolumeTime::AssembleSectionNode(osg::Node *parent)
 		if (contour3D)
 		{
 			const double isolineColor[] = {visData->GetColor2dIsolinesR(), visData->GetColor2dIsolinesG(), visData->GetColor2dIsolinesB()};
-			AddSurfaceContourNode(scalar, parent, visData->GetShow2dIsolines(), isolineColor);
+			auto* samples = vtkPolyData::SafeDownCast(scalar->GetProducer()->GetOutputDataObject(scalar->GetIndex()));
+			if (samples == nullptr) return;
+			vtkNew<vtkTrivialProducer> display;
+			display->SetOutput(smoothSurfaceContour(*samples, *dataSource->GetVtkGrid(), dataSource->getScaleFactor(), *contourEntity));
+			AddSurfaceContourNode(display->GetOutputPort(), parent, visData->GetShow2dIsolines(), isolineColor);
 			return;
 		}
 

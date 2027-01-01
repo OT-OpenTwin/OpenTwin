@@ -32,7 +32,7 @@ Properties::Properties() :
 	meshAlg3D(-1),
 	elementOrder(1),
 	maximumEdgeLengthValue(0.0),
-	meshOptimization(false),
+	meshOptimization(true),
 	proximityMeshing(-1),
 	curvatureRefinement(false),
 	numberOfStepsPerCircle(-1),
@@ -159,8 +159,9 @@ void Properties::readSettings(EntityMeshTet *mesh)
 	meshAlg3D = 1;
 	if (meshAlgorithm3D != nullptr)
 	{
-		if      (meshAlgorithm3D->getValue() == "Delauney") meshAlg3D = 1;
-		else if (meshAlgorithm3D->getValue() == "HXT"     ) meshAlg3D = 10;
+		if      (meshAlgorithm3D->getValue() == "Delauney"         ) meshAlg3D = 1;
+		else if (meshAlgorithm3D->getValue() == "HXT"              ) meshAlg3D = 10;
+		else if (meshAlgorithm3D->getValue() == "Parallel Delaunay") meshAlg3D = 11;
 		else assert(0);
 	}
 

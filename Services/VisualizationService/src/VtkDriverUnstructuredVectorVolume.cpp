@@ -122,6 +122,7 @@ void VtkDriverUnstructuredVectorVolume::DeletePropertyData(void)
 std::string VtkDriverUnstructuredVectorVolume::buildSceneNode(DataSourceManagerItem *dataItem, std::string& colorRamp)
 {
 	objectsToDelete.clear();
+	scalarRange = nullptr;
 
 	updateTopoEntityID.clear();
 	updateTopoEntityVersion.clear();
@@ -153,7 +154,12 @@ std::string VtkDriverUnstructuredVectorVolume::buildSceneNode(DataSourceManagerI
 					surface = source->GetSurfaceField();
 				}
 			}
-			if (surface == nullptr || surface->GetNumberOfPolys() == 0)
+			if (surface != nullptr && surface->GetNumberOfPolys() == 0) surface = nullptr;
+			if (surface == nullptr && m_application != nullptr && vectorResult != nullptr)
+			{
+				surface = dataSource->GetSolverSurface(*m_application, *vectorResult);
+			}
+			if (surface == nullptr)
 			{
 				surface = dataSource->GetContourSurface(m_application, contourBody);
 			}
@@ -195,7 +201,7 @@ std::string VtkDriverUnstructuredVectorVolume::buildSceneNode(DataSourceManagerI
 
 		getColorRampData(colorRamp);
 
-		CheckForModelUpdates();
+		if (scalarRange != nullptr) CheckForModelUpdates();
 	}
 
 	for (auto item : objectsToDelete)

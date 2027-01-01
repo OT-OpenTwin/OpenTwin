@@ -106,6 +106,22 @@ bool PropertyBundleVisVtkVectorVolumeTime::updatePropertyVisibility(EntityBase *
 
 	const bool contour3D = type == PropertiesVisCartesianVector::VisualizationType::Contour3D;
 	auto& properties = _thisObject->getProperties();
+	auto* smoothing = dynamic_cast<EntityPropertiesSelection*>(properties.getProperty(m_properties.GetNameSmoothing(), m_groupNameContour));
+	if (smoothing == nullptr)
+	{
+		smoothing = EntityPropertiesSelection::createProperty(m_groupNameContour, m_properties.GetNameSmoothing(),
+			{ m_properties.GetValueSmoothingOff(), m_properties.GetValueSmoothingLow(),
+			  m_properties.GetValueSmoothingMedium(), m_properties.GetValueSmoothingHigh() },
+			m_properties.GetValueSmoothingLow(), m_defaultCategory, properties);
+		changes = true;
+	}
+	const bool showSmoothing = contour3D;
+	if (smoothing->getVisible() != showSmoothing)
+	{
+		smoothing->setVisible(showSmoothing);
+		changes = true;
+	}
+
 	auto* body = dynamic_cast<EntityPropertiesEntityList*>(properties.getProperty(m_properties.GetNameContourBody(), m_groupNameContour));
 	if (body == nullptr)
 	{

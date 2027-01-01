@@ -56,6 +56,11 @@ public:
 
 	const std::string GetValueArrows3D(void) { return valueArrows3D; }
 	const std::string GetValueArrows2D(void) { return valueArrows2D; }
+	const std::string GetNameSmoothing(void) { return "Smoothing"; }
+	const std::string GetValueSmoothingOff(void) { return "Off"; }
+	const std::string GetValueSmoothingLow(void) { return "Low"; }
+	const std::string GetValueSmoothingMedium(void) { return "Medium"; }
+	const std::string GetValueSmoothingHigh(void) { return "High"; }
 	const std::string GetNameContourBody(void) { return "Body"; }
 	const std::string GetValueContour3D(void) { return valueContour3D; }
 	const std::string GetValueContour2D(void) { return valueContour2D; }

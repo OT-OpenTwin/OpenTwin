@@ -18,6 +18,7 @@
 // @otlicense-end
 
 #include "ObjectManager.h"
+#include "MeshingRun.h"
 
 #include "Application.h"
 #include "MeshWriter.h"
@@ -91,6 +92,7 @@ void ObjectManager::writeMeshEntities(MeshWriter *meshWriter, FaceAnnotationsMan
 
 	for (auto entity = entityNameToMeshElementsMap.begin(); entity != entityNameToMeshElementsMap.end(); entity++)
 	{
+		MeshingRun::check();
 		if (!entity->second.empty())
 		{
 			std::string entityName = entity->first;

@@ -30,7 +30,6 @@
 #include "OTModelEntities/DataBase.h"
 #include "OTModelEntities/EntityAPI.h"
 #include "OTModelEntities/EntityMeshTet.h"
-#include "OTModelEntities/EntityMeshTetData.h"
 #include "OTModelEntities/EntitySolverGetDP.h"
 #include "OTModelEntities/EntityBinaryData.h"
 
@@ -73,9 +72,10 @@ std::string GetDPLauncher::startSolver(std::string &logFileText, const std::stri
 	}
 
 	// Extract the mesh into the temp folder
-	ot::UID meshDataID = 0;
+	TetMeshSnapshot snapshot;
 	std::string meshDataName;
-	std::string meshFileName = extractMesh(solverEntity, tempDirPath, meshDataID, meshDataName);
+	std::string meshFileName = extractMesh(solverEntity, tempDirPath, snapshot, meshDataName);
+	const auto meshDataID = snapshot.mesh.first;
 	if (meshFileName.empty()) return "ERROR: Unable to read the specified tetrahedral mesh (ensure to specify a valid mesh)";
 
 	// Get all mesh entities of the current mesh
@@ -97,7 +97,38 @@ std::string GetDPLauncher::startSolver(std::string &logFileText, const std::stri
 
 	if (problemType == "Electrostatics")
 	{
+		if (snapshot.nodes.first == ot::invalidUID || snapshot.nodes.second == ot::invalidUID ||
+			snapshot.faces.first == ot::invalidUID || snapshot.faces.second == ot::invalidUID)
+			return "ERROR: The tetrahedral mesh has no versioned node or face data. Please regenerate the mesh.";
+
+		// Resolve the geometry selection once, before the solver starts. A remesh
+		// can replace every mesh item while keeping the same geometry IDs.
+		const std::string prefix = meshDataName + "/";
+		std::map<std::string, TetMeshSnapshot::Reference> items;
+		std::list<std::string> names;
+		for (const auto& [id, info] : meshItemInfo)
+		{
+			if (info.getEntityType() != "EntityMeshTetItem" || !info.getEntityName().starts_with(prefix)) continue;
+			const auto path = info.getEntityName().substr(prefix.size());
+			if (path == "Background" || path.starts_with("Background/")) continue;
+			names.push_back("Geometry/" + path);
+			items.emplace(names.back(), TetMeshSnapshot::Reference{id, info.getEntityVersion()});
+		}
+		std::list<ot::EntityInformation> bodies;
+		if (!names.empty()) ot::ModelServiceAPI::getEntityInformation(names, bodies);
+		for (const auto& body : bodies)
+		{
+			const auto item = items.find(body.getEntityName());
+			if (item != items.end() && body.getEntityID() != ot::invalidUID)
+				snapshot.itemsByBody.emplace(body.getEntityID(), item->second);
+		}
+		ot::EntityInformation current;
+		if (!ot::ModelServiceAPI::getEntityInformation(meshDataName, current) ||
+			current.getEntityID() != meshDataID || current.getEntityVersion() != snapshot.mesh.second)
+			return "ERROR: The tetrahedral mesh changed while preparing the calculation. Please restart the solver.";
+
 		solver = new SolverElectrostatics();
+		solver->setTetMeshSnapshot(snapshot);
 	}
 	else if (problemType == EntitySolverGetDP::ThermalStationary)
 	{
@@ -112,7 +143,9 @@ std::string GetDPLauncher::startSolver(std::string &logFileText, const std::stri
 	std::map<std::string, size_t> groupNameToIdMap;
 	readGroupsFromMesh(meshFileName, groupNameToIdMap);
 
-	application->getUiComponent()->setProgressInformation("Solver running: " + problemType, true);
+	const auto stopToken = application->beginSolverRun();
+	solver->setStopToken(stopToken);
+	application->getUiComponent()->setProgressInformation("Solver running: " + problemType, true, true);
 
 	try
 	{
@@ -120,21 +153,45 @@ std::string GetDPLauncher::startSolver(std::string &logFileText, const std::stri
 		std::string controlFileName = tempDirPath + "\\model.pro";
 		std::ofstream controlFile(controlFileName);
 		
-		solver->setData(solverEntity, meshDataName, meshItemInfo, entityProperties, groupNameToIdMap, materialProperties, readMeshElementOrder(meshFileName));
+		const int meshOrder = readMeshElementOrder(meshFileName, *solver);
+		solver->setData(solverEntity, meshDataName, meshItemInfo, entityProperties, groupNameToIdMap, materialProperties, meshOrder);
 		solver->writeInputFile(controlFile, application);
 		controlFile.close();
 
 		// Run the solver
-		logFileText = solver->runSolver(tempDirPath, application->getUiComponent());
-
-		// Convert the results
-		application->getUiComponent()->setProgressInformation("Storing results", true);
-
-		solver->convertResults(tempDirPath, application, solverEntity);
+		if (!stopToken.stop_requested())
+		{
+			logFileText = solver->runSolver(tempDirPath, application->getUiComponent());
+		}
 	}
-	catch (std::string& error)
+	catch (const std::string& error)
 	{
 		outputText = "ERROR: " + error;
+	}
+	catch (const std::exception& error)
+	{
+		outputText = std::string("ERROR: ") + error.what();
+	}
+
+	if (application->endSolverRun())
+	{
+		outputText = "\nGetDP solver aborted by user.";
+	}
+	else if (outputText.empty())
+	{
+		application->getUiComponent()->setProgressInformation("Storing results", true);
+		try
+		{
+			solver->convertResults(tempDirPath, application, solverEntity);
+		}
+		catch (const std::string& error)
+		{
+			outputText = "ERROR: " + error;
+		}
+		catch (const std::exception& error)
+		{
+			outputText = std::string("ERROR: ") + error.what();
+		}
 	}
 
 	application->getUiComponent()->closeProgressInformation();
@@ -156,7 +213,7 @@ std::string GetDPLauncher::startSolver(std::string &logFileText, const std::stri
 	}
 	else
 	{
-		if (!deleteDirectory(tempDirPath)) return "ERROR: Unable to remove the temporary working directory: " + tempDirPath;
+		if (!deleteDirectory(tempDirPath)) outputText += "\nERROR: Unable to remove the temporary working directory: " + tempDirPath;
 	}
 
 	// return the result string
@@ -196,7 +253,7 @@ void GetDPLauncher::readMaterialProperties(std::map<std::string, EntityPropertie
 	}
 }
 
-int GetDPLauncher::readMeshElementOrder(const std::string& meshFileName)
+int GetDPLauncher::readMeshElementOrder(const std::string& meshFileName, SolverBase& solver)
 {
 	std::ifstream meshFile(meshFileName);
 	std::string line;
@@ -210,6 +267,10 @@ int GetDPLauncher::readMeshElementOrder(const std::string& meshFileName)
 			std::istringstream format(line);
 			format.imbue(std::locale::classic());
 			format >> version >> binary;
+		}
+		else if (line == "$Entities" && version >= 4.0 && binary == 0)
+		{
+			solver.readMeshEntities(meshFile);
 		}
 		else if (line == "$Elements")
 		{
@@ -320,7 +381,7 @@ std::string GetDPLauncher::getProblemType(EntityBase* solverEntity)
 	return solver->getValue();
 }
 
-std::string GetDPLauncher::extractMesh(EntityBase* solverEntity, const std::string &tempDirPath, ot::UID &meshDataID, std::string &currentMeshDataName)
+std::string GetDPLauncher::extractMesh(EntityBase* solverEntity, const std::string &tempDirPath, TetMeshSnapshot& snapshot, std::string &currentMeshDataName)
 {
 	// Get the name of the currently selected mesh
 	EntityPropertiesEntityList* mesh = dynamic_cast<EntityPropertiesEntityList*>(solverEntity->getProperties().getProperty("Mesh"));
@@ -341,27 +402,20 @@ std::string GetDPLauncher::extractMesh(EntityBase* solverEntity, const std::stri
 	ot::ModelServiceAPI::getEntityInformation(entityList, entityInfo);
 	if (entityInfo.empty()) return "";
 
-	meshDataID = entityInfo.front().getEntityID();
+	snapshot.mesh = {entityInfo.front().getEntityID(), entityInfo.front().getEntityVersion()};
+	// Use the node and face versions recorded in the very same document as the
+	// solver input. Looking them up in the current model could mix mesh versions.
+	bsoncxx::builder::basic::document document;
+	if (!DataBase::instance().getDocumentFromEntityIDandVersion(snapshot.mesh.first, snapshot.mesh.second, document)) return "";
+	const auto data = document.view()["Found"].get_document().view();
+	const ot::UID gmshDataStorageID = DataBase::getIntFromView(data, "GmshDataStorageID", -1);
+	if (gmshDataStorageID == ot::invalidUID) return "";
+	snapshot.nodes = {DataBase::getIntFromView(data, "MeshNodesID", -1), DataBase::getIntFromView(data, "MeshNodesVersion", -1)};
+	snapshot.faces = {DataBase::getIntFromView(data, "MeshFacesID", -1), DataBase::getIntFromView(data, "MeshFacesVersion", -1)};
 
-	// Get the gmsh data storage ID
-	ot::UIDList entityIDList;
-	entityIDList.push_back(meshDataID);
-	application->prefetchDocumentsFromStorage(entityIDList);
-
-	EntityMeshTetData* entity = dynamic_cast<EntityMeshTetData*> (ot::EntityAPI::readEntityFromEntityIDandVersion(meshDataID, application->getPrefetchedEntityVersion(meshDataID)));
-	if (entity == nullptr) return "";
-
-	ot::UID gmshDataStorageID = entity->getGmshDataStorageId();
-
-	delete entity;
-	entity = nullptr;
-
-	// Now we load the gmsh data
-	entityIDList.clear();
-	entityIDList.push_back(gmshDataStorageID);
-	application->prefetchDocumentsFromStorage(entityIDList);
-
-	EntityBinaryData* entityData = dynamic_cast<EntityBinaryData*> (ot::EntityAPI::readEntityFromEntityIDandVersion(gmshDataStorageID, application->getPrefetchedEntityVersion(gmshDataStorageID)));
+	application->prefetchDocumentsFromStorage(ot::UIDList{gmshDataStorageID});
+	EntityBinaryData* entityData = dynamic_cast<EntityBinaryData*>(ot::EntityAPI::readEntityFromEntityIDandVersion(
+		gmshDataStorageID, application->getPrefetchedEntityVersion(gmshDataStorageID)));
 	if (entityData == nullptr) return "";
 
 	std::vector<char> meshContent = entityData->getData();

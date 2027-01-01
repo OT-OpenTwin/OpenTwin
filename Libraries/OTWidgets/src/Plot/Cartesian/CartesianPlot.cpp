@@ -30,6 +30,7 @@
 #include "OTWidgets/Plot/Cartesian/CartesianPlotPanner.h"
 #include "OTWidgets/Plot/Cartesian/CartesianPlotZoomer.h"
 #include "OTWidgets/Plot/Cartesian/CartesianPlotMagnifier.h"
+#include "../../TouchpadNavigationFilter.h"
 #include "OTWidgets/Plot/Cartesian/CartesianPlotWidgetCanvas.h"
 #include "OTWidgets/Style/GlobalColorStyle.h"
 
@@ -67,6 +68,14 @@ ot::CartesianPlot::CartesianPlot(PlotBase* _owner, QWidget* _parent)
 	m_grid->attach(this);
 	
 	m_picker = new CartesianPlotPicker(this);
+
+	new TouchpadNavigationFilter(canvas(),
+		[this](const QPoint& _offset) {
+			m_plotPanner->moveCanvas(_offset.x(), _offset.y());
+		},
+		[this](const QPointF& _position, double _scale) {
+			m_plotMagnifier->rescaleAt(_position, 1.0 / _scale);
+		});
 }
 
 ot::CartesianPlot::~CartesianPlot() {

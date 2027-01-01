@@ -76,6 +76,7 @@ namespace osgGA {
 		virtual float getFusionDistanceValue() const;
 
 		void setHandleMouseMovement(bool flag) { handleMouseMovement = flag; }
+		void zoomAt(double scaleFactor, double normalizedX, double normalizedY, const osg::Matrixd& projection);
 
 	protected:
 

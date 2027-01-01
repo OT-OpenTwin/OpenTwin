@@ -28,11 +28,17 @@ public:
 	SolverElectrostatics() {}
 	virtual ~SolverElectrostatics() {}
 
+	void readMeshEntities(std::istream& mesh) override;
 	virtual void writeInputFile(std::ofstream& controlFile, Application*) override;
 	virtual std::string runSolver(const std::string& tempDirPath, ot::components::UiComponent* uiComponent) override;
 	virtual void convertResults(const std::string& tempDirPath, Application* app, EntityBase* solverEntity) override;
 
+protected:
+	void collectPECContacts(const std::map<std::string, std::list<std::string>>& materialsToObjectsMap,
+		const std::map<std::string, double>& potentialDefinitions);
+
 private:
+	std::map<int, std::set<size_t>> sharedSurfaceGroups;
 	void getMaterialsToObjectsMap(std::map<std::string, std::list<std::string>>& materialsToObjectsMap, Application* app);
 	void getPotentialDefinitions(std::map<std::string, double>& potentialDefinitions);
 	void buildMaterialAliases(std::map<std::string, std::list<std::string>>& materialsToObjectsMap, std::map<std::string, std::string>& materialNameToAliasMap);
@@ -53,5 +59,4 @@ private:
 	void writePostProcessing(std::ofstream& controlFile);
 	void writePostOperation(std::ofstream& controlFile);
 	void convertPotential(const std::string& tempDirPath, Application* app, EntityBase* solverEntity, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion);
-	void convertSurfacePotentials(const std::string& tempDirPath, Application* app, EntityBase* solverEntity, double globalMinValue, double globalMaxValue);
 };

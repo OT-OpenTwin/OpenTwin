@@ -178,6 +178,7 @@ protected:
 	virtual void keyReleaseEvent(QKeyEvent *event) override;
 
 private:
+	void zoomAt(const QPointF& position, double scaleFactor);
 	// Methods
 	osgGA::EventQueue* getEventQueue() const;
 	osg::Camera* createOverlayCamera(double xmin, double xmax, double ymin, double ymax);
@@ -213,6 +214,7 @@ private:
 	bool					           leftButtonDown;
 	bool					           middleButtonDown;
 	bool					           rightButtonDown;
+	quint64                            lastTouchpadScrollTime = 0;
 	ViewerObjectSelectionHandler      *selectionHandler;
 	osg::ref_ptr<osg::Group>		   rootNode;
 	osg::ref_ptr<osg::Group>		   cutplaneNode;

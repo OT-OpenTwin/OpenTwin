@@ -45,6 +45,7 @@ namespace ot {
 		virtual ~CartesianPlotMagnifier();
 
 		virtual void rescale(double _factor) override;
+		void rescaleAt(const QPointF& _position, double _factor);
 
 	protected:
 

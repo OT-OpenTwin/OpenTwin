@@ -24,6 +24,7 @@
 #include <vtkSmartPointer.h>
 
 #include <functional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -59,11 +60,19 @@ private:
 	std::vector<std::pair<ot::UID, ot::UID>> m_facetVersions;
 	std::pair<ot::UID, ot::UID> m_meshVersion = {ot::invalidUID, ot::invalidUID};
 	vtkSmartPointer<vtkPolyData> m_surface;
+	bool m_sampledPerBody = false;
 	vtkSmartPointer<vtkPolyData> m_samples;
 };
 
 ot::UID getSurfaceContourBody(EntityVis2D3D& visEntity);
+std::string getPotentialSurfaceName(EntityVis2D3D& visEntity);
 vtkSmartPointer<vtkPolyData> loadContourBodyFacets(ot::ApplicationBase& application, const ot::EntityInformation& body);
+
+double getSurfaceContourSmoothingRadius(EntityVis2D3D& entity);
+
+// The input has per-body connectivity and split normals at sharp features.
+vtkSmartPointer<vtkPolyData> smoothSurfaceContour(vtkPolyData& surface, vtkRectilinearGrid& grid,
+	double scale, EntityVis2D3D& visEntity);
 
 vtkSmartPointer<vtkDataSet> prepareSurfaceContourField(vtkRectilinearGrid& grid, double scale, bool cellData);
 vtkSmartPointer<vtkPolyData> sampleSurfaceContour(vtkPolyData& surface, vtkAlgorithmOutput* field,

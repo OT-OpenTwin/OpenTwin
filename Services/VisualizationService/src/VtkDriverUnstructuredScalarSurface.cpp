@@ -37,6 +37,7 @@
 #include <osg/PolygonOffset>
 #include <osg/PolygonMode>
 #include <osg/LineWidth>
+#include <osg/Depth>
 #include <osg/LightModel>
 #include <osg/LightSource>
 #include <osg/MatrixTransform>
@@ -67,7 +68,6 @@
 #include <vtkFeatureEdges.h>
 #include <vtkLookupTable.h>
 #include <vtkMaskPoints.h>
-#include <vtkBandedPolyDataContourFilter.h>
 #include <vtkGeometryFilter.h>
 #include <vtkPolyDataNormals.h>
 #include <vtkPlaneCutter.h>
@@ -192,23 +192,13 @@ vtkAlgorithmOutput* VtkDriverUnstructuredScalarSurface::GetPointSource(void)
 
 void VtkDriverUnstructuredScalarSurface::AssembleNode(osg::Node* parent)
 {
-	if (visData->GetSelectedVisType() == PropertiesVisUnstructuredScalarSurface::VisualizationType::Contour2D)
+	const auto type = visData->GetSelectedVisType();
+	if (type == PropertiesVisUnstructuredScalarSurface::VisualizationType::Contour2D ||
+		type == PropertiesVisUnstructuredScalarSurface::VisualizationType::Contour3D)
 	{
 		AddNodeContour(parent);
 	}
-	else if (visData->GetSelectedVisType() == PropertiesVisUnstructuredScalarSurface::VisualizationType::Contour3D)
-	{
-		vtkNew<vtkGeometryFilter> surface;
-		if (dataConnection != nullptr) surface->SetInputConnection(dataConnection);
-		else surface->SetInputData(dataSource->GetVtkGrid());
-		surface->Update();
-		if (surface->GetOutput()->GetNumberOfPolys() > 0)
-		{
-			const double color[] = {visData->GetColor2dIsolinesR(), visData->GetColor2dIsolinesG(), visData->GetColor2dIsolinesB()};
-			AddSurfaceContourNode(surface->GetOutputPort(), parent, visData->GetShow2dIsolines(), color);
-		}
-	}
-	else if (visData->GetSelectedVisType() == PropertiesVisUnstructuredScalarSurface::VisualizationType::Points)
+	else if (type == PropertiesVisUnstructuredScalarSurface::VisualizationType::Points)
 	{
 		AddNodePoints(parent);
 	}
@@ -224,7 +214,11 @@ void VtkDriverUnstructuredScalarSurface::AddNodeContour(osg::Node* parent)
 	if (dataConnection != nullptr) filter->SetInputConnection(dataConnection);
 	else filter->SetInputData(dataSource->GetVtkGrid());
 
-	if (visData->GetShow2dMesh())
+	filter->Update();
+	if (filter->GetOutput()->GetNumberOfPolys() == 0) return;
+
+	const bool contour2D = visData->GetSelectedVisType() == PropertiesVisUnstructuredScalarSurface::VisualizationType::Contour2D;
+	if (contour2D && visData->GetShow2dMesh())
 	{
 		vtkNew<vtkExtractEdges> edges;
 		edges->SetInputConnection(filter->GetOutputPort());
@@ -238,54 +232,18 @@ void VtkDriverUnstructuredScalarSurface::AddNodeContour(osg::Node* parent)
 		edgesActor->GetProperty()->SetColor(visData->GetColor2dMeshR(), visData->GetColor2dMeshG(), visData->GetColor2dMeshB());
 
 		osg::Node* planeNode = VTKActorToOSG(edgesActor);
-		dynamic_cast<osg::Switch*>(parent)->addChild(planeNode);
+		if (planeNode != nullptr)
+		{
+			// Keep the mesh in front of the shaded surface, like the isolines.
+			planeNode->getOrCreateStateSet()->setAttributeAndModes(new osg::Depth(osg::Depth::LEQUAL, 0.0, 1.0 - 2e-6));
+			dynamic_cast<osg::Switch*>(parent)->addChild(planeNode);
+		}
 	}
 
-	double minVal = 0.0, maxVal = 0.0;
-	getMinMaxScaling(minVal, maxVal);
-
-	vtkNew<vtkBandedPolyDataContourFilter> bf;
-	bf->SetInputConnection(filter->GetOutputPort());
-	bf->SetGenerateContourEdges(true);
-	bf->SetScalarModeToValue();
-	bf->GenerateValues(scalingData->GetColourResolution(), minVal, maxVal);
-	bf->Update();
-
-	vtkNew<vtkPolyDataNormals> shadedContour;
-	shadedContour->SetInputConnection(bf->GetOutputPort());
-	shadedContour->SetFeatureAngle(45.0);
-	shadedContour->ConsistencyOn();
-	shadedContour->ComputeCellNormalsOn();
-	shadedContour->ComputePointNormalsOff();
-	//shadedContour->AutoOrientNormalsOn();  // This feature cannot be used if the surfaces are not closed surfaces (e.g. 2D data).
-
-	if (visData->GetShow2dIsolines())
-	{
-		vtkNew<vtkPolyDataMapper> edgeMapper;
-		edgeMapper->SetInputData(bf->GetContourEdgesOutput());
-		edgeMapper->SetResolveCoincidentTopologyToPolygonOffset();
-
-		vtkNew<vtkActor> edgeActor;
-		edgeActor->SetMapper(edgeMapper);
-		edgeActor->GetProperty()->SetColor(visData->GetColor2dIsolinesR(), visData->GetColor2dIsolinesG(), visData->GetColor2dIsolinesB());
-
-		osg::Node* edgeNode = VTKActorToOSG(edgeActor);
-		dynamic_cast<osg::Switch*>(parent)->addChild(edgeNode);
-	}
-
-	vtkNew<vtkPolyDataMapper> scalarFieldMapper;
-	scalarFieldMapper->SetInputConnection(shadedContour->GetOutputPort());
-	SetColouring(scalarFieldMapper);
-	scalarFieldMapper->UseLookupTableScalarRangeOn();
-	scalarFieldMapper->SetScalarModeToUseCellData();
-
-	vtkNew<vtkActor> scalarFieldActor;
-	scalarFieldActor->SetMapper(scalarFieldMapper);
-	scalarFieldActor->GetProperty()->LightingOn();
-	scalarFieldActor->GetProperty()->SetInterpolationToFlat();
-
-	osg::Node* cutNode = VTKActorToOSG(scalarFieldActor);
-	dynamic_cast<osg::Switch*>(parent)->addChild(cutNode);
+	const double color[] = { visData->GetColor2dIsolinesR(), visData->GetColor2dIsolinesG(), visData->GetColor2dIsolinesB() };
+	double range[2];
+	if (contour2D) getMinMaxScaling(range[0], range[1]);
+	AddSurfaceContourNode(filter->GetOutputPort(), parent, visData->GetShow2dIsolines(), color, contour2D ? range : nullptr);
 }
 
 void VtkDriverUnstructuredScalarSurface::AddNodePoints(osg::Node* parent)

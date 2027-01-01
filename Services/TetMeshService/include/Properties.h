@@ -39,7 +39,7 @@ public:
 	int			getMeshAlg2D(void) { return meshAlg2D; }
 	int			getMeshAlg3D(void) { return meshAlg3D; }
 	double		getMaximumEdgeLengthValue(void) { return maximumEdgeLengthValue; }
-	bool		getMeshOptimization(void) { return meshOptimization; }
+	bool		getMeshOptimization(void) { return elementOrder > 1 || meshOptimization; }
 	int			getProximityMeshing(void) { return proximityMeshing; }
 	bool		getCurvatureRefinement(void) { return curvatureRefinement; }
 	int			getNumberOfStepsPerCircle(void) { return numberOfStepsPerCircle; }

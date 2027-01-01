@@ -18,6 +18,7 @@
 // @otlicense-end
 
 #pragma once
+#include <atomic>
 
 class Application;
 
@@ -52,7 +53,7 @@ private:
 	int getSurfaceId(std::string &text);
 
 	Application *application;
-	bool loggerRunning;
+	std::atomic<bool> loggerRunning;
 	std::thread *workerThread;
 	bool verboseFlag;
 	bool showLogMessagesFlag;

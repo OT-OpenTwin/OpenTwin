@@ -19,6 +19,8 @@
 
 // Service header
 #include "Application.h"
+#include "MeshingRun.h"
+#include <memory>
 #include "ModelNotifier.h"
 #include "UiNotifier.h"
 #include "GmshMeshCreation.h"
@@ -66,6 +68,7 @@ void Application::deleteInstance(void) {
 Application::Application()
 	: ot::ApplicationBase(MY_SERVICE_NAME, MY_SERVICE_TYPE, new UiNotifier(), new ModelNotifier())
 {
+	connectAction(OT_ACTION_CMD_AbortOperation, this, &Application::handleAbortOperation);
 	connectAction("exportMeshFile", this, &Application::handleExportMesh);
 	connectAction("importMeshFile", this, &Application::handleImportMesh);
 	connectAction(OT_ACTION_CMD_MESH_UpdateSingleMesh, this, &Application::handleUpdateSingleMesh);
@@ -274,10 +277,25 @@ void Application::updateMesh(void) {
 
 void Application::mesherThread(std::list<ot::EntityInformation> mesherInfo, std::map<std::string, EntityMeshTet *> mesherMap) 
 {
-	for (auto mesher : mesherInfo)
+	MeshingRun run;
+	if (!run.acquired())
 	{
-		runSingleMesher(mesher, mesherMap[mesher.getEntityName()]);
+		getUiComponent()->displayMessage("Tetrahedral meshing is already running.\n");
 	}
+	else
+	{
+		for (auto& mesher : mesherInfo)
+		{
+			if (!MeshingRun::nextMesh()) break;
+			runSingleMesher(mesher, mesherMap.at(mesher.getEntityName()));
+		}
+	}
+	for (auto& entry : mesherMap) delete entry.second;
+}
+
+void Application::handleAbortOperation(ot::JsonDocument&)
+{
+	MeshingRun::requestAbort();
 }
 
 void Application::runSingleMesher(ot::EntityInformation &mesher, EntityMeshTet *meshEntity)
@@ -355,10 +373,13 @@ void Application::handleExportMesh(ot::JsonDocument& _doc) {
 	exportMeshFile(fileName);
 }
 
-void Application::handleUpdateSingleMesh(ot::JsonDocument& _doc) 
+std::string Application::handleUpdateSingleMesh(ot::JsonDocument& _doc)
 {
 	// Here we will update the mesh with the given name and return only once the mesh update is completed.
 	// Therefore, this function can be called from within solvers to update the mesh before the solver run starts.
+
+	MeshingRun run;
+	if (!run.acquired()) return ot::ReturnMessage::toJson(ot::ReturnMessage::Failed);
 
 	std::string meshName = ot::json::getString(_doc, OT_ACTION_PARAM_NAME);
 
@@ -367,7 +388,7 @@ void Application::handleUpdateSingleMesh(ot::JsonDocument& _doc)
 	{
 		if (this->getUiComponent() == nullptr) { assert(0); throw std::exception("UI is not connected"); }
 		this->getUiComponent()->displayMessage("\nERROR: Unable to update mesh: " + meshName + "\n");
-		return;
+		return ot::ReturnMessage::toJson(ot::ReturnMessage::Failed);
 	}
 
 	EntityMeshTet* meshEntity = dynamic_cast<EntityMeshTet*> (ot::EntityAPI::readEntityFromEntityIDandVersion(mesherInfo.getEntityID(), mesherInfo.getEntityVersion()));
@@ -377,11 +398,13 @@ void Application::handleUpdateSingleMesh(ot::JsonDocument& _doc)
 	{
 		if (this->getUiComponent() == nullptr) { assert(0); throw std::exception("UI is not connected"); }
 		this->getUiComponent()->displayMessage("\nERROR: Unable to update mesh: " + meshName + "\n");
-		return;
+		return ot::ReturnMessage::toJson(ot::ReturnMessage::Failed);
 	}
 
 	// Now we run the mesher in the main thread, so we will return only once the mesh generation if finished.
+	std::unique_ptr<EntityMeshTet> owner(meshEntity);
 	runSingleMesher(mesherInfo, meshEntity);
+	return ot::ReturnMessage::toJson(MeshingRun::cancelled() ? ot::ReturnMessage::Cancel : ot::ReturnMessage::Ok);
 }
 
 

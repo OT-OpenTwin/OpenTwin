@@ -28,6 +28,7 @@
 #include "OTWidgets/Plot/Polar/PolarPlotAxis.h"
 #include "OTWidgets/Plot/Polar/PolarPlotPanner.h"
 #include "OTWidgets/Plot/Polar/PolarPlotMagnifier.h"
+#include "../../TouchpadNavigationFilter.h"
 #include "OTWidgets/Style/GlobalColorStyle.h"
 #include "OTWidgets/Widgets/Label.h"
 
@@ -45,6 +46,17 @@ ot::PolarPlot::PolarPlot(PlotBase* _owner, QWidget* _parent)
 	m_grid = new PolarPlotGrid(this);
 	m_magnifier = new PolarPlotMagnifier(this);
 	m_panner = new PolarPlotPanner(this);
+
+	new TouchpadNavigationFilter(canvas(),
+		[this](const QPoint& _offset) {
+			// Match QwtPolarPanner's middle-button behavior at full extent.
+			if (zoomFactor() < 1.0) {
+				m_panner->movePlot(_offset.x(), _offset.y());
+			}
+		},
+		[this](const QPointF& _position, double _scale) {
+			m_magnifier->rescaleAt(_position, 1.0 / _scale);
+		});
 
 	this->setPlotAxis(new PolarPlotAxis(AbstractPlotAxis::xBottom, this), nullptr, new PolarPlotAxis(AbstractPlotAxis::yLeft, this), nullptr);
 	
@@ -209,10 +221,11 @@ void ot::PolarPlot::leaveEvent(QEvent* _event) {
 
 void ot::PolarPlot::slotColorStyleChanged() {
 	const auto& cs = GlobalColorStyle::instance().getCurrentStyle();
-	const auto& backVal = cs.getValue(ColorStyleValueEntry::PlotBackground, ColorStyleValue());
+	const ColorStyleValue fallback;
+	const auto& backVal = cs.getValue(ColorStyleValueEntry::PlotBackground, fallback);
 	this->setPlotBackground(backVal.toBrush());
 
-	const auto& axisVal = cs.getValue(ColorStyleValueEntry::PlotAxis, ColorStyleValue());
+	const auto& axisVal = cs.getValue(ColorStyleValueEntry::PlotAxis, fallback);
 	QPen axisPen(axisVal.toBrush(), 1., Qt::SolidLine);
 
 	m_grid->setAxisPen(QwtPolar::Axis::AxisAzimuth, axisPen);

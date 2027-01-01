@@ -26,5 +26,9 @@ ot_add_dependency(PalaceService
     WINLIB:Advapi32
 )
 
+ot_service_debug_launch(PalaceService
+    SERVICE_NAME PalaceService
+)
+
 ot_finalize_lib(PalaceService)
 ot_add_test(PalaceService)

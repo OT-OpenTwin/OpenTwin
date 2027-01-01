@@ -23,35 +23,193 @@
 #include "VtkDriverUnstructuredScalarVolume.h"
 #include "VtkDriverUnstructuredVectorVolume.h"
 
+#include "OTModelEntities/EntityInformation.h"
 #include "OTModelEntities/EntityMeshCartesianData.h"
+#include "OTModelEntities/EntityMeshTetFace.h"
+#include "OTModelEntities/EntityMeshTetFaceData.h"
+#include "OTModelEntities/EntityMeshTetItem.h"
+#include "OTModelEntities/EntityMeshTetNodes.h"
 #include "OTModelEntities/EntityBinaryData.h"
 #include "OTModelEntities/EntityResultUnstructuredMesh.h"
 #include "OTModelEntities/EntityResultUnstructuredMeshData.h"
 #include "OTModelEntities/EntityVisVtkScalarVolume.h"
+#include "OTModelEntities/EntityVisVtkVectorVolumeComplex.h"
+#include "OTModelEntities/Properties/PropertiesVisCartesianVector.h"
+#include "OTModelEntities/Properties/Items/EntityPropertiesSelection.h"
 #include "OTModelEntities/EntityVisUnstructuredScalarVolume.h"
+#include "OTModelEntities/Properties/Items/EntityPropertiesDouble.h"
 #include "OTModelEntities/Properties/Items/EntityPropertiesEntityList.h"
 #include "OTModelEntities/EntityVisUnstructuredVectorVolume.h"
 
 #include <gtest/gtest.h>
+#include <bsoncxx/builder/basic/array.hpp>
 #include <osg/Geode>
 #include <osg/Geometry>
 #include <osg/LightModel>
 #include <osg/Material>
 #include <osg/Switch>
+#include <osg/Texture2D>
+#include <osgDB/Registry>
+#include <sstream>
 #include <vtkCellArray.h>
 #include <vtkCellData.h>
+#include <vtkCleanPolyData.h>
+#include <vtkUnsignedCharArray.h>
 #include <vtkDoubleArray.h>
+#include <vtkFloatArray.h>
 #include <vtkCubeSource.h>
 #include <vtkNew.h>
 #include <vtkPointData.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkRectilinearGrid.h>
+#include <vtkSelectEnclosedPoints.h>
 #include <vtkTransform.h>
 #include <vtkTransformFilter.h>
 #include <vtkTrivialProducer.h>
 #include <vtkTriangle.h>
 #include <vtkTriangleFilter.h>
+
+class SurfaceContourSmoothingTest : public testing::Test
+{
+protected:
+	void SetUp() override
+	{
+		view.setResultType(EntityResultBase::CARTESIAN_NODE);
+		view.createProperties();
+		PropertiesVisCartesianVector names;
+		auto* mode = dynamic_cast<EntityPropertiesSelection*>(view.getProperties().getProperty(names.GetNameVisType()));
+		ASSERT_NE(mode, nullptr);
+		mode->setValue(names.GetValueContour3D());
+		view.updatePropertyVisibilities();
+		smoothing = dynamic_cast<EntityPropertiesSelection*>(view.getProperties().getProperty("Smoothing", "Contour"));
+		ASSERT_NE(smoothing, nullptr);
+
+		vtkNew<vtkDoubleArray> axis;
+		for (double x : {0., 0.5, 1.5}) axis->InsertNextValue(x);
+		grid->SetDimensions(3, 3, 3);
+		grid->SetXCoordinates(axis);
+		grid->SetYCoordinates(axis);
+		grid->SetZCoordinates(axis);
+		surface->SetPoints(points);
+		surface->SetPolys(faces);
+		normals->SetNumberOfComponents(3);
+		surface->GetPointData()->SetNormals(normals);
+		surface->GetPointData()->SetScalars(values);
+	}
+
+	void addPoint(double x, double y, double value)
+	{
+		points->InsertNextPoint(x, y, 0.);
+		values->InsertNextValue(value);
+		normals->InsertNextTuple3(0., 0., 1.);
+	}
+
+	vtkSmartPointer<vtkPolyData> display(const std::string& level)
+	{
+		smoothing->setValue(level);
+		return smoothSurfaceContour(*surface, *grid, 2., view);
+	}
+
+	EntityVisVtkVectorVolumeComplex view;
+	EntityPropertiesSelection* smoothing = nullptr;
+	vtkNew<vtkRectilinearGrid> grid;
+	vtkNew<vtkPolyData> surface;
+	vtkNew<vtkPoints> points;
+	vtkNew<vtkDoubleArray> values;
+	vtkNew<vtkFloatArray> normals;
+	vtkNew<vtkCellArray> faces;
+};
+
+TEST_F(SurfaceContourSmoothingTest, FiltersWithinEachPatchAndPreservesSourceAndPeaks)
+{
+	// Two separate triangles sharing the same positions, as at a contact.
+	for (double value : {0., 0.06})
+	{
+		const auto first = points->GetNumberOfPoints();
+		addPoint(0., 0., value);
+		addPoint(0.5, 0., 0.06);
+		addPoint(0., 0.5, 0.06);
+		const vtkIdType ids[] = {first, first + 1, first + 2};
+		faces->InsertNextCell(3, ids);
+	}
+	addPoint(1., 1., 1.);
+	addPoint(2., 1., 0.);
+	addPoint(1., 2., 0.);
+	const vtkIdType peak[] = {6, 7, 8};
+	faces->InsertNextCell(3, peak);
+
+	double previous = 0.;
+	for (auto level : {"Low", "Medium", "High"})
+	{
+		auto result = display(level);
+		ASSERT_EQ(result->GetNumberOfPoints(), 9);
+		auto* filtered = result->GetPointData()->GetScalars();
+		EXPECT_GT(filtered->GetTuple1(0), previous);
+		previous = filtered->GetTuple1(0);
+		EXPECT_LT(previous, 0.06);
+		EXPECT_DOUBLE_EQ(filtered->GetTuple1(3), 0.06);
+		EXPECT_NEAR(filtered->GetTuple1(6), 1., 1.e-6);
+	}
+	EXPECT_EQ(display("Off").GetPointer(), surface.GetPointer());
+	EXPECT_EQ(values->GetTuple1(0), 0.);
+}
+
+TEST_F(SurfaceContourSmoothingTest, UsesLocalSpacingInModelUnits)
+{
+	// The second cell is twice as wide. Both triangles cover half a cell.
+	for (double x : {0., 1.})
+	{
+		const auto first = points->GetNumberOfPoints();
+		addPoint(x, 0., 0.);
+		addPoint(x == 0. ? 0.5 : 2., 0., 0.04);
+		addPoint(x, 0.5, 1.);
+		const vtkIdType ids[] = {first, first + 1, first + 2};
+		faces->InsertNextCell(3, ids);
+	}
+	auto result = display("Low");
+	auto* filtered = result->GetPointData()->GetScalars();
+	EXPECT_GT(filtered->GetTuple1(0), 0.);
+	EXPECT_DOUBLE_EQ(filtered->GetTuple1(0), filtered->GetTuple1(3));
+}
+
+TEST_F(SurfaceContourSmoothingTest, ReducesFlatRegionsWithoutHolesOrInvertedFaces)
+{
+	constexpr int width = 13;
+	for (int y = 0; y < width; ++y)
+	{
+		for (int x = 0; x < width; ++x)
+		{
+			addPoint(x * 0.25, y * 0.25, x == 6 && y == 6 ? 1. : 0.);
+			if (x == 0 || y == 0) continue;
+			const vtkIdType i = y * width + x;
+			const vtkIdType ids[] = {i - width - 1, i - width, i, i - width - 1, i, i - 1};
+			faces->InsertNextCell(3, ids);
+			faces->InsertNextCell(3, ids + 3);
+		}
+	}
+	auto result = display("Low");
+	EXPECT_LT(result->GetNumberOfPolys(), faces->GetNumberOfCells() / 2);
+	EXPECT_NEAR(result->GetScalarRange()[1], 1., 1.e-6);
+	EXPECT_EQ(result->GetPointData()->GetNormals()->GetNumberOfTuples(), result->GetNumberOfPoints());
+	auto* polys = result->GetPolys();
+	vtkIdType count;
+	const vtkIdType* ids;
+	double area = 0.;
+	for (polys->InitTraversal(); polys->GetNextCell(count, ids);)
+	{
+		ASSERT_EQ(count, 3);
+		double a[3], b[3], c[3];
+		result->GetPoint(ids[0], a);
+		result->GetPoint(ids[1], b);
+		result->GetPoint(ids[2], c);
+		const double twiceArea = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+		EXPECT_GT(twiceArea, 0.);
+		area += 0.5 * twiceArea;
+	}
+	EXPECT_DOUBLE_EQ(area, 9.);
+	EXPECT_EQ(display("Off")->GetNumberOfPolys(), 288);
+}
 
 class SurfaceContourSamplingTest : public testing::TestWithParam<double>
 {
@@ -408,15 +566,91 @@ class SurfaceContourRenderer : public VtkDriverWithScaling
 public:
 	std::string buildSceneNode(DataSourceManagerItem*, std::string&) override { return {}; }
 
-	void draw(vtkAlgorithmOutput* input, osg::Switch& parent, double range[2])
+	void draw(vtkAlgorithmOutput* input, osg::Switch& parent, double range[2], bool isolines = true)
 	{
 		scalarRange = range;
 		const double isolineColor[3] = {};
-		AddSurfaceContourNode(input, &parent, true, isolineColor);
+		AddSurfaceContourNode(input, &parent, isolines, isolineColor);
 	}
 };
 
 } // namespace
+
+TEST(SurfaceContourTextureTest, PreservesIndexedMeshAndDiscreteBandsInScene)
+{
+	vtkNew<vtkPoints> points;
+	points->InsertNextPoint(0., 0., 0.);
+	points->InsertNextPoint(1., 0., 0.);
+	points->InsertNextPoint(1., 1., 0.);
+	points->InsertNextPoint(0., 1., 0.);
+	vtkNew<vtkCellArray> triangles;
+	const vtkIdType ids[] = {0, 1, 2, 0, 2, 3};
+	triangles->InsertNextCell(3, ids);
+	triangles->InsertNextCell(3, ids + 3);
+	vtkNew<vtkDoubleArray> scalars;
+	vtkNew<vtkFloatArray> normals;
+	normals->SetNumberOfComponents(3);
+	for (vtkIdType i = 0; i < 4; ++i)
+	{
+		scalars->InsertNextValue(points->GetPoint(i)[0]);
+		normals->InsertNextTuple3(0., 0., 1.);
+	}
+	vtkNew<vtkPolyData> surface;
+	surface->SetPoints(points);
+	surface->SetPolys(triangles);
+	surface->GetPointData()->SetScalars(scalars);
+	surface->GetPointData()->SetNormals(normals);
+	vtkNew<vtkTrivialProducer> field;
+	field->SetOutput(surface);
+
+	EntityVisVtkScalarVolume result;
+	result.createProperties();
+	SurfaceContourRenderer renderer;
+	renderer.setProperties(&result);
+	osg::ref_ptr<osg::Switch> parent = new osg::Switch;
+	double range[] = {0., 1.};
+	renderer.draw(field->GetOutputPort(), *parent, range, false);
+
+	auto* writer = osgDB::Registry::instance()->getReaderWriterForExtension("osgb");
+	ASSERT_NE(writer, nullptr);
+	std::stringstream buffer;
+	osg::ref_ptr<osgDB::Options> options = new osgDB::Options("Compressor=zlib");
+	ASSERT_TRUE(writer->writeNode(*parent, buffer, options).success());
+	auto scene = writer->readNode(buffer);
+	ASSERT_TRUE(scene.validNode());
+	auto* root = scene.getNode()->asGroup();
+	ASSERT_NE(root, nullptr);
+	ASSERT_EQ(root->getNumChildren(), 1);
+	auto* geode = root->getChild(0)->asGeode();
+	ASSERT_NE(geode, nullptr);
+	ASSERT_EQ(geode->getNumDrawables(), 1);
+	auto* geometry = geode->getDrawable(0)->asGeometry();
+	ASSERT_NE(geometry, nullptr);
+	ASSERT_EQ(geometry->getNumPrimitiveSets(), 1);
+	auto* mesh = geometry->getPrimitiveSet(0);
+	ASSERT_EQ(mesh->getNumIndices(), 6);
+	for (unsigned int i = 0; i < 6; ++i)
+	{
+		EXPECT_EQ(mesh->index(i), ids[i]);
+	}
+	ASSERT_EQ(geometry->getVertexArray()->getNumElements(), 4);
+	auto* coordinates = dynamic_cast<osg::Vec2Array*>(geometry->getTexCoordArray(0));
+	ASSERT_NE(coordinates, nullptr);
+	ASSERT_EQ(coordinates->size(), 4);
+	auto* texture = dynamic_cast<osg::Texture2D*>(geometry->getOrCreateStateSet()->getTextureAttribute(0, osg::StateAttribute::TEXTURE));
+	ASSERT_NE(texture, nullptr);
+	EXPECT_EQ(texture->getFilter(osg::Texture::MAG_FILTER), osg::Texture::NEAREST);
+	EXPECT_EQ(texture->getFilter(osg::Texture::MIN_FILTER), osg::Texture::NEAREST);
+	auto* image = texture->getImage();
+	ASSERT_NE(image, nullptr);
+	ASSERT_NE(image->data(), nullptr);
+	const int last = static_cast<int>((*coordinates)[1].x() * image->s());
+	ASSERT_GT(last, 0);
+	ASSERT_LT(last, image->s());
+	EXPECT_EQ((*coordinates)[0].x(), 0.f);
+	EXPECT_GT(image->data(0)[2], image->data(0)[0]);
+	EXPECT_GT(image->data(last)[0], image->data(last)[2]);
+}
 
 class SurfaceContourRenderingTest : public testing::TestWithParam<bool>
 {
@@ -677,6 +911,399 @@ TEST(TetrahedralContourTest, RendersGetDPTemperatureResult)
 	std::string ramp;
 	EXPECT_FALSE(driver.buildSceneNode(&source, ramp).empty());
 	EXPECT_FALSE(ramp.empty());
+}
+
+TEST(TetrahedralContourTest, ClosesContactsWithoutAveragingZeroIntoExteriorField)
+{
+	// Three faces share a vertex inside a PEC contact, absent from the result grid.
+	vtkNew<vtkPoints> points;
+	points->InsertNextPoint(0., 0., 0.);
+	points->InsertNextPoint(1., 0., 0.);
+	points->InsertNextPoint(0., 1., 0.);
+	points->InsertNextPoint(0., 0., -1.);
+	vtkNew<vtkUnstructuredGrid> grid;
+	grid->SetPoints(points);
+	grid->Allocate(1);
+	const vtkIdType tet[] = {0, 1, 2, 3};
+	grid->InsertNextCell(VTK_TETRA, 4, tet);
+	vtkNew<vtkDoubleArray> potential;
+	for (double v : {0., 0., 0., 10.}) potential->InsertNextValue(v);
+	grid->GetPointData()->SetScalars(potential);
+
+	vtkNew<vtkPolyData> body;
+	vtkNew<vtkPoints> corners;
+	vtkNew<vtkCellArray> triangles;
+	body->SetPoints(corners);
+	body->SetPolys(triangles);
+	EntityMeshTetNodes nodes;
+	nodes.setNumberOfNodes(4);
+	nodes.setNodeCoordX(1, 1.);
+	nodes.setNodeCoordY(2, 1.);
+	nodes.setNodeCoordZ(3, 1.);
+	const int faces[][3] = {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {2, 0, 3}};
+	for (const auto& face : faces)
+	{
+		EntityMeshTetTriangle triangle;
+		triangle.setNumberOfNodes(3);
+		for (int i = 0; i < 3; ++i) triangle.setNode(i, face[i]);
+		appendGetDPFace(*body, triangle, nodes, false);
+	}
+	EXPECT_EQ(sampleGetDPSurface(*grid, *body)->GetNumberOfPolys(), 1);
+	vtkNew<vtkDoubleArray> value;
+	value->SetName("Electrostatic Potential");
+	value->InsertNextValue(0.);
+	body->GetFieldData()->AddArray(value);
+	auto surface = sampleGetDPSurface(*grid, *body);
+	ASSERT_EQ(surface->GetNumberOfPolys(), 4);
+	EXPECT_EQ(surface->GetNumberOfPoints(), 4);
+	EXPECT_TRUE(vtkSelectEnclosedPoints::IsSurfaceClosed(surface));
+	EXPECT_EQ(surface->GetScalarRange()[0], 0.);
+	EXPECT_EQ(surface->GetScalarRange()[1], 0.);
+
+	grid->GetPointData()->SetScalars(nullptr);
+	vtkNew<vtkDoubleArray> field;
+	field->SetNumberOfComponents(3);
+	field->InsertNextTuple3(0., 0., 10.);
+	grid->GetCellData()->SetVectors(field);
+	surface = sampleGetDPSurface(*grid, *body);
+	EXPECT_EQ(surface->GetNumberOfPolys(), 1);
+	ASSERT_NE(surface->GetPointData()->GetVectors(), nullptr);
+	EXPECT_EQ(surface->GetPointData()->GetVectors()->GetComponent(0, 2), 10.);
+
+	vtkNew<vtkUnsignedCharArray> contacts;
+	contacts->SetName("ConductorContact");
+	for (int i = 0; i < 4; ++i) contacts->InsertNextValue(i != 0);
+	body->GetCellData()->AddArray(contacts);
+	surface = sampleGetDPSurface(*grid, *body);
+	ASSERT_EQ(surface->GetNumberOfPolys(), 4);
+	for (int i = 0; i < 4; ++i)
+	{
+		auto* cell = surface->GetCell(i);
+		for (int j = 0; j < 3; ++j)
+		{
+			const auto id = cell->GetPointId(j);
+			EXPECT_EQ(surface->GetPointData()->GetVectors()->GetComponent(id, 2), i == 0 ? 10. : 0.);
+		}
+	}
+	vtkNew<vtkCleanPolyData> clean;
+	clean->SetInputData(surface);
+	clean->Update();
+	EXPECT_TRUE(vtkSelectEnclosedPoints::IsSurfaceClosed(clean->GetOutput()));
+}
+
+TEST(TetrahedralContourTest, SamplesPECFromAdjacentCellsAndSkipsContacts)
+{
+	vtkNew<vtkPoints> points;
+	points->InsertNextPoint(0., 0., 0.);
+	points->InsertNextPoint(1., 0., 0.);
+	points->InsertNextPoint(0., 1., 0.);
+	points->InsertNextPoint(0., 0., 1.);
+	points->InsertNextPoint(0., 0., -1.);
+	vtkNew<vtkUnstructuredGrid> grid;
+	grid->SetPoints(points);
+	grid->Allocate(2);
+	const vtkIdType upper[] = {0, 1, 2, 3};
+	const vtkIdType lower[] = {0, 2, 1, 4};
+	grid->InsertNextCell(VTK_TETRA, 4, upper);
+	grid->InsertNextCell(VTK_TETRA, 4, lower);
+
+	vtkNew<vtkDoubleArray> potential;
+	for (double v : {110000., 110000., 0., 110000., 0.}) potential->InsertNextValue(v);
+	grid->GetPointData()->SetScalars(potential);
+	vtkNew<vtkFloatArray> field;
+	field->SetNumberOfComponents(3);
+	field->InsertNextTuple3(1., 2., 3.);
+	field->InsertNextTuple3(4., 5., 6.);
+	grid->GetCellData()->SetVectors(field);
+
+	vtkNew<vtkPolyData> body;
+	body->SetPoints(points);
+	vtkNew<vtkCellArray> triangles;
+	body->SetPolys(triangles);
+	const vtkIdType contact[] = {1, 3, 4};
+	triangles->InsertNextCell(3, contact);
+	EXPECT_EQ(sampleGetDPSurface(*grid, *body)->GetNumberOfPolys(), 0);
+
+	const vtkIdType boundary[] = {0, 1, 3};
+	triangles->InsertNextCell(3, boundary);
+	auto surface = sampleGetDPSurface(*grid, *body);
+	ASSERT_EQ(surface->GetNumberOfPolys(), 1);
+	ASSERT_EQ(surface->GetNumberOfPoints(), 3);
+	for (int i = 0; i < 3; ++i)
+	{
+		EXPECT_EQ(surface->GetPointData()->GetScalars()->GetTuple1(i), 110000.);
+		for (int axis = 0; axis < 3; ++axis)
+			EXPECT_EQ(surface->GetPointData()->GetVectors()->GetComponent(i, axis), axis + 1.);
+	}
+
+	// The same interface belongs to both bodies, with opposite outward normals.
+	for (bool reverse : {false, true})
+	{
+		triangles->Reset();
+		const vtkIdType interfaceIds[] = {0, reverse ? 2 : 1, reverse ? 1 : 2};
+		triangles->InsertNextCell(3, interfaceIds);
+		surface = sampleGetDPSurface(*grid, *body);
+		ASSERT_EQ(surface->GetNumberOfPolys(), 1);
+		EXPECT_EQ(surface->GetPointData()->GetVectors()->GetComponent(0, 0), reverse ? 1. : 4.);
+	}
+}
+
+TEST(TetrahedralContourTest, SubdividesCurvedFacesAtGetDPOutputDepth)
+{
+	EntityMeshTetNodes nodes;
+	nodes.setNumberOfNodes(10);
+	nodes.setNodeCoordX(1, 1.);
+	nodes.setNodeCoordY(2, 1.);
+	for (int count : {3, 6, 10})
+	{
+		EntityMeshTetTriangle triangle;
+		triangle.setNumberOfNodes(count);
+		for (int i = 0; i < count; ++i) triangle.setNode(i, i);
+		nodes.setNodeCoordZ(3, 1.);
+		nodes.setNodeCoordZ(4, 1.);
+		vtkNew<vtkPolyData> body;
+		vtkNew<vtkPoints> points;
+		vtkNew<vtkCellArray> polys;
+		body->SetPoints(points);
+		body->SetPolys(polys);
+		appendGetDPFace(*body, triangle, nodes, false);
+		EXPECT_EQ(body->GetNumberOfPolys(), count == 3 ? 1 : count == 6 ? 4 : 16);
+		// Halfway along edge 01, the quadratic midpoint or both cubic edge nodes contribute.
+		const auto midpoint = count == 3 ? 0 : count == 6 ? 3 : 9;
+		EXPECT_EQ(points->GetPoint(midpoint)[2], count == 3 ? 0. : count == 6 ? 1. : 1.125);
+	}
+}
+
+TEST(TetrahedralContourTest, GeometryOmitsOnlyTheBackgroundBranchOfTheSelectedMesh)
+{
+	const std::string mesh = "Meshes/Tet 1/Mesh";
+	std::list<ot::EntityInformation> children;
+	auto add = [&](ot::UID id, const std::string& name)
+	{
+		auto& item = children.emplace_back();
+		item.setEntityType("EntityMeshTetItem");
+		item.setEntityName(name);
+		item.setEntityID(id);
+		item.setEntityVersion(id + 10);
+	};
+	add(1, mesh + "/Parts/Insulator");
+	add(2, mesh + "/BackgroundPlate");
+	add(3, "Meshes/Tet 2/Mesh/Part");
+	TetMeshSnapshot withoutBackground;
+	EXPECT_FALSE(collectGetDPGeometryItems(mesh, children, withoutBackground));
+
+	add(4, mesh + "/Background");
+	add(5, mesh + "/Background/Sphere");
+	TetMeshSnapshot geometry;
+	ASSERT_TRUE(collectGetDPGeometryItems(mesh, children, geometry));
+	ASSERT_EQ(geometry.itemsByBody.size(), 2);
+	EXPECT_EQ(geometry.itemsByBody.at(1), ot::UIDVersionPair(1, 11));
+	EXPECT_EQ(geometry.itemsByBody.at(2), ot::UIDVersionPair(2, 12));
+}
+
+TEST(TetrahedralContourTest, ReloadsOriginalPotentialAndFieldBoundaryAfterRemeshing)
+{
+	// Start with an older volume document containing only the result connectivity.
+	class LegacyMesh : public EntityResultUnstructuredMesh
+	{
+	public:
+		using EntityBase::serialiseAsMongoDocument;
+		void addStorageData(bsoncxx::builder::basic::document& storage) override
+		{
+			using bsoncxx::builder::basic::kvp;
+			storage.append(kvp("numberPoints", 4LL), kvp("numberCells", 1LL), kvp("sizeCellData", 6LL));
+			for (const std::string prefix : {"xCoordData", "yCoordData", "zCoordData", "cellData"})
+				storage.append(kvp(prefix + "ID", 80LL), kvp(prefix + "Version", 81LL));
+		}
+	};
+	class StoredMesh : public EntityResultUnstructuredMesh
+	{
+	public:
+		using EntityBase::serialiseAsMongoDocument;
+	};
+	std::map<ot::UID, EntityBase*> entities;
+	StoredMesh original;
+	const auto legacy = LegacyMesh().serialiseAsMongoDocument();
+	original.restoreFromDataBase(nullptr, nullptr, nullptr, legacy.view(), entities);
+	EXPECT_EQ(original.getTetMeshSnapshot().mesh, ot::invalidUIDVersion);
+
+	TetMeshSnapshot mesh;
+	mesh.mesh = {10, 20};
+	mesh.nodes = {11, 21};
+	mesh.faces = {12, 22};
+	mesh.itemsByBody = {{42, {13, 23}}, {43, {15, 25}}};
+	mesh.pecContactFaces = std::set<int>{7, 9};
+	original.setTetMeshSnapshot(mesh);
+	const auto saved = original.serialiseAsMongoDocument();
+
+	// The same body now has a replacement mesh item and new coordinates.
+	mesh.mesh.second = 30;
+	mesh.nodes.second = 31;
+	mesh.faces.second = 32;
+	mesh.itemsByBody[42] = {99, 33};
+	mesh.pecContactFaces = std::set<int>{};
+	EntityResultUnstructuredMesh restored;
+	restored.restoreFromDataBase(nullptr, nullptr, nullptr, saved.view(), entities);
+	const auto& snapshot = restored.getTetMeshSnapshot();
+	EXPECT_EQ(snapshot.mesh, ot::UIDVersionPair(10, 20));
+	EXPECT_EQ(snapshot.itemsByBody.at(43), ot::UIDVersionPair(15, 25));
+	ASSERT_TRUE(snapshot.pecContactFaces.has_value());
+	EXPECT_EQ(*snapshot.pecContactFaces, (std::set<int>{7, 9}));
+
+	class FaceIndex : public EntityMeshTetFaceData
+	{
+	public:
+		using EntityBase::serialiseAsMongoDocument;
+		void addStorageData(bsoncxx::builder::basic::document& storage) override
+		{
+			using namespace bsoncxx::builder::basic;
+			storage.append(kvp("MeshFacesIndex", make_array(7)), kvp("MeshFacesID", make_array(14LL)),
+				kvp("MeshFacesVersion", make_array(24LL)));
+		}
+	};
+	const ot::UIDVersionPairList expected = {{13, 23}, {11, 21}, {12, 22}, {14, 24}};
+	ot::UIDVersionPairList reads, prefetched;
+	auto read = [&](ot::UIDVersionPair ref) -> std::unique_ptr<EntityBase> {
+		reads.push_back(ref);
+		if (ref == ot::UIDVersionPair(13, 23) || ref == ot::UIDVersionPair(15, 25))
+		{
+			auto item = std::make_unique<EntityMeshTetItem>();
+			EntityPropertiesDouble::createProperty("Solver", "Electrostatic Potential", 110000., "GetDP", item->getProperties());
+			item->setNumberFaces(1);
+			item->setFace(0, ref.first == 13 ? 7 : -7);
+			return item;
+		}
+		if (ref == ot::UIDVersionPair(11, 21))
+		{
+			auto nodes = std::make_unique<EntityMeshTetNodes>();
+			nodes->setNumberOfNodes(3);
+			nodes->setNodeCoordX(1, 1.);
+			nodes->setNodeCoordY(2, 1.);
+			return nodes;
+		}
+		if (ref == ot::UIDVersionPair(12, 22))
+		{
+			auto index = std::make_unique<EntityMeshTetFaceData>();
+			const auto doc = FaceIndex().serialiseAsMongoDocument();
+			std::map<ot::UID, EntityBase*> map;
+			index->restoreFromDataBase(nullptr, nullptr, nullptr, doc.view(), map);
+			return index;
+		}
+		if (ref == ot::UIDVersionPair(14, 24))
+		{
+			auto face = std::make_unique<EntityMeshTetFace>();
+			face->setNumberTriangles(1);
+			auto& triangle = face->getTriangle(0);
+			triangle.setNumberOfNodes(3);
+			for (int i = 0; i < 3; ++i) triangle.setNode(i, i);
+			return face;
+		}
+		return nullptr;
+	};
+	auto prefetch = [&](const ot::UIDVersionPairList& refs) {
+		prefetched.insert(prefetched.end(), refs.begin(), refs.end());
+	};
+	EXPECT_EQ(loadGetDPBody(snapshot, 44, read, prefetch), nullptr);
+	auto body = loadGetDPBody(snapshot, 42, read, prefetch);
+	ASSERT_NE(body, nullptr);
+	ASSERT_NE(body->GetFieldData()->GetArray("Electrostatic Potential"), nullptr);
+	EXPECT_EQ(body->GetFieldData()->GetArray("Electrostatic Potential")->GetTuple1(0), 110000.);
+	EXPECT_EQ(reads, expected);
+	EXPECT_EQ(prefetched, expected);
+	auto* contacts = body->GetCellData()->GetArray("ConductorContact");
+	ASSERT_NE(contacts, nullptr);
+	EXPECT_EQ(contacts->GetTuple1(0), 1.);
+	reads.clear();
+	prefetched.clear();
+	auto shared = loadGetDPBody(snapshot, 43, read, prefetch, {snapshot.itemsByBody.at(42)});
+	ASSERT_NE(shared, nullptr);
+	ASSERT_NE(shared->GetCellData()->GetArray("ConductorContact"), nullptr);
+	EXPECT_EQ(shared->GetCellData()->GetArray("ConductorContact")->GetTuple1(0), 1.);
+	const ot::UIDVersionPairList otherExpected = {{15, 25}, {11, 21}, {12, 22}, {14, 24}};
+	EXPECT_EQ(reads, otherExpected);
+	EXPECT_EQ(prefetched, otherExpected);
+	EXPECT_EQ(loadGetDPBody(mesh, 42, read, prefetch), nullptr);
+
+	// An explicitly empty array must not trigger the legacy scan.
+	auto empty = snapshot;
+	empty.pecContactFaces.emplace();
+	original.setTetMeshSnapshot(empty);
+	const auto noContacts = original.serialiseAsMongoDocument();
+	EntityResultUnstructuredMesh noContactsRestored;
+	noContactsRestored.restoreFromDataBase(nullptr, nullptr, nullptr, noContacts.view(), entities);
+	reads.clear();
+	prefetched.clear();
+	auto isolated = loadGetDPBody(noContactsRestored.getTetMeshSnapshot(), 42, read, prefetch, {snapshot.itemsByBody.at(43)});
+	ASSERT_NE(isolated, nullptr);
+	EXPECT_EQ(isolated->GetCellData()->GetArray("ConductorContact"), nullptr);
+	EXPECT_EQ(reads, expected);
+	EXPECT_EQ(prefetched, expected);
+
+	vtkNew<vtkPoints> points;
+	points->InsertNextPoint(0., 0., 0.);
+	points->InsertNextPoint(1., 0., 0.);
+	points->InsertNextPoint(0., 1., 0.);
+	points->InsertNextPoint(0., 0., 1.);
+	vtkNew<vtkUnstructuredGrid> grid;
+	grid->SetPoints(points);
+	grid->Allocate(1);
+	const vtkIdType tet[] = {0, 1, 2, 3};
+	grid->InsertNextCell(VTK_TETRA, 4, tet);
+	vtkNew<vtkDoubleArray> potential;
+	for (double v : {110000., 110000., 110000., 0.}) potential->InsertNextValue(v);
+	grid->GetPointData()->SetScalars(potential);
+	vtkNew<vtkDoubleArray> field;
+	field->SetNumberOfComponents(3);
+	field->InsertNextTuple3(3., 4., 5.);
+	grid->GetCellData()->SetVectors(field);
+	// Geometry uses both original items. Face 9 is internal and must not
+	// be fetched. Only exterior face 7 is in the stored face index.
+	auto readAssembly = [&](ot::UIDVersionPair ref) -> std::unique_ptr<EntityBase> {
+		auto entity = read(ref);
+		if (auto* item = dynamic_cast<EntityMeshTetItem*>(entity.get()))
+		{
+			item->setNumberFaces(ref.first == 13 ? 2 : 1);
+			item->setFace(0, ref.first == 13 ? 9 : -9);
+			if (ref.first == 13) item->setFace(1, 7);
+		}
+		return entity;
+	};
+	auto assembly = loadGetDPBody(snapshot, ot::invalidUID, readAssembly, prefetch);
+	ASSERT_NE(assembly, nullptr);
+	EXPECT_EQ(assembly->GetNumberOfPolys(), 1);
+	EXPECT_EQ(assembly->GetFieldData()->GetArray("Electrostatic Potential"), nullptr);
+	auto combined = sampleGetDPSurface(*grid, *assembly);
+	ASSERT_EQ(combined->GetNumberOfPolys(), 1);
+	ASSERT_NE(combined->GetPointData()->GetScalars(), nullptr);
+	ASSERT_NE(combined->GetPointData()->GetVectors(), nullptr);
+	EXPECT_EQ(combined->GetPointData()->GetScalars()->GetTuple1(0), 110000.);
+	EXPECT_EQ(combined->GetPointData()->GetVectors()->GetComponent(0, 2), 5.);
+
+	auto surface = sampleGetDPSurface(*grid, *body);
+	ASSERT_EQ(surface->GetNumberOfPolys(), 1);
+	for (int i = 0; i < 3; ++i)
+	{
+		EXPECT_EQ(surface->GetPointData()->GetScalars()->GetTuple1(i), 110000.);
+		for (int axis = 0; axis < 3; ++axis)
+			EXPECT_EQ(surface->GetPointData()->GetVectors()->GetComponent(i, axis), 3. + axis);
+	}
+}
+
+TEST(TetrahedralContourTest, ResolvesPotentialSurfaceWithinSelectedSolver)
+{
+	EntityVisUnstructuredScalarVolume result;
+	result.setResultType(EntityResultBase::UNSTRUCTURED_SCALAR);
+	result.setName("Solvers/GetDP 2/Results/Potential/Volume");
+	result.createProperties();
+	PropertiesVisUnstructuredScalar properties;
+	auto* body = dynamic_cast<EntityPropertiesEntityList*>(result.getProperties().getProperty(properties.GetNameContourBody(), "Contour"));
+	ASSERT_NE(body, nullptr);
+	EXPECT_TRUE(getPotentialSurfaceName(result).empty());
+	body->setValueID(42);
+	body->setValueName("Geometry/bushing/PEC/solid1");
+	EXPECT_EQ(getPotentialSurfaceName(result), "Solvers/GetDP 2/Results/Potential/Surface/bushing/PEC/solid1");
+	result.setName("Solvers/GetDP 2/Results/Temperature");
+	EXPECT_TRUE(getPotentialSurfaceName(result).empty());
 }
 
 TEST(TetrahedralContourTest, RestoresBodySelectionForAnExistingScalarContour)

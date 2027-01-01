@@ -480,6 +480,22 @@ ot::UID getSurfaceContourBody(EntityVis2D3D& visEntity)
 	return body == nullptr || body->getValueName() == body->getEntityContainerName() ? ot::invalidUID : body->getValueID();
 }
 
+std::string getPotentialSurfaceName(EntityVis2D3D& visEntity)
+{
+	const std::string suffix = "/Results/Potential/Volume";
+	const auto& name = visEntity.getName();
+	if (!name.ends_with(suffix)) return {};
+
+	PropertiesVisCartesianVector properties;
+	auto* body = dynamic_cast<EntityPropertiesEntityList*>(visEntity.getProperties().getProperty(properties.GetNameContourBody(), "Contour"));
+	if (body == nullptr || body->getValueID() == ot::invalidUID) return {};
+	const std::string prefix = body->getEntityContainerName() + "/";
+	const auto& selected = body->getValueName();
+	if (!selected.starts_with(prefix) || selected.size() == prefix.size()) return {};
+
+	return name.substr(0, name.size() - suffix.size()) + "/Results/Potential/Surface/" + selected.substr(prefix.size());
+}
+
 vtkSmartPointer<vtkPolyData> loadContourBodyFacets(ot::ApplicationBase& application, const ot::EntityInformation& body)
 {
 	auto surface = vtkSmartPointer<vtkPolyData>::New();
@@ -591,13 +607,17 @@ vtkSmartPointer<vtkPolyData> SurfaceContourCache::getSamples(ot::ApplicationBase
 	}
 	auto facetVersions = getVersions(facetInfo);
 	const auto meshInfo = getSolverMeshInfo(visEntity);
+	// Separate bodies even for legacy vector dumps, so display smoothing
+	// cannot cross contacts with coincident vertices.
+	const bool vectorContour = sampling == SurfaceContourSampling::InsideBodyPointVectors;
 	// At an openEMS solid boundary the external stencil can contain PEC
 	// zeros. Use the same one-sided stencil for all complex field arrays.
-	if (sampling == SurfaceContourSampling::InsideBodyPointVectors && meshInfo.getEntityID() == ot::invalidUID)
+	if (vectorContour && meshInfo.getEntityID() == ot::invalidUID)
 	{
 		sampling = SurfaceContourSampling::Interpolated;
 	}
-	const bool perBody = sampling != SurfaceContourSampling::Interpolated;
+	const bool perBody = sampling != SurfaceContourSampling::Interpolated ||
+		(vectorContour && getSurfaceContourSmoothingRadius(visEntity) > 0.);
 	if (m_facetVersions != facetVersions)
 	{
 		m_surface = nullptr;
@@ -620,7 +640,7 @@ vtkSmartPointer<vtkPolyData> SurfaceContourCache::getSamples(ot::ApplicationBase
 	}
 
 	const auto meshVersion = std::make_pair(meshInfo.getEntityID(), meshInfo.getEntityVersion());
-	if (m_samples != nullptr && m_meshVersion == meshVersion)
+	if (m_samples != nullptr && m_meshVersion == meshVersion && m_sampledPerBody == perBody)
 	{
 		return m_samples;
 	}
@@ -683,6 +703,7 @@ vtkSmartPointer<vtkPolyData> SurfaceContourCache::getSamples(ot::ApplicationBase
 		samples = normals->GetOutput();
 	}
 	m_meshVersion = meshVersion;
+	m_sampledPerBody = perBody;
 	m_samples = samples;
 	return samples;
 }

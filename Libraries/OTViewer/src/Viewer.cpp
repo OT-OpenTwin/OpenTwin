@@ -28,6 +28,7 @@
 #include "OTGui/Properties/PropertyDouble.h"
 #include "OTGui/Properties/PropertyString.h"
 #include "OTGui/Properties/PropertyStringList.h"
+#include "OTWidgets/Event/TouchpadGesture.h"
 #include "OTWidgets/Style/GlobalColorStyle.h"
 
 // OpenTwin Viewer header
@@ -923,15 +924,40 @@ void Viewer::enterEvent(QEnterEvent* event)
 	selectionHandler->setActive(true);
 }
 
+void Viewer::zoomAt(const QPointF& position, double scaleFactor)
+{
+	if (!osgCameraManipulator || !osgCamera || width() <= 0 || height() <= 0) return;
+
+	// Qt positions and widget dimensions are both in logical pixels.
+	const double x = 2.0 * position.x() / width() - 1.0;
+	const double y = 1.0 - 2.0 * position.y() / height();
+	osgCameraManipulator->zoomAt(scaleFactor, x, y, osgCamera->getProjectionMatrix());
+}
+
 void Viewer::wheelEvent(QWheelEvent* event)
 {
 	if (graphicsWindow == nullptr) return;
 	if (middleButtonDown) return;
 
-	int delta = event->angleDelta().y();
-	osgGA::GUIEventAdapter::ScrollingMotion motion = delta > 0 ? osgGA::GUIEventAdapter::SCROLL_DOWN : osgGA::GUIEventAdapter::SCROLL_UP;
+	const auto gesture = ot::TouchpadGesture::fromWheel(*event, lastTouchpadScrollTime);
+	if (gesture.type == ot::TouchpadGesture::Zoom)
+	{
+		zoomAt(event->position(), gesture.scale);
+		return;
+	}
 
-	getEventQueue()->mouseScroll(motion);
+	if (gesture.type == ot::TouchpadGesture::Pan)
+	{
+		if (width() <= 0 || height() <= 0) return;
+		const QPointF& movement = gesture.movement;
+		getEventQueue()->mouseScroll2D(2.0f * movement.x() / width(), -2.0f * movement.y() / height());
+		return;
+	}
+
+	const int delta = event->angleDelta().y();
+	if (delta == 0 || !osgCameraManipulator) return;
+	const double step = osgCameraManipulator->getWheelZoomFactor();
+	zoomAt(event->position(), 1.0 / (delta > 0 ? 1.0 - step : 1.0 + step));
 }
 
 void Viewer::keyPressEvent(QKeyEvent *event)
@@ -1011,6 +1037,18 @@ bool Viewer::event(QEvent* e)
 	bool handled = false;
 
 	if (freezeViewFlag) return false;
+
+	if (e->type() == QEvent::NativeGesture && graphicsWindow && osgCameraManipulator)
+	{
+		QNativeGestureEvent* gesture = static_cast<QNativeGestureEvent*>(e);
+		if (gesture->gestureType() == Qt::ZoomNativeGesture)
+		{
+			zoomAt(gesture->position(), 1.0 + gesture->value());
+			e->accept();
+			update();
+			return true;
+		}
+	}
 
 	// Usually the QOpenGLWidget has special treatment for QEvent::WindowChangeInternal, QEvent::ScreenChangeInternal and QEvent::Show
 	// The QEvent::WindowChangeInternal and QEvent::ScreenChangeInternal implementation change the rendering context which collides

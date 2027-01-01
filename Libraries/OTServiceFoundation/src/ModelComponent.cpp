@@ -22,6 +22,7 @@
 #include "OTCommunication/ActionTypes.h"
 #include "OTModelAPI/ModelServiceAPI.h"
 #include "OTServiceFoundation/ModelComponent.h"
+#include "OTCore/ReturnMessage.h"
 #include "OTServiceFoundation/ApplicationBase.h"
 
 #include "OTModelEntities/DataBase.h"
@@ -258,7 +259,8 @@ bool ot::components::ModelComponent::updateTetMesh(const std::string& meshName)
 	requestDoc.AddMember(OT_ACTION_PARAM_NAME, JsonString(meshName, requestDoc.GetAllocator()), requestDoc.GetAllocator());
 
 	std::string response;
-	return m_application->sendMessage(false, OT_INFO_SERVICE_TYPE_TetMeshService, requestDoc, response);
+	if (!m_application->sendMessage(false, OT_INFO_SERVICE_TYPE_TetMeshService, requestDoc, response)) return false;
+	return ot::ReturnMessage::fromJson(response).isOk();
 }
 
 bool ot::components::ModelComponent::updateCartesianMesh(const std::string& meshName)

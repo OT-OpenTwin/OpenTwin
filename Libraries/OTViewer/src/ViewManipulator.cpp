@@ -225,6 +225,23 @@ double ViewManipulator::getElevation() const
 }
 
 
+void ViewManipulator::zoomAt(double scaleFactor, double normalizedX, double normalizedY, const osg::Matrixd& projection)
+{
+	if (!handleMouseMovement || scaleFactor <= 0.0 || scaleFactor == 1.0) return;
+
+	const double oldDistance = _distance;
+	const Vec3d oldCenter = _center;
+	zoomModel(static_cast<float>(1.0 / scaleFactor - 1.0), true);
+
+	// At minimum distance zoomModel moves the center forward instead of changing the distance.
+	const double advance = oldDistance - _distance + (oldCenter - _center) * (_rotation * Vec3d(0., 0., 1.));
+
+	// Follow the perspective ray through the cursor, keeping the camera orientation fixed.
+	const double dx = advance * (normalizedX + projection(2, 0)) / projection(0, 0);
+	const double dy = advance * (normalizedY + projection(2, 1)) / projection(1, 1);
+	_center += _rotation * Vec3d(dx, dy, 0.);
+}
+
 // doc in parent
 bool ViewManipulator::handleMouseWheel(const GUIEventAdapter& ea, GUIActionAdapter& us)
 {
@@ -258,6 +275,13 @@ bool ViewManipulator::handleMouseWheel(const GUIEventAdapter& ea, GUIActionAdapt
 
 	switch (sm)
 	{
+	case GUIEventAdapter::SCROLL_2D:
+	{
+		performMovementMiddleMouseButton(0.0, ea.getScrollingDeltaX(), ea.getScrollingDeltaY());
+		us.requestRedraw();
+		return true;
+	}
+
 		// mouse scroll up event
 	case GUIEventAdapter::SCROLL_UP:
 	{

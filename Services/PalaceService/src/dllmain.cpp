@@ -17,14 +17,16 @@
 // limitations under the License.
 // @otlicense-end
 
-// C++ header
-#include <Windows.h>
-
 // OpenTwin header
+#include "OTSystem/ArchitectureInfo.h"
+#include "OTSystem/SystemAPIExport.h"
 #include "OTServiceFoundation/Foundation.h"
 
 // Service header
 #include "Application.h"
+
+#ifdef OT_OS_WINDOWS
+#include <Windows.h>
 
 BOOL APIENTRY DllMain( HMODULE hModule,
                        DWORD  ul_reason_for_call,
@@ -41,25 +43,26 @@ BOOL APIENTRY DllMain( HMODULE hModule,
     }
     return TRUE;
 }
+#endif // OT_OS_WINDOWS
 
 extern "C"{
 
-	_declspec(dllexport) const char *performAction(const char * _json, const char * _senderIP)
+	OT_SERVICE_EXPORT const char *performAction(const char * _json, const char * _senderIP)
 	{
 		return ot::foundation::performAction(_json, _senderIP);
 	};
 
-	_declspec(dllexport) const char *queueAction(const char * _json, const char * _senderIP)
+	OT_SERVICE_EXPORT const char *queueAction(const char * _json, const char * _senderIP)
 	{
 		return ot::foundation::performAction(_json, _senderIP);
 	};
 
-	_declspec(dllexport) const char *getServiceURL(void)
+	OT_SERVICE_EXPORT const char *getServiceURL(void)
 	{
 		return ot::foundation::getServiceURL();
 	}
 
-	_declspec(dllexport) void deallocateData(const char * _data)
+	OT_SERVICE_EXPORT void deallocateData(const char * _data)
 	{
 		if (_data != nullptr)
 		{
@@ -68,7 +71,7 @@ extern "C"{
 	};
 
 	// This function is called once upon startup of this service
-	_declspec(dllexport) int init(const char* _ownUrl, const char* _ownName, const char* _unused1, const char* _unused2)
+	OT_SERVICE_EXPORT int init(const char* _ownUrl, const char* _ownName, const char* _unused1, const char* _unused2)
 	{
 		return ot::foundation::init(_ownUrl, _ownName, _unused1, _unused2, new Application(), false);
 	}

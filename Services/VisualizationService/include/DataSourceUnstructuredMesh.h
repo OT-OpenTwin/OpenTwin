@@ -22,18 +22,32 @@
 #include "VisualizationServiceTypes.h"
 #include "DataSourceManagerItem.h"
 #include "OTCore/CoreTypes.h"
+#include "OTModelEntities/EntityResultUnstructuredMesh.h"
 
 #include <vtkUnstructuredGrid.h>
 #include <vtkNew.h>
 #include <vtkSmartPointer.h>
 
 #include <string>
+#include <functional>
+#include <memory>
+#include <list>
 #include <utility>
 
 class vtkPolyData;
-namespace ot { class ApplicationBase; }
+class EntityVis2D3D;
+class EntityMeshTetTriangle;
+class EntityMeshTetNodes;
+void appendGetDPFace(vtkPolyData& body, EntityMeshTetTriangle& triangle, EntityMeshTetNodes& nodes, bool reverse);
+vtkSmartPointer<vtkPolyData> sampleGetDPSurface(vtkUnstructuredGrid& grid, vtkPolyData& body);
+namespace ot { class ApplicationBase; class EntityInformation; }
+bool collectGetDPGeometryItems(const std::string& meshName, const std::list<ot::EntityInformation>& children,
+	TetMeshSnapshot& snapshot);
 vtkSmartPointer<vtkPolyData> buildTetrahedralContourSurface(vtkUnstructuredGrid& grid, bool cellData, vtkPolyData* body = nullptr);
-class EntityResultUnstructuredMesh;
+vtkSmartPointer<vtkPolyData> loadGetDPBody(const TetMeshSnapshot& snapshot, ot::UID bodyID,
+	const std::function<std::unique_ptr<EntityBase>(ot::UIDVersionPair)>& read,
+	const std::function<void(const ot::UIDVersionPairList&)>& prefetch,
+	const ot::UIDVersionPairList& otherItems = {});
 class EntityResultUnstructuredMeshData;
 class EntityResultUnstructuredMeshVtk;
 
@@ -50,6 +64,7 @@ public:
 	vtkPolyData* GetContourSurface(ot::ApplicationBase* application = nullptr, ot::UID bodyID = ot::invalidUID);
 
 	vtkPolyData* GetSurfaceField();
+	vtkPolyData* GetSolverSurface(ot::ApplicationBase& application, EntityVis2D3D& result);
 
 	double GetXMinCoordinate();
 	double GetYMinCoordinate();
@@ -76,6 +91,10 @@ private:
 	vtkUnstructuredGrid *vtkGrid;
 	vtkSmartPointer<vtkPolyData> contourSurface;
 	vtkSmartPointer<vtkPolyData> surfaceField;
+	vtkSmartPointer<vtkPolyData> solverSurface;
+	TetMeshSnapshot tetMeshSnapshot;
+	std::pair<ot::UID, ot::UID> solverSelectionVersion = {ot::invalidUID, ot::invalidUID};
+	std::pair<ot::UID, ot::UID> solverMeshVersion = {ot::invalidUID, ot::invalidUID};
 	std::pair<ot::UID, ot::UID> contourBodyVersion = {ot::invalidUID, ot::invalidUID};
 
 	bool hasPointScalar = false;

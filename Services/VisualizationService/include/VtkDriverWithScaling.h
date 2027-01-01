@@ -38,7 +38,8 @@ public:
 	void getColorRampData(std::string& colorRampData);
 
 protected:
-	void AddSurfaceContourNode(vtkAlgorithmOutput* scalar, osg::Node* parent, bool isolines, const double isolineColor[3]);
+	void AddSurfaceContourNode(vtkAlgorithmOutput* scalar, osg::Node* parent, bool isolines, const double isolineColor[3],
+		const double contourRange[2] = nullptr);
 	void SetColouring(vtkPolyDataMapper* mapper, bool preserveColorRampEndpoints = false);
 	void getMinMaxScaling(double& minVal, double& maxVal);
 	virtual void DeletePropertyData(void);

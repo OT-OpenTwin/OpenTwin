@@ -42,6 +42,7 @@ namespace ot {
 		virtual ~PolarPlotMagnifier();
 
 		virtual void rescale(double _factor) override;
+		void rescaleAt(const QPointF& _position, double _factor);
 
 	protected:
 		virtual void widgetMousePressEvent(QMouseEvent* _event) override;

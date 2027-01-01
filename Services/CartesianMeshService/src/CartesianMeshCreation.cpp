@@ -182,20 +182,19 @@ void CartesianMeshCreation::updateMesh(Application *app, EntityBase *meshEntity,
 		for (auto entityID : geometryEntitiesID)
 		{
 			ot::UID entityVersion = getApplication()->getPrefetchedEntityVersion(entityID);
-			EntityGeometry* geometryEntity = dynamic_cast<EntityGeometry*>(ot::EntityAPI::readEntityFromEntityIDandVersion(entityID, entityVersion));
-
-			inputDependencyList.push_back(std::pair<ot::UID, ot::UID>(geometryEntity->getEntityID(), geometryEntity->getEntityStorageVersion()));
+			auto* entity = ot::EntityAPI::readEntityFromEntityIDandVersion(entityID, entityVersion);
+			EntityGeometry* geometryEntity = dynamic_cast<EntityGeometry*>(entity);
 
 			if (geometryEntity == nullptr)
 			{
-				std::string error = "ERROR: Unable to load geometryEntityetry entity (" + std::to_string(entityID) + ", " + std::to_string(entityVersion) + ")\n\n";
+				delete entity;
+				std::string error = "ERROR: Unable to load geometry entity (ID " + std::to_string(entityID) + ", version " + std::to_string(entityVersion) + ")\n\n";
 				deleteMesh();
 				throw error;
 			}
-			else
-			{
-				geometryEntities.push_back(geometryEntity);
-			}
+
+			geometryEntities.push_back(geometryEntity);
+			inputDependencyList.emplace_back(geometryEntity->getEntityID(), geometryEntity->getEntityStorageVersion());
 		}
 
 		EntityGeometry *backgroundCube = addBackgroundCubeTopology();
@@ -233,14 +232,27 @@ void CartesianMeshCreation::updateMesh(Application *app, EntityBase *meshEntity,
 				ot::UID brepID = geomEntity->getBrepStorageObjectID();
 				ot::UID brepVersion = application->getPrefetchedEntityVersion(brepID);
 
-				EntityFacetData *facet = dynamic_cast<EntityFacetData *>(ot::EntityAPI::readEntityFromEntityIDandVersion(facetID, facetVersion));
-				EntityBrep *brep = dynamic_cast<EntityBrep *>(ot::EntityAPI::readEntityFromEntityIDandVersion(brepID, brepVersion));
+				auto* facetEntity = ot::EntityAPI::readEntityFromEntityIDandVersion(facetID, facetVersion);
+				EntityFacetData* facet = dynamic_cast<EntityFacetData*>(facetEntity);
+				if (facet == nullptr)
+				{
+					delete facetEntity;
+					throw std::string("ERROR: Unable to load facets for ") + geomEntity->getName() + " (ID " + std::to_string(facetID) + ", version " + std::to_string(facetVersion) + ")\n\n";
+				}
+				geomEntity->setFacetEntity(facet);
+
+				auto* brepEntity = ot::EntityAPI::readEntityFromEntityIDandVersion(brepID, brepVersion);
+				EntityBrep* brep = dynamic_cast<EntityBrep*>(brepEntity);
+				if (brep == nullptr)
+				{
+					delete brepEntity;
+					throw std::string("ERROR: Unable to load BRep for ") + geomEntity->getName() + " (ID " + std::to_string(brepID) + ", version " + std::to_string(brepVersion) + ")\n\n";
+				}
+				geomEntity->setBrepEntity(brep);
 
 				inputDependencyList.push_back(std::pair<ot::UID, ot::UID>(facet->getEntityID(), facet->getEntityStorageVersion()));
 				inputDependencyList.push_back(std::pair<ot::UID, ot::UID>(brep->getEntityID(), brep->getEntityStorageVersion()));
 
-				geomEntity->setFacetEntity(facet);
-				geomEntity->setBrepEntity(brep);
 			}
 		}
 
@@ -688,7 +700,6 @@ std::string CartesianMeshCreation::readMaterialInformation(const std::list<Entit
 		assert(permittivity != nullptr);
 		assert(permeability != nullptr);
 		assert(conductivity != nullptr);
-		assert(priority     != nullptr);
 
 		CartesianMeshMaterial *materialData = new CartesianMeshMaterial;
 
@@ -698,7 +709,7 @@ std::string CartesianMeshCreation::readMaterialInformation(const std::list<Entit
 		materialData->setMu(permeability->getValue());
 		materialData->setSigma(conductivity->getValue());
 
-		materialData->setPriority(priority->getValue());
+		materialData->setPriority((priority != nullptr) ? priority->getValue() : 0.0);
 
 		delete material;
 

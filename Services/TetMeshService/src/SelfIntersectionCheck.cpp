@@ -24,6 +24,7 @@
 #include <iterator>
 #include <map>
 #include "SelfIntersectionCheck.h"
+#include "MeshingRun.h"
 #include <CGAL/Exact_predicates_inexact_constructions_kernel.h>
 #include <CGAL/Surface_mesh.h>
 #include <CGAL/intersections.h>
@@ -121,6 +122,7 @@ std::vector < std::tuple<double, double, double, uint32_t, uint32_t> > SelfInter
 
 	for (int i = 0; i < (intersected_tris.size()); i++)
 	{
+		MeshingRun::check();
 		if (intersected_tris[i].first > intersected_tris[i].second)
 		{
 			std::swap(intersected_tris[i].first, intersected_tris[i].second);
@@ -174,6 +176,7 @@ std::vector < std::tuple<double, double, double, uint32_t, uint32_t> > SelfInter
 	}  
 	/*std::cout << "PLEASE WAIT TILL IT LOADS";
 	for (int i = 0; i < (intersecting_point.size()); i++){
+		MeshingRun::check();
 		cross_point.push_back(std::make_tuple(intersecting_point[i][0], intersecting_point[i][1], intersecting_point[i][2], mapTrianglesTags[mapTrianglesFaces[PMP::locate(intersecting_point[i], m).first]]));
 
 	}*/

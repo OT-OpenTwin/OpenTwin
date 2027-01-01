@@ -21,6 +21,7 @@
 #define _USE_MATH_DEFINES
 
 #include "GmshMeshCreation.h"
+#include "MeshingRun.h"
 #include "Properties.h"
 #include "StepWidthManager.h"
 #include "ModelBuilder.h"
@@ -39,6 +40,7 @@
 #include "OTModelEntities/EntityMeshTet.h"
 #include "OTModelEntities/EntityMaterial.h"
 #include "OTModelEntities/EntityAnnotation.h"
+#include "OTModelEntities/EntityAnnotationData.h"
 #include "OTModelEntities/EntityMeshTetFace.h"
 #include "OTModelEntities/EntityMeshTetItem.h"
 #include "OTModelEntities/EntityMeshTetInfo.h"
@@ -53,6 +55,9 @@
 #include "Application.h"
 
 #include <set>
+#include <unordered_map>
+#include <algorithm>
+#include <limits>
 #include <cmath>
 #include <cassert>
 
@@ -99,6 +104,7 @@ GmshMeshCreation::~GmshMeshCreation()
 void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 {
 	setUILock(true, MODEL_CHANGE);
+	setProgressInformation("Preparing tetrahedral mesh", true);
 
 	assert(mesh != nullptr);
 	setEntityMesh(mesh);
@@ -129,6 +135,8 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 	DataBase::instance().setWritingQueueEnabled(true);
 	ot::ModelServiceAPI::enableMessageQueueing(true);
 
+	bool completed = false;
+	bool replaceMesh = false;
 	Properties properties;
 	ModelBuilder meshModelBuilder(application);		
 	StepWidthManager stepWidthManager(application);
@@ -161,6 +169,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 		meshModelBuilder.setStoreGeometry(properties.getStoreGeometry());
 
 		MaterialManager materialManager(application);
+		MeshingRun::check();
 		materialManager.loadNecessaryMaterials(geometryEntities, properties, inputDependencyList);
 
 		annotationsManager.loadAllFaceAnnotations(inputDependencyList);
@@ -172,7 +181,8 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 		inputDependencyList.sort();
 		inputDependencyList.unique();
 
-		if (!meshNeedsUpdating(mesh, inputDependencyList))
+		MeshingRun::check();
+		if (!meshNeedsUpdating(mesh, inputDependencyList) && MeshingRun::beginCommit())
 		{
 			// Nothing to do here. Stop the meshing process
 			displayMessage("____________________________________________________________\n\nThe mesh is already up-to-date.\n\n");
@@ -188,8 +198,10 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 			return;
 		}
 
-		// The mesh needs to be updated, so we delete the old mesh first.
-		deleteMesh();
+		// Detach only the local copy. Keep the published mesh until commit.
+		MeshingRun::check();
+		getEntityMesh()->deleteMeshData();
+		replaceMesh = true;
 
 		// Create a new emtpy mesh data entity
 		getEntityMesh()->setModified();
@@ -225,6 +237,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 
 		setProgressInformation("Step 1/3 : Building mesh model", true);
 
+		MeshingRun::check();
 		meshModelBuilder.buildModel(getEntityMesh()->getName(), geometryEntities, properties, stepWidthManager, materialManager);
 
 		reportTime("\tTime: Meshing geometry model build completed", timer, properties.getVerbose());
@@ -233,6 +246,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 
 		for (auto entity : meshModelBuilder.getModelEntities())
 		{
+			MeshingRun::check();
 			const TopoDS_Shape *shape = &((entity->getBrep()));
 			std::string entityName    = entity->getName().substr(getEntityMesh()->getName().size() + 1);
 
@@ -260,8 +274,10 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 		}
 
 		// Build the internal mesh model represenation in gmsh
+		MeshingRun::check();
 		gmsh::model::occ::synchronize();
 
+		MeshingRun::check();
 		groupsManager.applyGroups(getEntityMesh(), & meshModelBuilder, &objectManager, &materialManager, &annotationsManager);
 
 		reportTime("\tTime: Gmsh model build completed", timer, properties.getVerbose());
@@ -289,6 +305,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 		}
 
 		// Finally, we need to set all refinements for volumes, faces, edges and points in the mesh generator
+		MeshingRun::check();
 		stepWidthManager.apply2DRefinementsToMesher(properties.getRefinementStep(), properties.getRefinementRadius());
 		reportTime("\tTime: Gmsh mesh refinement settings completed", timer, properties.getVerbose());
 
@@ -321,6 +338,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 			throw std::string("ERROR in surface mesh generation. Error code: unknown\n");
 		}
 
+		MeshingRun::check();
 		logger.stopLogger2D();
 		reportTime("\tTime: Gmsh surface meshing completed", timer, properties.getVerbose());
 
@@ -332,17 +350,19 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 			reportTime("\tProximits meshing completed", timer,  properties.getVerbose());
 		}
 
+		bool volumeMeshGenerated = false;
 		if (surfaceMeshIsValid)
 		{
 			// Now we apply the volumetric refinements
+			MeshingRun::check();
 			stepWidthManager.apply3DRefinementsToMesher(properties.getUseDistanceForVolumeMeshRefinement(), properties.getRefinementStep(), properties.getRefinementRadius());
 
 			// Now we generate the volume mesh
 			displayMessage("3/3: Generating volume mesh\n");
 
-			if (properties.getMeshAlg3D() == 10)
+			if (properties.getMeshAlg3D() == 10 || properties.getMeshAlg3D() == 11)
 			{
-				// Use the HXT mesher (no progress information available)
+				// Parallel meshers do not report the conventional Delaunay progress.
 				setProgressInformation("Step 3/3: Generating volume mesh", true);
 			}
 			else
@@ -358,12 +378,15 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 			{
 				gmsh::model::mesh::generate(3);
 
+				MeshingRun::check();
 				// Now we apply the element curvature
 				if (properties.getElementOrder() > 1)
 				{
 					gmsh::model::mesh::setOrder(properties.getElementOrder());
 				}
+				volumeMeshGenerated = true;
 			}
+			catch (const MeshingRun::Cancelled&) { throw; }
 			catch (int ierr)
 			{
 				displayMessage("ERROR in volume mesh generation. Error code: " + std::to_string(ierr) + "\n");
@@ -382,6 +405,7 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 				logger.showLogMessages(false);
 			}
 
+			MeshingRun::check();
 			logger.stopLogger3D();
 
 			reportTime("\tTime: Gmsh volume meshing completed", timer, properties.getVerbose());
@@ -393,11 +417,45 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 
 		setProgressInformation("Checking and storing mesh", true);
 
+		// Correct the Gmsh nodes before copying coordinates or exporting the mesh.
+		std::vector<size_t> triangles, tetrahedra, degenerateTriangles, degenerateTetrahedra;
+		if (volumeMeshGenerated)
+		{
+			triangles = findNegativeJacobians(2, &degenerateTriangles);
+			tetrahedra = findNegativeJacobians(3, &degenerateTetrahedra);
+			const size_t initialErrors = triangles.size() + tetrahedra.size();
+			if (initialErrors && properties.getElementOrder() > 1)
+			{
+				setProgressInformation("Reducing curvature at inverted elements", true);
+				displayMessage("Local curvature correction: " + std::to_string(initialErrors) + " inverted elements.\n");
+				size_t beforeExpansion = initialErrors;
+				const int reduction = reduceCurvature(triangles, tetrahedra,
+					[this, &beforeExpansion](int pass, size_t corrected, size_t remaining) {
+						beforeExpansion = remaining;
+						displayMessage("  Pass " + std::to_string(pass) + ": " + std::to_string(corrected) +
+							" corrected, " + std::to_string(remaining) + " remaining.\n");
+					});
+				if (beforeExpansion)
+				{
+					const size_t remaining = triangles.size() + tetrahedra.size();
+					displayMessage("  Local patch expansion: " + std::to_string(beforeExpansion - remaining) +
+						" corrected, " + std::to_string(remaining) + " remaining.\n");
+				}
+				displayMessage("  Maximum curvature reduction: " + std::to_string(reduction) + "%.\n");
+				setProgressInformation("Checking and storing mesh", true);
+				// Moving shared nodes can also change the quality of adjacent elements.
+				triangles = findNegativeJacobians(2, &degenerateTriangles);
+				tetrahedra = findNegativeJacobians(3, &degenerateTetrahedra);
+			}
+		}
+
 		// We now convert the mesh data from gmsh into internal data structures
 		// First we convert the nodes and store them in the mesh entity
+		MeshingRun::check();
 		meshWriter.convertAndStoreNodes();
 
 		// In a next step, we convert all mesh faces and store them as triangle lists in the mesh entity
+		MeshingRun::check();
 		meshWriter.convertFaces();
 
 		reportTime("\tTime: Mesh nodes and faces converted", timer, properties.getVerbose());
@@ -406,41 +464,75 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 		objectManager.writeMeshEntities(&meshWriter, &annotationsManager, &logger, entityMesh, materialsFolder, materialsFolderID);
 
 		// Now store all mesh face entities
+		MeshingRun::check();
 		meshWriter.storeFaces();
 		reportTime("\tTime: Entity mesh information converted (face lists and volume meshes)", timer, properties.getVerbose());
 
 		// Next we write the gmsh mesh file into the database
+		MeshingRun::check();
 		meshWriter.storeMeshFile();
 
 		// Now store potential error annotations from proximity meshing
 		proximityMeshing.storeErrorAnnotations();
 
+		if (!triangles.empty() || !tetrahedra.empty())
+		{
+			displayMessage("WARNING: Negative Jacobians in " + std::to_string(triangles.size()) +
+				" triangles and " + std::to_string(tetrahedra.size()) +
+				" tetrahedra. See Mesh Errors for their locations.\n");
+			storeJacobianErrors(2, triangles);
+			storeJacobianErrors(3, tetrahedra);
+		}
+		if (!degenerateTriangles.empty() || !degenerateTetrahedra.empty())
+		{
+			displayMessage("WARNING: Degenerate or nearly degenerate elements detected: " +
+				std::to_string(degenerateTriangles.size()) + " triangles and " +
+				std::to_string(degenerateTetrahedra.size()) + " tetrahedra. The solver may fail. "
+				"See Mesh Errors for their locations.\n");
+			storeJacobianErrors(2, degenerateTriangles, "Degenerate");
+			storeJacobianErrors(3, degenerateTetrahedra, "Degenerate");
+		}
+
 		// Now we analyze the error points and determine which faces they belong to
+		MeshingRun::check();
 		meshWriter.analyzeErrorPoints(&boundingBox);
-
-		displayMessage("\nTetrahedral mesh generation completed.\n\n"
-					   "Mesh statistics:\n"
-					   "  Number of nodes       :\t" + std::to_string(meshWriter.getNumberOfNodes()) + "\n"
-					   "  Number of triangles   :\t" + std::to_string(meshWriter.getNumberOfTriangles()) + "\n"
-					   "  Number of tetrahedrons:\t" + std::to_string(meshWriter.getNumberOfTets()) + "\n\n");
-
-		meshWriter.displayShapesWithoutTets();
 
 		entityMesh->setMeshValid(true);
 
-		hideAllOtherEntities(getEntityMesh());
+		completed = true;
+	}
+	catch (const MeshingRun::Cancelled&)
+	{
+		// The progress logger has joined its worker before Gmsh is finalized.
 	}
 	catch (std::string &error)
 	{
-		displayMessage(error);
+		if (!MeshingRun::cancelled()) displayMessage(error);
 	}
 	catch (...)
 	{
-		displayMessage("ERROR: Unknown error occurred\n");
+		if (!MeshingRun::cancelled()) displayMessage("ERROR: Unknown error occurred\n");
 	}
 
 	// Terminate the gmsh component
 	gmsh::finalize();
+
+	auto discardMesh = [&]() {
+		application->getModelComponent()->clearNewEntityList();
+		DataBase::instance().setWritingQueueEnabled(false);
+		ot::ModelServiceAPI::enableMessageQueueing(false);
+		if (replaceMesh && getEntityMesh()->hasMeshDataLoaded())
+		{
+			// deleteMeshData only detaches the pointer. This unpublished copy is ours.
+			auto* data = getEntityMesh()->getMeshData();
+			getEntityMesh()->deleteMeshData();
+			delete data;
+		}
+		displayMessage("\nTetrahedral meshing aborted by user.\n");
+		closeProgressInformation();
+		setUILock(false, MODEL_CHANGE);
+	};
+	if (MeshingRun::cancelled()) return discardMesh();
 
 	if (getEntityMesh()->hasMeshDataLoaded())
 	{
@@ -475,7 +567,24 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 
 	// Turn off the write queue (this will store all entities in the data base)
 	DataBase::instance().setWritingQueueEnabled(false);
+	if (!MeshingRun::beginCommit()) return discardMesh();
+
+	// From here on the model service must finish replacing the old hierarchy.
+	if (application->getUiComponent()) application->getUiComponent()->setProgressInformation("Publishing tetrahedral mesh", true);
+	if (replaceMesh) deleteMesh();
 	ot::ModelServiceAPI::enableMessageQueueing(false);
+	if (completed)
+	{
+		displayMessage("\nTetrahedral mesh generation completed.\n\n"
+					   "Mesh statistics:\n"
+					   "  Number of nodes       :\t" + std::to_string(meshWriter.getNumberOfNodes()) + "\n"
+					   "  Number of triangles   :\t" + std::to_string(meshWriter.getNumberOfTriangles()) + "\n"
+					   "  Number of tetrahedrons:\t" + std::to_string(meshWriter.getNumberOfTets()) + "\n\n");
+
+		meshWriter.displayShapesWithoutTets();
+
+		hideAllOtherEntities(getEntityMesh());
+	}
 
 	reportTime("\tTime: Mesh items stored to data base", timer, properties.getVerbose());
 
@@ -517,16 +626,406 @@ void GmshMeshCreation::updateMesh(EntityMeshTet *mesh)
 	setUILock(false, MODEL_CHANGE);
 }
 
+std::vector<size_t> GmshMeshCreation::findNegativeJacobians(int dimension, std::vector<size_t>* degenerate)
+{
+	std::vector<size_t> invalid;
+	if (degenerate) degenerate->clear();
+	// Limit temporary connectivity data to one CAD face or volume at a time.
+	gmsh::vectorpair entities;
+	gmsh::model::getEntities(entities, dimension);
+	for (const auto& entity : entities)
+	{
+		MeshingRun::check();
+		std::vector<int> types;
+		std::vector<std::vector<size_t>> elements, nodes;
+		gmsh::model::mesh::getElements(types, elements, nodes, dimension, entity.second);
+		for (const auto& tags : elements)
+		{
+			std::vector<double> determinants;
+			gmsh::model::mesh::getElementQualities(tags, determinants, "minDetJac");
+			std::vector<double> lengths;
+			if (degenerate) gmsh::model::mesh::getElementQualities(tags, lengths, "maxEdge");
+			for (size_t i = 0; i < determinants.size(); ++i)
+			{
+				if (determinants[i] < 0.) invalid.push_back(tags[i]);
+				else if (degenerate)
+				{
+					// Scale the roundoff tolerance by the local area or volume, independent of model units.
+					const double length = lengths[i];
+					const double scale = length * length * (dimension == 3 ? length : 1.);
+					const double tolerance = 64. * std::numeric_limits<double>::epsilon() * scale;
+					// Gmsh returns DBL_MAX for a collapsed triangle without a defined normal.
+					if (!std::isfinite(determinants[i]) || determinants[i] == std::numeric_limits<double>::max() || determinants[i] <= tolerance)
+					{
+						degenerate->push_back(tags[i]);
+					}
+				}
+			}
+		}
+	}
+	return invalid;
+}
+
+namespace
+{
+	struct CurvedNode
+	{
+		std::vector<double> original, linear, parameters;
+		std::vector<size_t> neighbours;
+		int reduction = 0;
+
+		void move(size_t tag, int percent) const
+		{
+			std::vector<double> point(3);
+			for (int k = 0; k < 3; ++k)
+			{
+				point[k] = std::lerp(original[k], linear[k], percent / 100.);
+			}
+			gmsh::model::mesh::setNode(tag, point, parameters);
+		}
+	};
+
+	using CurvedNodes = std::unordered_map<size_t, CurvedNode>;
+
+	std::vector<size_t> collectCurvedNodes(size_t element, CurvedNodes& candidates, const CurvedNodes* known = nullptr)
+	{
+		int type, dim, tag, order, count, corners;
+		std::vector<size_t> nodes;
+		gmsh::model::mesh::getElement(element, type, nodes, dim, tag);
+		std::string name;
+		std::vector<double> reference;
+		gmsh::model::mesh::getElementProperties(type, name, dim, order, count, reference, corners);
+		if (corners != dim + 1 || order < 2) return {};
+
+		std::vector<double> vertices[4], parameters;
+		int nodeDim, nodeTag;
+		for (int i = 0; i < corners; ++i)
+		{
+			gmsh::model::mesh::getNode(nodes[i], vertices[i], parameters, nodeDim, nodeTag);
+		}
+
+		// Reference simplex coordinates also cover cubic edge and face nodes.
+		for (int i = corners; i < count; ++i)
+		{
+			if (candidates.count(nodes[i]) || (known && known->count(nodes[i]))) continue;
+			CurvedNode node;
+			// Cubic elements can also have displaced nodes on internal faces.
+			gmsh::model::mesh::getNode(nodes[i], node.original, node.parameters, nodeDim, nodeTag);
+			node.linear = vertices[0];
+			double offset = 0., scale = 0.;
+			for (int k = 0; k < 3; ++k)
+			{
+				for (int j = 0; j < dim; ++j)
+				{
+					const double edge = vertices[j + 1][k] - vertices[0][k];
+					node.linear[k] += reference[i * dim + j] * edge;
+					scale = std::max(scale, std::abs(edge));
+				}
+				offset = std::max(offset, std::abs(node.original[k] - node.linear[k]));
+				scale = std::max(scale, std::abs(node.original[k]));
+			}
+			if (offset > 64. * std::numeric_limits<double>::epsilon() * scale)
+			{
+				candidates.emplace(nodes[i], std::move(node));
+			}
+		}
+		return nodes;
+	}
+
+	void collectNeighbours(CurvedNodes& candidates)
+	{
+		// Track all triangles and tetrahedra sharing a node we might move.
+		gmsh::vectorpair entities;
+		gmsh::model::getEntities(entities);
+		for (const auto& [dim, tag] : entities)
+		{
+			MeshingRun::check();
+			if (dim != 2 && dim != 3) continue;
+			std::vector<int> types;
+			std::vector<std::vector<size_t>> elements, nodes;
+			gmsh::model::mesh::getElements(types, elements, nodes, dim, tag);
+			for (size_t t = 0; t < types.size(); ++t)
+			{
+				if (elements[t].empty()) continue;
+				const size_t stride = nodes[t].size() / elements[t].size();
+				for (size_t i = 0; i < nodes[t].size(); ++i)
+				{
+					auto found = candidates.find(nodes[t][i]);
+					if (found != candidates.end()) found->second.neighbours.push_back(elements[t][i / stride]);
+				}
+			}
+		}
+	}
+
+	int correctElement(size_t element, CurvedNodes& candidates, bool includeInvertedNeighbours)
+	{
+		std::vector<double> quality;
+		gmsh::model::mesh::getElementQualities({ element }, quality, "minDetJac");
+		if (quality.front() >= 0.) return 0; // Already corrected through a shared node.
+
+		std::set<size_t> movable, adjacent;
+		auto include = [&](size_t current) {
+			int type, dim, tag;
+			std::vector<size_t> nodes;
+			gmsh::model::mesh::getElement(current, type, nodes, dim, tag);
+			for (size_t id : nodes)
+			{
+				auto found = candidates.find(id);
+				if (found == candidates.end() || found->second.reduction == 100) continue;
+				movable.insert(id);
+				adjacent.insert(found->second.neighbours.begin(), found->second.neighbours.end());
+			}
+		};
+		include(element);
+		if (movable.empty()) return 0;
+
+		// Inverted neighbours sharing curved nodes can require a coordinated move.
+		if (includeInvertedNeighbours)
+		{
+			std::vector<size_t> ring(adjacent.begin(), adjacent.end());
+			gmsh::model::mesh::getElementQualities(ring, quality, "minDetJac");
+			for (size_t i = 0; i < ring.size(); ++i)
+			{
+				if (quality[i] < 0. && ring[i] != element) include(ring[i]);
+			}
+		}
+
+		std::vector<size_t> neighbours(adjacent.begin(), adjacent.end());
+		std::vector<double> before;
+		gmsh::model::mesh::getElementQualities(neighbours, before, "minDetJac");
+		for (int percent = 5; percent <= 100; percent += 5)
+		{
+			for (size_t id : movable)
+			{
+				const auto& node = candidates.at(id);
+				if (percent > node.reduction) node.move(id, percent);
+			}
+			gmsh::model::mesh::getElementQualities({ element }, quality, "minDetJac");
+			if (!(quality.front() > 0.)) continue;
+
+			// A correction must not invert a neighbour or worsen a remaining defect.
+			gmsh::model::mesh::getElementQualities(neighbours, quality, "minDetJac");
+			bool safe = true;
+			for (size_t i = 0; i < neighbours.size(); ++i)
+			{
+				const bool improvedDefect = quality[i] < 0. && quality[i] > before[i];
+				if (!std::isfinite(quality[i]) || (quality[i] <= 0. && quality[i] != before[i] && !improvedDefect))
+				{
+					safe = false;
+					break;
+				}
+			}
+			if (!safe) continue;
+			for (size_t id : movable)
+			{
+				auto& node = candidates.at(id);
+				node.reduction = std::max(node.reduction, percent);
+			}
+			return percent;
+		}
+
+		for (size_t id : movable)
+		{
+			const auto& node = candidates.at(id);
+			node.move(id, node.reduction);
+		}
+		return 0;
+	}
+
+	// Include only the newly invalid neighbours. Nodes already indexed retain
+	// their original geometry and the reduction accepted by earlier passes.
+	void extendPatch(const std::vector<size_t>& elements, CurvedNodes& candidates,
+		std::set<size_t>& patch, int percent)
+	{
+		CurvedNodes extra;
+		for (size_t element : elements)
+		{
+			MeshingRun::check();
+			for (size_t id : collectCurvedNodes(element, extra, &candidates))
+			{
+				auto existing = candidates.find(id);
+				if (existing != candidates.end() && existing->second.reduction < percent) patch.insert(id);
+			}
+		}
+		if (!extra.empty())
+		{
+			collectNeighbours(extra);
+			for (const auto& entry : extra) patch.insert(entry.first);
+			candidates.merge(extra);
+		}
+	}
+
+	int correctPatch(size_t element, CurvedNodes& candidates, int maxRings)
+	{
+		constexpr size_t maxNodes = 64;
+		std::vector<double> quality;
+		gmsh::model::mesh::getElementQualities({ element }, quality, "minDetJac");
+		if (quality.front() >= 0.) return 0;
+
+		// All curved nodes of the original inverted element are already indexed.
+		int type, dim, tag;
+		std::vector<size_t> nodes;
+		gmsh::model::mesh::getElement(element, type, nodes, dim, tag);
+		for (int percent = 5; percent <= 100; percent += 5)
+		{
+			std::set<size_t> patch, moved, adjacent;
+			std::vector<size_t> invalid;
+			for (size_t id : nodes)
+			{
+				auto found = candidates.find(id);
+				if (found != candidates.end() && found->second.reduction < percent) patch.insert(id);
+			}
+			auto restore = [&]() {
+				for (size_t id : moved)
+				{
+					const auto& node = candidates.at(id);
+					node.move(id, node.reduction);
+				}
+			};
+
+			try
+			{
+				for (int ring = 0; ring <= maxRings; ++ring)
+				{
+					if (ring > 0) extendPatch(invalid, candidates, patch, percent);
+					if (patch.size() == moved.size() || patch.size() > maxNodes) break;
+					for (size_t id : patch)
+					{
+						if (!moved.insert(id).second) continue;
+						const auto& node = candidates.at(id);
+						node.move(id, percent);
+						adjacent.insert(node.neighbours.begin(), node.neighbours.end());
+					}
+
+					// Expanding to neighbours cannot further move the seed at this percentage.
+					gmsh::model::mesh::getElementQualities({ element }, quality, "minDetJac");
+					if (!(quality.front() > 0.)) break;
+
+					std::vector<size_t> tags(adjacent.begin(), adjacent.end());
+					gmsh::model::mesh::getElementQualities(tags, quality, "minDetJac");
+					invalid.clear();
+					for (size_t i = 0; i < tags.size(); ++i)
+					{
+						if (!(quality[i] > 0.) || !std::isfinite(quality[i])) invalid.push_back(tags[i]);
+					}
+					if (invalid.empty())
+					{
+						for (size_t id : moved) candidates.at(id).reduction = percent;
+						return percent;
+					}
+				}
+			}
+			catch (...)
+			{
+				restore();
+				throw;
+			}
+			restore();
+		}
+		return 0;
+	}
+}
+
+int GmshMeshCreation::reduceCurvature(std::vector<size_t>& triangles, std::vector<size_t>& tetrahedra,
+	const PassReporter& report, int maxRings)
+{
+	// Keep original coordinates and accepted reductions across all passes.
+	CurvedNodes candidates;
+	for (size_t tag : triangles) collectCurvedNodes(tag, candidates);
+	for (size_t tag : tetrahedra) collectCurvedNodes(tag, candidates);
+	if (candidates.empty()) return 0;
+
+	collectNeighbours(candidates);
+	int maximum = 0;
+	constexpr int maxPasses = 5;
+	for (int pass = 1; pass <= maxPasses; ++pass)
+	{
+		std::vector<size_t> pending(triangles);
+		pending.insert(pending.end(), tetrahedra.begin(), tetrahedra.end());
+		std::sort(pending.begin(), pending.end());
+		for (size_t tag : pending)
+		{
+			MeshingRun::check();
+			int reduction = correctElement(tag, candidates, false);
+			if (!reduction) reduction = correctElement(tag, candidates, true);
+			maximum = std::max(maximum, reduction);
+		}
+
+		triangles = findNegativeJacobians(2);
+		tetrahedra = findNegativeJacobians(3);
+		const size_t remaining = triangles.size() + tetrahedra.size();
+		const size_t corrected = pending.size() - std::min(pending.size(), remaining);
+		if (report) report(pass, corrected, remaining);
+		if (!remaining || !corrected) break;
+	}
+	if (maxRings > 0 && (!triangles.empty() || !tetrahedra.empty()))
+	{
+		int patchMaximum = 0;
+		for (size_t tag : triangles) patchMaximum = std::max(patchMaximum, correctPatch(tag, candidates, maxRings));
+		for (size_t tag : tetrahedra) patchMaximum = std::max(patchMaximum, correctPatch(tag, candidates, maxRings));
+		if (patchMaximum > 0)
+		{
+			maximum = std::max(maximum, patchMaximum);
+			triangles = findNegativeJacobians(2);
+			tetrahedra = findNegativeJacobians(3);
+		}
+	}
+	return maximum;
+}
+
+void GmshMeshCreation::storeJacobianErrors(int dimension, const std::vector<size_t>& elements, const std::string& reason)
+{
+	if (elements.empty()) return;
+
+	auto model = application->getModelComponent();
+	EntityAnnotation annotation(model->createEntityUID(), nullptr, nullptr, nullptr);
+	annotation.setName(entityMesh->getName() + "/Mesh Errors/" + reason + " " +
+		(dimension == 2 ? "triangles" : "tetrahedra"));
+	annotation.setInitiallyHidden(true);
+
+	for (size_t element : elements)
+	{
+		MeshingRun::check();
+		int type, dim, tag;
+		std::vector<size_t> nodes;
+		gmsh::model::mesh::getElement(element, type, nodes, dim, tag);
+
+		// Mark the whole element using its corner nodes, also for curved elements.
+		std::vector<double> corners[4], parameters;
+		for (int i = 0; i <= dimension; ++i)
+		{
+			gmsh::model::mesh::getNode(nodes[i], corners[i], parameters, dim, tag);
+		}
+		auto addFace = [&](int i, int j, int k) {
+			annotation.addTriangle(corners[i][0], corners[i][1], corners[i][2],
+				corners[j][0], corners[j][1], corners[j][2],
+				corners[k][0], corners[k][1], corners[k][2], 1., 0., 0.);
+		};
+		addFace(0, 2, 1);
+		if (dimension == 3)
+		{
+			addFace(0, 1, 3);
+			addFace(1, 2, 3);
+			addFace(2, 0, 3);
+		}
+	}
+
+	annotation.storeToDataBase();
+	model->addNewTopologyEntity(annotation.getEntityID(), annotation.getEntityStorageVersion(), true);
+	model->addNewDataEntity(annotation.getAnnotationData()->getEntityID(),
+		annotation.getAnnotationData()->getEntityStorageVersion(), annotation.getEntityID());
+}
+
 void GmshMeshCreation::deleteMesh(void)
 {
 	std::list<std::string> entityNameList;
 	entityNameList.push_back(getEntityMesh()->getName() + "/Geometry");
 	entityNameList.push_back(getEntityMesh()->getName() + "/Mesh");
 	entityNameList.push_back(getEntityMesh()->getName() + "/Mesh Errors");
+	entityNameList.push_back(getEntityMesh()->getName() + "/Mesh Warnings");
 
 	ot::ModelServiceAPI::deleteEntitiesFromModel(entityNameList, false);
 
-	getEntityMesh()->deleteMeshData();
 }
 
 std::list<ot::UID> GmshMeshCreation::getAllGeometryEntitiesForMeshing(void)
@@ -574,6 +1073,7 @@ std::list<EntityGeometry *> GmshMeshCreation::loadGeometryEntitiesAndBreps(std::
 
 	for (auto entityID : geometryEntitiesID)
 	{
+		MeshingRun::check();
 		ot::UID entityVersion = application->getPrefetchedEntityVersion(entityID);
 		EntityGeometry *geom = dynamic_cast<EntityGeometry *>(ot::EntityAPI::readEntityFromEntityIDandVersion(entityID, entityVersion));
 
@@ -597,6 +1097,7 @@ std::list<EntityGeometry *> GmshMeshCreation::loadGeometryEntitiesAndBreps(std::
 
 	for (EntityGeometry *geomEntity : geometryEntities)
 	{
+		MeshingRun::check();
 		geomEntity->addPrefetchingRequirementsForBrep(prefetchIds);
 		allEntities.push_back(geomEntity);
 	}
@@ -606,6 +1107,7 @@ std::list<EntityGeometry *> GmshMeshCreation::loadGeometryEntitiesAndBreps(std::
 	// Now load the breps and assign them to the geometry entities
 	for (EntityGeometry *geomEntity : geometryEntities)
 	{
+		MeshingRun::check();
 		ot::UID brepID = geomEntity->getBrepStorageObjectID();
 		ot::UID brepVersion = application->getPrefetchedEntityVersion(brepID);
 
@@ -645,7 +1147,7 @@ void GmshMeshCreation::setProgressInformation(std::string message, bool continuo
 
 	if (application->getUiComponent())
 	{
-		application->getUiComponent()->setProgressInformation(message, continuous);
+		application->getUiComponent()->setProgressInformation(message, continuous, true);
 	}
 }
 

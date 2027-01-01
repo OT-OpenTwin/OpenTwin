@@ -44,6 +44,7 @@ public:
 	virtual std::string getClassName(void) const override { return "EntityMeshTetFaceData"; };
 
 	void addMeshFaceStorageIds(EntityMeshTetInfo *meshInfo);
+	const std::map<int, std::pair<ot::UID, ot::UID>>& getMeshFaceStorageIds() const { return meshFaceStorageIds; }
 
 	virtual entityType getEntityType(void) const override { return DATA; };
 	virtual void removeChild(EntityBase *child) override;
