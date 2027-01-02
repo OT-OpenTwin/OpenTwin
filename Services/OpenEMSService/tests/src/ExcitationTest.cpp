@@ -38,6 +38,13 @@ TEST(Excitation, NewSolverDefaultsToAutomatic)
 	solver.createProperties(folder, folderId, name, meshId);
 	auto type = dynamic_cast<EntityPropertiesSelection*>(solver.getProperties().getProperty("Type", "Excitation"));
 	ASSERT_NE(type, nullptr);
+	auto method = dynamic_cast<EntityPropertiesSelection*>(solver.getProperties().getProperty("Time step method", "Simulation"));
+	ASSERT_NE(method, nullptr);
+	EXPECT_EQ(method->getValue(), "Rennings");
+	const auto methods = method->getOptionStrings();
+	ASSERT_EQ(methods.size(), 2u);
+	EXPECT_EQ(methods.front(), "Rennings");
+	EXPECT_EQ(methods.back(), "CFL");
 	EXPECT_EQ(type->getValue(), "Automatic");
 }
 
@@ -202,6 +209,24 @@ ports = {i: FDTD.AddLumpedPort(i, 50, [x,0,-1], [x,0,1], 'z', 1)
 	FDTDSolver::addSparameterPostprocessing(script);
 	script << R"PY(
 assert excitation_list == [{1: 1.}]
+folder = Path(Sim_Path) / 'run_1'
+for name, probe in [('et', 'port_u_1'), ('ht', 'port_i_1')]:
+    raw = np.loadtxt(folder / name)
+    plot = np.loadtxt(folder / (name + '_plot'))
+    port_dt = np.diff(np.loadtxt(folder / probe, max_rows=2)[:,0])[0]
+    stride = round(port_dt / (raw[1,0] - raw[0,0]))
+    assert stride > 1
+    expected = raw[::stride]
+    np.testing.assert_array_equal(plot, expected[:np.flatnonzero(expected[:,1])[-1]+1])
+    np.testing.assert_allclose(plot[1,0]-plot[0,0], port_dt, rtol=1e-5)
+
+# Custom pulses have a long zero tail. Keep internal zeros and small values.
+for name, offset in [('et', 0.), ('ht', .5)]:
+    dt = np.diff(np.loadtxt(folder / 'port_u_1', max_rows=2)[:,0])[0] / 3
+    np.savetxt(folder / name, np.column_stack(((np.arange(1000)+offset)*dt, [0.,1.,2.,3.,1.,2.,0.,1.,2.,1e-30]+[0.]*990)))
+write_excitation_plots(folder, ports)
+for name in ['et', 'ht']:
+    np.testing.assert_array_equal(np.loadtxt(folder / (name + '_plot')), np.loadtxt(folder / name)[:10:3])
 for name in ['s1,1', 's2,1']:
     data = np.loadtxt(Path(Sim_Path) / name)
     assert data.shape == (f_samples, 3) and np.isfinite(data).all(), name

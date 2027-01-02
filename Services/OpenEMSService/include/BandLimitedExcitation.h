@@ -83,6 +83,40 @@ def configure_excitation(fdtd, ports, choice, low, high):
     fdtd.SetEndCriteria(0)
     return duration
 
+def write_excitation_plots(path, ports):
+    from itertools import islice
+    folder = Path(path)
+    for signal, probes in [('et', 'U_filenames'), ('ht', 'I_filenames')]:
+        source = folder / signal
+        if not source.is_file():
+            continue
+
+        # Use the actual probe interval, including oversampling. Both raw
+        # excitation files contain one row per FDTD step, without headers.
+        stride = 1
+        times = np.loadtxt(source, usecols=0, max_rows=2, ndmin=1)
+        if times.size == 2 and times[1] > times[0]:
+            for port in ports.values():
+                files = getattr(port, probes, [])
+                if not files or not (folder / files[0]).is_file():
+                    continue
+                with (folder / files[0]).open('rb') as probe:
+                    rows = (line for line in probe if line.strip() and not line.startswith(b'%'))
+                    samples = [float(line.split()[0]) for line in islice(rows, 2)]
+                if len(samples) == 2 and samples[1] > samples[0]:
+                    stride = max(1, round((samples[1]-samples[0]) / (times[1]-times[0])))
+                    break
+
+        # Keep the original timestamps (H starts half a step later). Skip
+        # unused rows before parsing and trim only the exact zero suffix.
+        with source.open('rb') as raw:
+            data = np.loadtxt(islice(raw, 0, None, stride), ndmin=2)
+        if not data.size:
+            continue
+        nonzero = np.flatnonzero(data[:, 1])
+        count = nonzero[-1] + 1 if nonzero.size else 1
+        np.savetxt(folder / (signal + '_plot'), data[:count], fmt='%.17g')
+
 def run_excitation(fdtd, path, index, duration, max_steps, **kwargs):
     # OpenTwin's openEMS build excludes the absorbing layers from both the
     # native Gaussian stop criterion and the energy reported to our monitor.

@@ -28,6 +28,7 @@
 #include "OTCommunication/ActionTypes.h"
 #include "OTCore/Variable/Variable.h"
 #include "OTCore/TypeNames.h"
+#include "OTServiceFoundation/ProgressUpdater.h"
 #include "OTServiceFoundation/UiComponent.h"
 #include "OTServiceFoundation/ModelComponent.h"
 #include "OTModelAPI/ModelServiceAPI.h"
@@ -640,6 +641,8 @@ void Application::runSingleSolver(ot::EntityInformation& solver, std::list<ot::E
 		success ? "\nOpenEMS solver successfully completed.\n" :
 		"\nERROR: OpenEMS solver failed (" + errorMessage + ")\n";
 	this->getUiComponent()->displayMessage(message);
+
+	ProgressUpdater storingResults(this->getUiComponent(), "Storing Results", true);
 	std::string logFileText = process.getLogText() + message;
 
 	// A controlled user stop still produces usable partial results.

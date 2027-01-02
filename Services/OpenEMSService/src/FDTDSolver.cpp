@@ -130,7 +130,6 @@ std::string FDTDSolver::generateRunCommand()
 	for (auto port : waveguidePortList)
 	{
 		auto section = extractPortSection(*solverEntity, *meshEntity, *port, true);
-		portExtension.request(section.plane.normal, section.plane.positive, GeneralPort::extensionCells);
 		portSections.emplace(std::stoi(port->getNameOnly()), std::move(section));
 	}
 	addMesh(runCommand);
@@ -973,7 +972,14 @@ void FDTDSolver::addMesh(std::stringstream& runCommand)
 	std::string* boundaries[] = { &xminBoundary, &xmaxBoundary, &yminBoundary, &ymaxBoundary, &zminBoundary, &zmaxBoundary };
 	for (const auto& [number, section] : portSections)
 	{
-		if (!section.microstrip) continue;
+		const auto& plane = section.plane;
+		const auto face = 2 * plane.normal + (plane.positive ? 0 : 1);
+		const auto layers = GeneralPort::pmlLayers(*boundaries[face]);
+		if (!section.microstrip)
+		{
+			portExtension.request(plane.normal, plane.positive, layers + 2 + GeneralPort::probeDistance);
+			continue;
+		}
 		auto* limit = dynamic_cast<EntityPropertiesDouble*>(solverEntity->getProperties().getProperty("Fmax"));
 		if (!limit) throw std::runtime_error("Missing solver frequency range.");
 		const double scale = entityUnits->getScaleToSIDimension();
@@ -982,10 +988,8 @@ void FDTDSolver::addMesh(std::stringstream& runCommand)
 		if (modes.empty() || !(modes.front().betaSquared > 0.))
 			throw std::runtime_error("No propagating microstrip mode at Fmax for port " + std::to_string(number));
 		const auto& feed = *section.microstrip;
-		const auto& plane = section.plane;
-		const auto face = 2 * plane.normal + (plane.positive ? 0 : 1);
 		portExtension.requestMicrostrip(plane.normal, plane.positive, std::abs(feed.strip - feed.ground),
-			modes.front().beta.real() * scale, GeneralPort::pmlLayers(*boundaries[face]));
+			modes.front().beta.real() * scale, layers);
 	}
 	for (int axis = 0; axis < 3; ++axis) portExtension.prepare(axis, *original[axis]);
 	for (size_t face = 0; face < portExtension.grading.size(); ++face)
@@ -1012,8 +1016,8 @@ void FDTDSolver::addMesh(std::stringstream& runCommand)
 		{
 			if (section.plane.normal != axis) continue;
 			const auto face = 2 * axis + (section.plane.positive ? 0 : 1);
-			const auto pml = portExtension.grading[face].pml;
-			GeneralPort::positionPort(section, extended, portExtension.cells[face], pml ? pml + 2 : GeneralPort::excitationOffset);
+			const auto pml = GeneralPort::pmlLayers(*boundaries[face]);
+			GeneralPort::positionPort(section, extended, portExtension.cells[face], pml + 2);
 		}
 	}
 }
@@ -1438,6 +1442,8 @@ void FDTDSolver::addSolverSetup(std::stringstream& runCommand)
 	EntityPropertiesInteger*   fStepsProperty          = dynamic_cast<EntityPropertiesInteger*>(solverEntity->getProperties().getProperty("Fsamples"));
 
 	EntityPropertiesInteger*   maxTimestepsProperty    = dynamic_cast<EntityPropertiesInteger*>(solverEntity->getProperties().getProperty("Max. timesteps"));
+	EntityPropertiesSelection* timeStepMethodProperty  = dynamic_cast<EntityPropertiesSelection*>(solverEntity->getProperties().getProperty("Time step method"));
+	EntityPropertiesDouble*    timeStepFactorProperty  = dynamic_cast<EntityPropertiesDouble*>(solverEntity->getProperties().getProperty("Time step factor"));
 	EntityPropertiesDouble*    energyStopLevelProperty = dynamic_cast<EntityPropertiesDouble*>(solverEntity->getProperties().getProperty("Energy stop level"));
 	EntityPropertiesInteger*   oversamplingProperty    = dynamic_cast<EntityPropertiesInteger*>(solverEntity->getProperties().getProperty("Oversampling"));
 
@@ -1446,9 +1452,13 @@ void FDTDSolver::addSolverSetup(std::stringstream& runCommand)
 	double fMax                = (fMaxProperty != nullptr) ? fMaxProperty->getValue() : 0.0;
 	long long fSteps           = (fStepsProperty != nullptr) ? fStepsProperty->getValue() : 201;
 	long long maxTimesteps     = (maxTimestepsProperty != nullptr) ? maxTimestepsProperty->getValue() : 1000000;
+	const std::string timeStepMethod = timeStepMethodProperty ? timeStepMethodProperty->getValue() : "Rennings";
+	const double timeStepFactor = timeStepFactorProperty ? timeStepFactorProperty->getValue() : 1.0;
 	energyStopLevel            = (energyStopLevelProperty != nullptr) ? energyStopLevelProperty->getValue() : 1e-5;
 	int oversamplingFactor     = (oversamplingProperty != nullptr) ? oversamplingProperty->getValue() : 4;
 
+	if (timeStepMethod != "Rennings" && timeStepMethod != "CFL") throw std::runtime_error("Unknown time step method: " + timeStepMethod);
+	if (!(timeStepFactor > 0.0 && timeStepFactor <= 1.0)) throw std::runtime_error("Time step factor must be greater than 0 and at most 1.");
 	if (fMin < 0 || fMin >= fMax) throw(std::string("Invalid frequency range. Range must not be empty."));
 	if (excitationType != "Gaussian" && excitationType != "Automatic" && excitationType != "Band Limited")
 		throw(std::string("Unknown excitation type."));
@@ -1459,24 +1469,27 @@ void FDTDSolver::addSolverSetup(std::stringstream& runCommand)
 
 	runCommand << "CSX = ContinuousStructure()\n";
 	runCommand << "FDTD = openEMS(NrTS=" << maxTimesteps << ", EndCriteria=" << energyStopLevel << ", OverSampling=" << oversamplingFactor << ")\n";
+	runCommand << "FDTD.SetTimeStepMethod(" << (timeStepMethod == "CFL" ? 1 : 3) << ")\n";
+	runCommand << "FDTD.SetTimeStepFactor(" << timeStepFactor << ")\n";
 	runCommand << "FDTD.SetCSX(CSX)\n";
 
 	runCommand << bandLimitedExcitation;
 	runCommand << "excitation_type = '" << excitationType << "'\nmax_steps = " << maxTimesteps << "\n";
 
-	EntityPropertiesSelection* xminBoundaryProperty = dynamic_cast<EntityPropertiesSelection*>(solverEntity->getProperties().getProperty("Xmin"));
-	EntityPropertiesSelection* xmaxBoundaryProperty = dynamic_cast<EntityPropertiesSelection*>(solverEntity->getProperties().getProperty("Xmax"));
-	EntityPropertiesSelection* yminBoundaryProperty = dynamic_cast<EntityPropertiesSelection*>(solverEntity->getProperties().getProperty("Ymin"));
-	EntityPropertiesSelection* ymaxBoundaryProperty = dynamic_cast<EntityPropertiesSelection*>(solverEntity->getProperties().getProperty("Ymax"));
-	EntityPropertiesSelection* zminBoundaryProperty = dynamic_cast<EntityPropertiesSelection*>(solverEntity->getProperties().getProperty("Zmin"));
-	EntityPropertiesSelection* zmaxBoundaryProperty = dynamic_cast<EntityPropertiesSelection*>(solverEntity->getProperties().getProperty("Zmax"));
-
-	xminBoundary = (xminBoundaryProperty != nullptr) ? xminBoundaryProperty->getValue() : "PEC";
-	xmaxBoundary = (xmaxBoundaryProperty != nullptr) ? xmaxBoundaryProperty->getValue() : "PEC";
-	yminBoundary = (yminBoundaryProperty != nullptr) ? yminBoundaryProperty->getValue() : "PEC";
-	ymaxBoundary = (ymaxBoundaryProperty != nullptr) ? ymaxBoundaryProperty->getValue() : "PEC";
-	zminBoundary = (zminBoundaryProperty != nullptr) ? zminBoundaryProperty->getValue() : "PEC";
-	zmaxBoundary = (zmaxBoundaryProperty != nullptr) ? zmaxBoundaryProperty->getValue() : "PEC";
+	auto layers = dynamic_cast<EntityPropertiesInteger*>(solverEntity->getProperties().getProperty("PML layers"));
+	const long count = layers ? layers->getValue() : 8;
+	if (count < 1) throw std::runtime_error("PML layers must be positive.");
+	auto boundary = [&](const std::string& name) {
+		auto property = dynamic_cast<EntityPropertiesSelection*>(solverEntity->getProperties().getProperty(name));
+		const std::string value = property ? property->getValue() : "PEC";
+		return value == "PML" ? "PML_" + std::to_string(count) : value;
+	};
+	xminBoundary = boundary("Xmin");
+	xmaxBoundary = boundary("Xmax");
+	yminBoundary = boundary("Ymin");
+	ymaxBoundary = boundary("Ymax");
+	zminBoundary = boundary("Zmin");
+	zmaxBoundary = boundary("Zmax");
 
 	runCommand << "f_start = " << fMin * entityUnits->getScaleToSIFrequency() << "\n";
 	runCommand << "f_stop  = " << fMax * entityUnits->getScaleToSIFrequency() << "\n";
@@ -1595,6 +1608,7 @@ void FDTDSolver::addSolverRun(std::stringstream& runCommand, const std::list<std
 	runCommand << ")\n\n";
 
 	runCommand << 
+		"    write_excitation_plots(run_path, ports)\n"
 		"    write_field_dump_norm_files(\n"
 		"        run_path = run_path,\n"
 		"        ports = ports,\n"
@@ -2084,8 +2098,8 @@ void FDTDSolver::convertAndStoreResults(const std::string& logFileText)
 		std::string resultFolderName = "run_" + std::to_string(runIndex) + "\\";
 
 		// Convert the excitation signals
-		convert1DTimeSignal("Excitation/E-Field" + excitationString, resultFolderName + "et", "E-Field Excitation", result1D);
-		convert1DTimeSignal("Excitation/H-Field" + excitationString, resultFolderName + "ht", "H-Field Excitation", result1D);
+		convert1DTimeSignal("Excitation/E-Field" + excitationString, resultFolderName + "et_plot", "E-Field Excitation", result1D);
+		convert1DTimeSignal("Excitation/H-Field" + excitationString, resultFolderName + "ht_plot", "H-Field Excitation", result1D);
 
 		// Convert the port voltages and currents
 		for (int port : portList)

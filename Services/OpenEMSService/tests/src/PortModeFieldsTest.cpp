@@ -200,7 +200,7 @@ TEST(PortModeFields, GradedMicrostripExtensionKeepsBothReferencePlanes)
 		for (bool positive : { true, false })
 		{
 			extension.requestMicrostrip(axis, positive, .2, 1., 8);
-			extension.requestMicrostrip(axis, positive, .1, 1.09733, positive ? 8 : 16);
+			extension.requestMicrostrip(axis, positive, .1, 1.09733, positive ? 9 : 16);
 		}
 		extension.prepare(axis, grid);
 		const auto lines = extension.lines(axis, grid);
