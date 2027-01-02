@@ -86,16 +86,16 @@ std::string SolverElectrostatics::runSolver(const std::string& tempDirPath, ot::
     return solverOutput.str();
 }
 
-void SolverElectrostatics::convertResults(const std::string& tempDirPath, Application* app, EntityBase* solverEntity)
+void SolverElectrostatics::convertResults(const std::string& tempDirPath, Application* app, EntityBase* _solverEntity)
 {
     long long globalVisualizationMeshID = -1;
     long long globalVisualizationMeshVersion = -1;
 
     // We first need to convert the potential result file to a vtk file
-    convertPotential(tempDirPath, app, solverEntity, globalVisualizationMeshID, globalVisualizationMeshVersion);
+    convertPotential(tempDirPath, app, _solverEntity, globalVisualizationMeshID, globalVisualizationMeshVersion);
 
     // Now we convert the electric field results to a vtk file
-    convertVectorVolume(tempDirPath, app, solverEntity, globalVisualizationMeshID, globalVisualizationMeshVersion, "efield", "E-Field", "V/m", "Electrostatic field strength");
+    convertVectorVolume(tempDirPath, app, _solverEntity, globalVisualizationMeshID, globalVisualizationMeshVersion, "efield", "E-Field", "V/m", "Electrostatic field strength");
 }
 
 void SolverElectrostatics::getMaterialsToObjectsMap(std::map<std::string, std::list<std::string>>& materialsToObjectsMap, Application* app)
@@ -560,9 +560,9 @@ void SolverElectrostatics::writePostOperation(std::ofstream& controlFile)
         "} \n\n";
 }
 
-void SolverElectrostatics::convertPotential(const std::string& tempDirPath, Application* app, EntityBase* solverEntity, long long& globalVisualizationMeshID, long long& globalVisualizationMeshVersion)
+void SolverElectrostatics::convertPotential(const std::string& _tempDirPath, Application* _app, EntityBase* _solverEntity, long long& _globalVisualizationMeshID, long long& _globalVisualizationMeshVersion)
 {
     double globalMinValue = 0.0, globalMaxValue = 0.0;
 
-    convertScalarVolume(tempDirPath, app, solverEntity, globalVisualizationMeshID, globalVisualizationMeshVersion, globalMinValue, globalMaxValue, "potential", "Potential/Volume", "V", "Electrostatic potential");
+    convertScalarVolume(_tempDirPath, _app, _solverEntity, _globalVisualizationMeshID, _globalVisualizationMeshVersion, globalMinValue, globalMaxValue, "potential", "Potential/Volume", "V", "Electrostatic potential");
 }

@@ -440,9 +440,9 @@ std::string GetDPLauncher::readOutputFile(const std::string &fileName)
 	std::stringstream content;
 	std::string line;
 
-	for (std::string line; std::getline(outputFile, line); ) 
+	for (std::string line_; std::getline(outputFile, line); ) 
 	{
-		content << line << std::endl;
+		content << line_ << std::endl;
 	}
 
 	return content.str();
@@ -502,7 +502,7 @@ bool GetDPLauncher::deleteDirectory(const std::string &pathName)
 
 		while (FindNextFileA(hFind, &FindFileData))
 		{
-			std::string fileName = FindFileData.cFileName;
+			fileName = FindFileData.cFileName;
 			if (fileName != "." && fileName != "..")
 			{
 				fileName = pathName + "\\" + fileName;
